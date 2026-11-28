@@ -124,6 +124,10 @@ class Xlsx2MdTest(unittest.TestCase):
         rows = self.read([["A"], ["x"]], ["A2:C2"])
         self.assertEqual(rows, [["A"], ["x"]])
 
+    def test_an_empty_merge_right_of_the_data_does_not_widen(self):
+        rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["F1:H2"])
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
+
     def test_gen_register_keeps_rows_under_a_merged_story(self):
         import gen_register as g
         cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}

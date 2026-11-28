@@ -81,8 +81,9 @@ def read_sheet(path, sheet=None):
         for n in range(top, bottom + 1):
             if n in by_number:
                 cells = by_number[n]
-                cells.extend([""] * (left + 1 - len(cells)))
-                cells[left] = value
+                if value or left < len(cells):
+                    cells.extend([""] * (left + 1 - len(cells)))
+                    cells[left] = value
     width = max((len(r) for r in rows), default=0)
     return name, [r + [""] * (width - len(r)) for r in rows]
 
