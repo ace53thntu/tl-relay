@@ -128,6 +128,14 @@ class Xlsx2MdTest(unittest.TestCase):
         rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["F1:H2"])
         self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
 
+    def test_an_empty_merge_blanks_only_rows_that_reach_its_column(self):
+        rows = self.read([["A", "B", "C"], ["x"], ["y", "z", "stale"]], ["C2:C3"])
+        self.assertEqual(rows, [["A", "B", "C"], ["x", "", ""], ["y", "z", ""]])
+
+    def test_an_empty_whole_column_merge_does_not_widen(self):
+        rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["XFD1:XFD2"])
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
+
     def test_gen_register_keeps_rows_under_a_merged_story(self):
         import gen_register as g
         cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}
