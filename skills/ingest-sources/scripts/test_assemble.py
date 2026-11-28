@@ -505,6 +505,23 @@ class AssembleTest(unittest.TestCase):
                               f"{path}: line 3: new_id 'S-09-AC1' is not in new.jsonl",
                               f"{o}: unexpected id US-01-AC2a"])
 
+    def test_pending_names_a_paired_old_id_with_no_new_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_ws(d)
+            self.rewrite_pairs(d, "S-01-AC2\tUS-01-AC2a", "\tUS-01-AC2a")
+            p = os.path.join(d, "pairs.tsv")
+            self.assertEqual(self.pending_err(d), f"{p}: line 3: old_id 'US-01-AC2a' has no new_id\n")
+
+    def test_pending_names_no_new_id_before_an_unknown_old_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_ws(d)
+            self.rewrite_pairs(d, "S-01-AC2\tUS-01-AC2a", "\tUS-99-AC1")
+            p, o = os.path.join(d, "pairs.tsv"), os.path.join(d, "old.jsonl")
+            self.assertEqual(self.pending_err(d).splitlines(),
+                             [f"{p}: line 3: old_id 'US-99-AC1' has no new_id",
+                              f"{p}: line 3: old_id 'US-99-AC1' is not in old.jsonl",
+                              f"{o}: unexpected id US-01-AC2a"])
+
     def rewrite_pairs(self, d, old, new):
         path = os.path.join(d, "pairs.tsv")
         with open(path, encoding="utf-8") as fh:

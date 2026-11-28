@@ -97,6 +97,8 @@ def pairs_errors(path, numbered, new_ids, old_ids):
     known = {"old_id": set(old_ids), "new_id": set(new_ids)}
     registers = {"old_id": "old.jsonl", "new_id": "new.jsonl"}
     for line, row in numbered:
+        if row["old_id"] and not row["new_id"]:
+            errors.append(f"{path}: line {line}: old_id '{row['old_id']}' has no new_id")
         for column in ("old_id", "new_id"):
             value = row[column]
             if value and value not in known[column]:
