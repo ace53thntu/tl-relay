@@ -136,6 +136,37 @@ class Xlsx2MdTest(unittest.TestCase):
         rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["XFD1:XFD2"])
         self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
 
+    def read_raw(self, rows_xml, merges_xml=""):
+        path = os.path.join(self.tmp.name, "i.xlsx")
+        make_xlsx(path, [("S", [["No."]])])
+        with zipfile.ZipFile(path) as z:
+            parts = {n: z.read(n) for n in z.namelist()}
+        parts["xl/worksheets/sheet1.xml"] = (
+            f'<?xml version="1.0"?><worksheet {NS}><sheetData>{rows_xml}</sheetData>{merges_xml}</worksheet>'
+        ).encode()
+        with zipfile.ZipFile(path, "w") as z:
+            for n, data in parts.items():
+                z.writestr(n, data)
+        return x.read_sheet(path)[1]
+
+    def test_reads_plain_rich_and_empty_inline_strings(self):
+        rows = self.read_raw(
+            '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>Story</t></is></c>'
+            '<c r="C1"><v>3</v></c></row>'
+            '<row r="2"><c r="A2" t="inlineStr"><is><r><t>rich </t></r><r><t>text</t></r></is></c>'
+            '<c r="B2" t="inlineStr"/></row>')
+        self.assertEqual(rows, [["No.", "Story", "3"], ["rich text", "", ""]])
+
+    def test_fills_a_merge_whose_top_cell_is_an_inline_string(self):
+        rows = self.read_raw(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>No.</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>Story</t></is></c></row>'
+            '<row r="2"><c r="A2" t="inlineStr"><is><t>1</t></is></c>'
+            '<c r="B2" t="inlineStr"><is><t>US-01</t></is></c></row>'
+            '<row r="3"><c r="A3" t="inlineStr"><is><t>2</t></is></c></row>',
+            '<mergeCells count="1"><mergeCell ref="B2:B3"/></mergeCells>')
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-01"]])
+
     def test_gen_register_keeps_rows_under_a_merged_story(self):
         import gen_register as g
         cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}
