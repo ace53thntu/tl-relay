@@ -70,7 +70,10 @@ def read_sheet(path, sheet=None):
     rows, by_number, number = [], {}, 0
     for row in root.iter(M + "row"):
         number = int(row.get("r")) if row.get("r") else number + 1
-        values = {col_index(c.get("r")): cell_value(c, strings) for c in row.findall(M + "c")}
+        values, col = {}, -1
+        for c in row.findall(M + "c"):
+            col = col_index(c.get("r")) if c.get("r") else col + 1
+            values[col] = cell_value(c, strings)
         cells = [values.get(i, "") for i in range(max(values) + 1)] if values else []
         rows.append(cells)
         by_number[number] = cells

@@ -167,6 +167,23 @@ class Xlsx2MdTest(unittest.TestCase):
             '<mergeCells count="1"><mergeCell ref="B2:B3"/></mergeCells>')
         self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-01"]])
 
+    def test_places_cells_without_r_by_position(self):
+        rows = self.read_raw(
+            '<row r="1"><c t="inlineStr"><is><t>No.</t></is></c><c t="inlineStr"><is><t>Story</t></is></c></row>'
+            '<row r="2"><c r="B2" t="inlineStr"><is><t>x</t></is></c><c t="inlineStr"><is><t>y</t></is></c></row>'
+            '<row r="3"><c><v>1</v></c><c r="D3"><v>4</v></c><c><v>5</v></c></row>')
+        self.assertEqual(rows, [["No.", "Story", "", "", ""],
+                                ["", "x", "y", "", ""],
+                                ["1", "", "", "4", "5"]])
+
+    def test_fills_a_merge_over_cells_without_r(self):
+        rows = self.read_raw(
+            '<row r="1"><c t="inlineStr"><is><t>No.</t></is></c><c t="inlineStr"><is><t>Story</t></is></c></row>'
+            '<row r="2"><c><v>1</v></c><c t="inlineStr"><is><t>US-01</t></is></c></row>'
+            '<row r="3"><c><v>2</v></c></row>',
+            '<mergeCells count="1"><mergeCell ref="B2:B3"/></mergeCells>')
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-01"]])
+
     def test_gen_register_keeps_rows_under_a_merged_story(self):
         import gen_register as g
         cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}
