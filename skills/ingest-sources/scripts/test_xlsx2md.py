@@ -15,10 +15,7 @@ REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/works
 
 
 def make_xlsx(path, sheets):
-    """sheets is a list of (name, rows) or (name, rows, merges). A tuple cell becomes a rich-text entry of several runs.
-
-    merges is a list of refs such as "B2:B4", written as mergeCell elements. A row given as None writes no row element.
-    """
+    """sheets is a list of (name, rows[, merges]); a tuple cell is rich text, a None row writes no row."""
     strings, index = [], {}
 
     def sid(value):
@@ -98,7 +95,7 @@ class Xlsx2MdTest(unittest.TestCase):
 
     def test_fills_a_block_merge(self):
         rows = self.read([["A", "B", "C"], ["x", "", "y"], ["", "", "z"]], ["A2:B3"])
-        self.assertEqual(rows, [["A", "B", "C"], ["x", "x", "y"], ["x", "x", "z"]])
+        self.assertEqual(rows, [["A", "B", "C"], ["x", "", "y"], ["x", "", "z"]])
 
     def test_an_empty_top_cell_blanks_the_range(self):
         rows = self.read([["A", "B"], ["", "1"], ["stale", "2"]], ["A2:A3"])
@@ -123,9 +120,9 @@ class Xlsx2MdTest(unittest.TestCase):
                 z.writestr(n, data)
         self.assertEqual(x.read_sheet(path)[1], [["No.", "Story"], ["1", "US-01"], ["2", "US-01"]])
 
-    def test_a_merge_wider_than_the_data_widens_every_row(self):
+    def test_a_horizontal_merge_fills_only_its_first_column(self):
         rows = self.read([["A"], ["x"]], ["A2:C2"])
-        self.assertEqual(rows, [["A", "", ""], ["x", "x", "x"]])
+        self.assertEqual(rows, [["A"], ["x"]])
 
     def test_gen_register_keeps_rows_under_a_merged_story(self):
         import gen_register as g
@@ -136,6 +133,16 @@ class Xlsx2MdTest(unittest.TestCase):
         blocks, criteria, skipped = g.build(rows, cols, id_col="Criterion", story_col="Old ID")
         self.assertEqual([(c["id"], c["story"]) for c in criteria], [("US-01-AC1a", "US-01"), ("US-01-AC2a", "US-01")])
         self.assertEqual(skipped, [])
+
+    def test_a_merged_divider_row_is_skipped_by_gen_register(self):
+        import gen_register as g
+        cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}
+        rows = self.read([["No.", "Old ID", "Title", "Change impact", "Criterion", "Scenario", "Rule and message"],
+                          ["Module: Login", "", "", "", "", "", ""],
+                          ["1", "US-01", "A", "Low", "US-01-AC1a", "x", "y"]], ["A2:G2"])
+        blocks, criteria, skipped = g.build(rows, cols, id_col="Criterion", story_col="Old ID")
+        self.assertEqual([(c["id"], c["story"]) for c in criteria], [("US-01-AC1a", "US-01")])
+        self.assertEqual(skipped, [2])
 
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
