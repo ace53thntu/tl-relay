@@ -64,10 +64,25 @@ def read_sheet(path, sheet=None):
         name, part = match[0]
         strings = shared_strings(z)
         root = ET.fromstring(z.read(part))
-    rows = []
+    rows, by_number, number = [], {}, 0
     for row in root.iter(M + "row"):
+        number = int(row.get("r")) if row.get("r") else number + 1
         values = {col_index(c.get("r")): cell_value(c, strings) for c in row.findall(M + "c")}
-        rows.append([values.get(i, "") for i in range(max(values) + 1)] if values else [])
+        cells = [values.get(i, "") for i in range(max(values) + 1)] if values else []
+        rows.append(cells)
+        by_number[number] = cells
+    for merge in root.iter(M + "mergeCell"):
+        first, _, last = merge.get("ref").partition(":")
+        last = last or first
+        top, bottom = int(re.search(r"\d+", first).group(0)), int(re.search(r"\d+", last).group(0))
+        left, right = col_index(first), col_index(last)
+        origin = by_number.get(top, [])
+        value = origin[left] if left < len(origin) else ""
+        for n in range(top, bottom + 1):
+            if n in by_number:
+                cells = by_number[n]
+                cells.extend([""] * (right + 1 - len(cells)))
+                cells[left:right + 1] = [value] * (right - left + 1)
     width = max((len(r) for r in rows), default=0)
     return name, [r + [""] * (width - len(r)) for r in rows]
 
