@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/works
 
 
 def make_xlsx(path, sheets):
-    """sheets is a list of (name, rows). A tuple cell becomes a rich-text entry of several runs."""
+    """sheets is a list of (name, rows[, merges]); a tuple cell is rich text, a None row writes no row."""
     strings, index = [], {}
 
     def sid(value):
@@ -29,16 +30,23 @@ def make_xlsx(path, sheets):
 
     with zipfile.ZipFile(path, "w") as z:
         sheet_tags, rels = [], []
-        for i, (name, rows) in enumerate(sheets, 1):
+        for i, (name, rows, *rest) in enumerate(sheets, 1):
+            merges = rest[0] if rest else []
             rels.append(f'<Relationship Id="rId{i}" Type="{REL}" Target="worksheets/sheet{i}.xml"/>')
             sheet_tags.append(f'<sheet name="{escape(name)}" sheetId="{i}" r:id="rId{i}"/>')
             body = []
             for r, row in enumerate(rows, 1):
+                if row is None:
+                    continue
                 cells = "".join(f'<c r="{chr(65 + c)}{r}" t="s"><v>{sid(v)}</v></c>'
                                 for c, v in enumerate(row) if v != "")
                 body.append(f'<row r="{r}">{cells}</row>')
+            merge_xml = ""
+            if merges:
+                refs = "".join(f'<mergeCell ref="{m}"/>' for m in merges)
+                merge_xml = f'<mergeCells count="{len(merges)}">{refs}</mergeCells>'
             z.writestr(f"xl/worksheets/sheet{i}.xml",
-                       f'<?xml version="1.0"?><worksheet {NS}><sheetData>{"".join(body)}</sheetData></worksheet>')
+                       f'<?xml version="1.0"?><worksheet {NS}><sheetData>{"".join(body)}</sheetData>{merge_xml}</worksheet>')
         z.writestr("xl/workbook.xml",
                    f'<?xml version="1.0"?><workbook {NS} {RNS}><sheets>{"".join(sheet_tags)}</sheets></workbook>')
         z.writestr("xl/_rels/workbook.xml.rels",
@@ -75,6 +83,78 @@ class Xlsx2MdTest(unittest.TestCase):
     def test_markdown_escapes_cells_drops_blank_rows_and_uses_the_spaced_delimiter(self):
         md = x.to_markdown([["No.", "Scenario"], ["1", "Given a\nWhen b | c"], ["", ""]])
         self.assertEqual(md, "| No. | Scenario |\n| --- | --- |\n| 1 | Given a<br>When b \\| c |\n")
+
+    def read(self, rows, merges):
+        path = os.path.join(self.tmp.name, "m.xlsx")
+        make_xlsx(path, [("S", rows, merges)])
+        return x.read_sheet(path)[1]
+
+    def test_fills_a_vertical_merge_with_its_top_value(self):
+        rows = self.read([["No.", "Story", "Scenario"], ["1", "US-01", "s1"], ["2", "", "s2"], ["3", "", "s3"]], ["B2:B4"])
+        self.assertEqual(rows[1:], [["1", "US-01", "s1"], ["2", "US-01", "s2"], ["3", "US-01", "s3"]])
+
+    def test_fills_a_block_merge(self):
+        rows = self.read([["A", "B", "C"], ["x", "", "y"], ["", "", "z"]], ["A2:B3"])
+        self.assertEqual(rows, [["A", "B", "C"], ["x", "", "y"], ["x", "", "z"]])
+
+    def test_an_empty_top_cell_blanks_the_range(self):
+        rows = self.read([["A", "B"], ["", "1"], ["stale", "2"]], ["A2:A3"])
+        self.assertEqual(rows, [["A", "B"], ["", "1"], ["", "2"]])
+
+    def test_leaves_a_single_cell_merge_unchanged(self):
+        rows = self.read([["A", "B"], ["x", "y"]], ["A2:A2"])
+        self.assertEqual(rows, [["A", "B"], ["x", "y"]])
+
+    def test_fills_by_row_number_when_the_sheet_omits_a_row(self):
+        rows = self.read([["No.", "Story"], ["1", "US-01"], None, ["3", ""], ["4", ""]], ["B2:B4"])
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["3", "US-01"], ["4", ""]])
+
+    def test_numbers_a_row_without_r_after_the_previous_one(self):
+        path = os.path.join(self.tmp.name, "m.xlsx")
+        make_xlsx(path, [("S", [["No.", "Story"], ["1", "US-01"], ["2", ""]], ["B2:B3"])])
+        with zipfile.ZipFile(path) as z:
+            parts = {n: z.read(n) for n in z.namelist()}
+        parts["xl/worksheets/sheet1.xml"] = re.sub(rb'<row r="\d+">', b"<row>", parts["xl/worksheets/sheet1.xml"])
+        with zipfile.ZipFile(path, "w") as z:
+            for n, data in parts.items():
+                z.writestr(n, data)
+        self.assertEqual(x.read_sheet(path)[1], [["No.", "Story"], ["1", "US-01"], ["2", "US-01"]])
+
+    def test_a_horizontal_merge_fills_only_its_first_column(self):
+        rows = self.read([["A"], ["x"]], ["A2:C2"])
+        self.assertEqual(rows, [["A"], ["x"]])
+
+    def test_an_empty_merge_right_of_the_data_does_not_widen(self):
+        rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["F1:H2"])
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
+
+    def test_an_empty_merge_blanks_only_rows_that_reach_its_column(self):
+        rows = self.read([["A", "B", "C"], ["x"], ["y", "z", "stale"]], ["C2:C3"])
+        self.assertEqual(rows, [["A", "B", "C"], ["x", "", ""], ["y", "z", ""]])
+
+    def test_an_empty_whole_column_merge_does_not_widen(self):
+        rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["XFD1:XFD2"])
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
+
+    def test_gen_register_keeps_rows_under_a_merged_story(self):
+        import gen_register as g
+        cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}
+        rows = self.read([["No.", "Old ID", "Title", "Change impact", "Criterion", "Scenario", "Rule and message"],
+                          ["1", "US-01", "A", "Low", "US-01-AC1a", "x", "y"],
+                          ["2", "", "A", "Low", "US-01-AC2a", "x2", "y2"]], ["B2:B3"])
+        blocks, criteria, skipped = g.build(rows, cols, id_col="Criterion", story_col="Old ID")
+        self.assertEqual([(c["id"], c["story"]) for c in criteria], [("US-01-AC1a", "US-01"), ("US-01-AC2a", "US-01")])
+        self.assertEqual(skipped, [])
+
+    def test_a_merged_divider_row_is_skipped_by_gen_register(self):
+        import gen_register as g
+        cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}
+        rows = self.read([["No.", "Old ID", "Title", "Change impact", "Criterion", "Scenario", "Rule and message"],
+                          ["Module: Login", "", "", "", "", "", ""],
+                          ["1", "US-01", "A", "Low", "US-01-AC1a", "x", "y"]], ["A2:G2"])
+        blocks, criteria, skipped = g.build(rows, cols, id_col="Criterion", story_col="Old ID")
+        self.assertEqual([(c["id"], c["story"]) for c in criteria], [("US-01-AC1a", "US-01")])
+        self.assertEqual(skipped, [2])
 
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
