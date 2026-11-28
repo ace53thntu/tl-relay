@@ -49,6 +49,9 @@ def sheet_parts(z):
 
 
 def cell_value(c, strings):
+    if c.get("t") == "inlineStr":
+        node = c.find(M + "is")
+        return si_text(node) if node is not None else ""
     v = c.find(M + "v")
     if v is None or v.text is None:
         return ""
