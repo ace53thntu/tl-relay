@@ -20,7 +20,7 @@ Read this when a run-plan implementer reports DONE_WITH_CONCERNS, NEEDS_CONTEXT 
 
 ## OpenCode tasks
 
-Write `Task <N>: opencode attempt <k> started` before each attempt (k = 1, 2). Each attempt has one task review, at most one fix round and one closing review. An OpenCode failure is `BLOCKED`, a `NEEDS_CONTEXT` the plan cannot answer, exit 4, or any open finding after the closing review (NOT ADDRESSED or new), which fails the attempt. Each writes `Task <N>: opencode attempt <k> failed — <reason>`.
+Write `Task <N>: opencode attempt <k> started (BASE <sha>)` before each attempt (k = 1, 2). Log the attempt's fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Each attempt has one task review, at most one fix round and one closing review. An OpenCode failure is `BLOCKED`, a `NEEDS_CONTEXT` the plan cannot answer, exit 4, or any open finding after the closing review (NOT ADDRESSED or new), which fails the attempt. Each writes `Task <N>: opencode attempt <k> failed — <reason>`.
 
 - A `NEEDS_CONTEXT` the plan answers resumes the session. It is no failure. The resume command, and the fix-round command, is:
 
@@ -29,9 +29,11 @@ Write `Task <N>: opencode attempt <k> started` before each attempt (k = 1, 2). E
   ```
 
   `<id>` is the id on the task's latest `OpenCode session: <id> (task <N>)` ledger line.
-- Every reset to `BASE` on the OpenCode path is `git -C <worktree> reset --hard <BASE>` followed by `git -C <worktree> clean -fd`.
-- Attempt 2: reset to `BASE`, write `Task <N>: opencode attempt 2 started`, then a fresh `run` without `--session`.
-- Fallback procedure, after two OpenCode attempts fail, on exit 3, or on exit 2 after a started attempt: reset to `BASE`, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`, write `Task <N>: fallback to sonnet — <reason>`, then dispatch Sonnet through the normal template. Sonnet starts at review round 1 with the full cap.
+- Every reset on the OpenCode path, resume rows included, is `git -C <worktree> reset --hard <BASE>` followed by `git -C <worktree> clean -fd`. `<BASE>` is the sha on the task's attempt-1 line.
+- Attempt 2: reset, write `Task <N>: opencode attempt 2 started (BASE <sha>)`, then a fresh `run` without `--session`.
+- Fallback procedure, after two OpenCode attempts fail or on exit 3: reset, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`, write `Task <N>: fallback to sonnet — <reason>`, then dispatch Sonnet through the normal template. Sonnet starts at review round 1 with the full cap.
+- If that cleanup exits 4, write `OpenCode cleanup failed: <ids from list>` and carry on. Finish reports those ids.
+- Exit 2 and exit 5 happen before OpenCode starts. They write a `Ruling:` line and the `fallback to sonnet` line, with no reset and no cleanup.
 
 - An escalation always gets an answer.
 - A stuck implementer needs a changed input. An unchanged retry on the same model is not allowed.

@@ -69,15 +69,18 @@ class RunPlanRulesTest(unittest.TestCase):
 
     def test_fix_round_1_exit_rows_route_to_the_fallback_procedure(self):
         t = self.read("run-plan/SKILL.md")
-        rows = {n: next(l for l in t.splitlines() if l.startswith(f"| OpenCode exit {n}")) for n in (2, 3)}
+        rows = {n: next(l for l in t.splitlines() if l.startswith(f"| OpenCode exit {n}")) for n in (2, 3, 5)}
         self.assertIn("fallback procedure", rows[3])
-        self.assertIn("started", rows[2])
-        self.assertIn("fallback procedure", rows[2])
+        self.assertIn("model mismatch (exit 3)", rows[3])
+        for n in (2, 5):
+            for s in ("`Ruling:`", "fallback to sonnet", "no reset", "no cleanup"):
+                self.assertIn(s, rows[n])
+        self.assertNotIn("after a started attempt", rows[2])
 
     def test_stop_conditions_scope_cap_and_cleanup(self):
         stops = self.read("run-plan/SKILL.md").split("## Rulings, not stalls")[0]
         for s in ("after a `fallback to sonnet` line", "git -C <worktree> clean -fd", "before attempt 2",
-                  "opencode attempt <k> started", "plan ends", "do not clean up"):
+                  "opencode attempt <k> started (BASE <sha>)", "When a plan ends", "do not clean up"):
             self.assertIn(s, stops)
 
     def test_attempt_scoped_review_count(self):
@@ -89,14 +92,21 @@ class RunPlanRulesTest(unittest.TestCase):
 
     def test_reset_is_reset_hard_then_clean(self):
         t = self.read("run-plan/references/handling-reports.md")
-        self.assertGreaterEqual(t.count("git -C <worktree> clean -fd"), 1)
+        reset, clean = "git -C <worktree> reset --hard <BASE>", "git -C <worktree> clean -fd"
+        self.assertGreaterEqual(t.count(clean), 1)
+        pos = 0
+        while (i := t.find(clean, pos)) != -1:
+            self.assertLess(t.rfind(reset, 0, i), i)
+            self.assertNotEqual(t.rfind(reset, 0, i), -1)
+            pos = i + 1
+        self.assertIn("sha on the task's attempt-1 line", t)
         self.assertIn("--session <id> --message-file <file>", t)
         self.assertIn("--allow-repo", t)
         self.assertIn("OpenCode session: <id> (task <N>)", t)
 
     def test_resume_rows_treat_attempt_lines_as_status_lines(self):
         t = self.read("run-plan/references/resuming.md")
-        for s in ("`Task <N>: opencode attempt 1 failed", "`Task <N>: opencode attempt 2 failed",
+        for s in ("`Task <N>: opencode attempt 1 failed", "attempt 2 failed",
                   "`Task <N>: fallback to sonnet", "opencode attempt <k> started", "list --run-dir <workspace> --task <N>"):
             self.assertIn(s, t)
         finding = t.split("These are finding records")[1]
@@ -106,4 +116,29 @@ class RunPlanRulesTest(unittest.TestCase):
     def test_final_review_cleanup_failure_keeps_workspace(self):
         t = self.read("run-plan/references/final-review.md")
         self.assertIn("exits 4", t)
-        self.assertIn("python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>, report", t.replace("`", ""))
+        self.assertIn("python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>", t)
+
+    def test_round_2_attempt_lines_carry_base_and_fix_round(self):
+        for rel in ("run-plan/references/fix-loop.md", "run-plan/references/handling-reports.md"):
+            t = self.read(rel)
+            self.assertIn("opencode attempt <k> started (BASE <sha>)", t, rel)
+            self.assertIn("opencode attempt <k> fix round (<X> addressed, <Y> open", t, rel)
+        self.assertIn("(BASE <sha>)", self.read("run-plan/SKILL.md"))
+
+    def test_resume_scopes_lines_to_the_latest_attempt(self):
+        t = self.read("run-plan/references/resuming.md")
+        for s in ("after the latest `opencode attempt <k> started`", "opencode attempt <k> fix round",
+                  "write `attempt <k> failed`", "model mismatch", "never to attempt 2",
+                  "sha on the task's attempt-1 line", "only after the task's `fallback to sonnet` line"):
+            self.assertIn(s, t)
+        self.assertIn("`OpenCode session:` and `OpenCode session deleted:` lines are finding records", t)
+        self.assertIn("skipped when finding", t)
+
+    def test_failed_cleanup_is_logged_and_run_continues(self):
+        for rel in ("run-plan/references/handling-reports.md", "run-plan/references/final-review.md"):
+            t = self.read(rel)
+            self.assertIn("OpenCode cleanup failed: <ids from list>", t, rel)
+        f = self.read("run-plan/references/final-review.md")
+        self.assertIn("Finish reports those ids", f)
+        cap_row = next(l for l in f.splitlines() if l.startswith("| Findings still open"))
+        self.assertIn("OpenCode cleanup failed:", cap_row)
