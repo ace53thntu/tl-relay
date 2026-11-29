@@ -127,7 +127,8 @@ def date_shapes(z):
         return []
     try:
         root = ET.fromstring(z.read("xl/styles.xml"))
-    except (ET.ParseError, LookupError, ValueError):
+    except (ET.ParseError, LookupError, ValueError, zipfile.BadZipFile, zlib.error, RuntimeError,
+            NotImplementedError):
         return []
     custom = {}
     numfmts = root.find(M + "numFmts")

@@ -464,6 +464,18 @@ class Xlsx2MdTest(unittest.TestCase):
             run()
         return cm.exception.code
 
+    def test_a_styles_part_that_cannot_be_unpacked_reads_as_no_styles(self):
+        styles = f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="14"/></cellXfs></styleSheet>'
+        cell = '<row r="1"><c r="A1" s="0"><v>46355</v></c></row>'
+        self.assertEqual(self.read_raw(cell, parts={"xl/styles.xml": styles}), [["2026-11-29"]])
+        path = os.path.join(self.tmp.name, "i.xlsx")
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        self.assertEqual(raw.count(b"cellXfs"), 2)
+        with open(path, "wb") as fh:
+            fh.write(raw.replace(b"cellXfs", b"cellXfS", 1))
+        self.assertEqual(x.read_sheet(path)[1], [["46355"]])
+
     def test_stops_on_a_file_that_is_not_a_zip(self):
         path = self.package(raw=b"hello")
         self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: b.xlsx is not an xlsx (zip) file")
