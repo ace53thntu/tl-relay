@@ -202,5 +202,12 @@ class ConfigDocsTest(unittest.TestCase):
 
     def test_tl_implement_cleans_up_where_the_workspace_is_removed(self):
         t = (SKILLS / "tl-implement/SKILL.md").read_text()
-        line = next(l for l in t.splitlines() if "Remove the workspace" in l)
-        self.assertIn("opencode_implement.py cleanup", line)
+        line = next((l for l in t.splitlines() if "Remove the workspace" in l), "")
+        self.assertIn("<skill dir>/../run-plan/scripts/opencode_implement.py cleanup", line)
+        self.assertNotIn("<abs>", line)
+        self.assertIn("opencode_implement.py list --run-dir", line)
+
+    def test_config_md_states_model_required_and_empty_repos(self):
+        t = (SKILLS / "using-tl-relay/config.md").read_text()
+        self.assertIn("An empty `repos` sends every task to Sonnet", t)
+        self.assertIn("`model` is required", t)
