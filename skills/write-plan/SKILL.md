@@ -182,7 +182,7 @@ git commit -m "feat: add slugify"
 `**Implementer:**` takes `sonnet` or `opencode`. A missing line means `sonnet`. Mark `opencode` only when all of these hold:
 
 - The workspace config has `implementers.opencode`, and the task's repo is in `implementers.opencode.repos`.
-- The task is one vertical slice of exactly one use case, or one function or script behaviour. A use case here is one endpoint, handler, job or command. The slice holds its tests and the code that unit runs through. A shared file, such as module wiring or a shared DTO, joins only for the lines that unit needs. All files sit in one repo.
+- The task is one vertical slice of exactly one use case, or one function or script behaviour. A use case here is one endpoint, handler, job or command. The slice holds its tests and the code that unit runs through. A shared file, such as module wiring or a shared DTO, joins only for the lines that unit needs. When the task changes a function's or script's behaviour, its call sites in the task's repo join the slice. Each joins only for the lines the change needs. If a call site lies in another use case or module, the task stays `sonnet`. All files sit in one repo.
 - The task carries exact test code and exact commands.
 - No later task in another module consumes an interface this task produces.
 - The task touches no auth, secrets, payment or data-migration code. A schema migration is its own `sonnet` task, before the slice that uses it.

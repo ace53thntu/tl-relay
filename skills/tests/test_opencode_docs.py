@@ -176,6 +176,7 @@ class PlanMarkingTest(unittest.TestCase):
         self.assertLess(t.index("**Interfaces:**", t.index("### Task N:")), t.index("**Implementer:**"))
         for rule in ("one vertical slice of exactly one use case",
                      "or one function or script behaviour.",
+                     "joins only for the lines that unit needs. When the task changes a function's or script's behaviour, its call sites in the task's repo join the slice. Each joins only for the lines the change needs. If a call site lies in another use case or module, the task stays `sonnet`. All files sit in one repo.",
                      "A schema migration is its own `sonnet` task, before the slice that uses it.",
                      "exact test code", "auth, secrets, payment or data-migration",
                      "implementers.opencode.repos"):
