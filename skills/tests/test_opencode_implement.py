@@ -528,7 +528,27 @@ class RunTest(StubCase):
     def test_failure_strips_opencode_stderr(self):
         with mock.patch.object(oi, "_run_opencode", return_value=(1, "ses_1", "", "boom\n")):
             self.assertEqual(self.run_main()[0], 4)
-        self.assertEqual(self.err, "boom\n")
+        self.assertEqual(self.err, "opencode exited 1\nboom\n")
+
+    def test_failure_prints_stderr_before_error_events(self):
+        self.fake(reply="", exit_code=1)
+        data = json.loads((self.bin / "fake.json").read_text())
+        event = json.dumps({"type": "error", "error": {"message": "quota gone"}})
+        data["run_stdout"].append(event)
+        data["run_stderr"] = "boom"
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode exited 1\nboom\n" + event + "\n")
+
+    def test_failure_keeps_stderr_indent(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(1, "ses_1", "", "\n  at frame\n")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode exited 1\n  at frame\n")
+
+    def test_unrunnable_opencode_prints_no_exit_code(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(None, None, "", "cannot run opencode: boom")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "cannot run opencode: boom\n")
 
     def test_missing_binary_at_export_exits_3_on_stdout(self):
         real = subprocess.run

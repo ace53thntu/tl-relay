@@ -273,7 +273,7 @@ def _print_error_events(stdout: str) -> None:
 
 
 def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
-                  progress: pathlib.Path) -> tuple[int, str | None, str, str]:
+                  progress: pathlib.Path) -> tuple[int | None, str | None, str, str]:
     cmd = ["opencode", "run", "--standalone", "--auto", "--format", "json", "-m", args.model]
     if args.session:
         cmd += ["--session", args.session]
@@ -284,7 +284,7 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
         try:
             proc = subprocess.Popen(cmd, cwd=args.worktree, env=env, stdout=subprocess.PIPE, stderr=err, text=True)
         except OSError as exc:
-            return 4, None, "", f"cannot run opencode: {exc}"
+            return None, None, "", f"cannot run opencode: {exc}"
         with proc:
             try:
                 for line in proc.stdout:
@@ -296,7 +296,7 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
             except OSError as exc:
                 proc.kill()
                 proc.wait()
-                return 4, session, "".join(lines), f"cannot record the session: {exc}"
+                return None, session, "".join(lines), f"cannot record the session: {exc}"
             code = proc.wait()
         err.seek(0)
         return code, session, "".join(lines), err.read()
@@ -353,15 +353,16 @@ def main(argv: list[str]) -> int:
 
     code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
     if code != 0 or not session:
-        events = _error_events(stdout)
         if code == 0:
             print("opencode printed no session id", file=sys.stderr)
-        elif not events and not stderr.strip():
-            print(f"opencode exited {code} and printed no error", file=sys.stderr)
+        elif code is not None:
+            if _error_events(stdout) or stderr.strip():
+                print(f"opencode exited {code}", file=sys.stderr)
+            else:
+                print(f"opencode exited {code} and printed no error", file=sys.stderr)
         if stderr.strip():
-            print(stderr.strip(), file=sys.stderr)
-        if events:
-            print("\n".join(events), file=sys.stderr)
+            print(stderr.lstrip("\n").rstrip(), file=sys.stderr)
+        _print_error_events(stdout)
         return 4
     try:
         export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
@@ -391,7 +392,7 @@ def main(argv: list[str]) -> int:
             print(reply, file=sys.stderr)
         print("opencode reply has no unambiguous **Status:** line", file=sys.stderr)
         if stderr.strip():
-            print(stderr.strip(), file=sys.stderr)
+            print(stderr.lstrip("\n").rstrip(), file=sys.stderr)
         _print_error_events(stdout)
         return 4
     print(reply)
