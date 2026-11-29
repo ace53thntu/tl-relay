@@ -388,6 +388,22 @@ class Xlsx2MdTest(unittest.TestCase):
 
     def test_an_explicit_numfmt_overrides_a_builtin_id(self):
         self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355</v></c>', [14], [(14, "0.00")]), ["46355"])
+        self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355</v></c>', [31], [(31, "0.00")]), ["46355"])
+
+    def test_reads_locale_builtin_date_ids_as_iso_text(self):
+        expected = {**dict.fromkeys((27, 28, 29, 30, 31, 36, 50, 51, 54, 57, 58, 71, 72, 73, 74, 81), "2026-11-29"),
+                    **dict.fromkeys((32, 75), "14:30"),
+                    **dict.fromkeys((33, 76, 78, 80), "14:30:00"),
+                    77: "2026-11-29 14:30"}
+        for fmt_id, text in expected.items():
+            with self.subTest(fmt_id=fmt_id):
+                self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355.604166666664</v></c>', [fmt_id]), [text])
+
+    def test_reads_ambiguous_elapsed_and_thai_number_ids_as_numbers(self):
+        for fmt_id in (34, 35, 52, 53, 55, 56, 79, 59, 60, 61, 62, 67, 68, 69, 70):
+            with self.subTest(fmt_id=fmt_id):
+                self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355.604166666664</v></c>', [fmt_id]),
+                                 ["46355.604166666664"])
 
     def test_reads_numbers_when_styles_lack_cellxfs_or_a_numfmtid(self):
         for styles in (f'<?xml version="1.0"?><styleSheet {NS}/>',
