@@ -20,6 +20,19 @@ def col_index(ref):
     return n - 1
 
 
+CELL_REF = re.compile(r"([A-Z]{1,3})([1-9][0-9]*)")
+ROW_NUMBER = re.compile(r"[1-9][0-9]*")
+
+
+def is_cell_ref(ref):
+    m = CELL_REF.fullmatch(ref)
+    return bool(m) and col_index(ref) <= 16383 and int(m.group(2)) <= 1048576
+
+
+def is_row_number(text):
+    return bool(ROW_NUMBER.fullmatch(text)) and int(text) <= 1048576
+
+
 def col_letters(index):
     letters = ""
     n = index + 1
@@ -90,9 +103,13 @@ def read_sheet(path, sheet=None):
         root = ET.fromstring(z.read(part))
     rows, numbers, by_number, number = [], [], {}, 0
     for row in root.iter(M + "row"):
+        if row.get("r") and not is_row_number(row.get("r")):
+            raise SystemExit(f"xlsx2md: sheet {name!r} row ref {row.get('r')!r} is not a row number")
         number = int(row.get("r")) if row.get("r") else number + 1
         values, col = {}, -1
         for c in row.findall(M + "c"):
+            if c.get("r") and not is_cell_ref(c.get("r")):
+                raise SystemExit(f"xlsx2md: sheet {name!r} cell ref {c.get('r')!r} is not a cell reference")
             col = col_index(c.get("r")) if c.get("r") else col + 1
             try:
                 value = cell_value(c, strings)
@@ -105,8 +122,10 @@ def read_sheet(path, sheet=None):
         numbers.append(number)
         by_number[number] = cells
     for merge in root.iter(M + "mergeCell"):
-        first, _, last = merge.get("ref").partition(":")
-        last = last or first
+        ends = merge.get("ref").split(":") if merge.get("ref") is not None else []
+        if not 1 <= len(ends) <= 2 or not all(is_cell_ref(e) for e in ends):
+            raise SystemExit(f"xlsx2md: sheet {name!r} merge ref {merge.get('ref')!r} is not a cell range")
+        first, last = ends[0], ends[-1]
         top, bottom = int(re.search(r"\d+", first).group(0)), int(re.search(r"\d+", last).group(0))
         left = col_index(first)
         origin = by_number.get(top, [])
