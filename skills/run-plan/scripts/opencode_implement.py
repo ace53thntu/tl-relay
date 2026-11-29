@@ -175,9 +175,9 @@ def model_mismatches(export: dict, spec: str) -> list[str]:
     lines = []
     for index, message in enumerate(messages):
         actual = message.get("model") if isinstance(message.get("model"), dict) else {}
-        for field, want in expected.items():
-            if actual.get(field) != want:
-                lines.append(f"assistant message {index}: model.{field} is {actual.get(field)!r}, expected {want!r}")
+        if any(actual.get(field) != want for field, want in expected.items()):
+            found = f"{actual.get('providerID')}/{actual.get('id')}#{actual.get('variant')}"
+            lines.append(f"assistant message {index}: model is {found}, expected {spec}")
     return lines
 
 

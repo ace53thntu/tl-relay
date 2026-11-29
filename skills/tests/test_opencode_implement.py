@@ -520,6 +520,22 @@ class RunTest(StubCase):
                                {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "high"}}]}
         self.assertEqual(oi.model_mismatches(export, MODEL), [])
 
+    def test_mismatch_is_one_line_per_message(self):
+        export = {"messages": [
+            {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "low"}},
+            {"type": "assistant", "model": {}},
+            {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "high"}},
+        ]}
+        self.assertEqual(oi.model_mismatches(export, MODEL), [
+            f"assistant message 0: model is opencode-go/deepseek-v4.1-flash#low, expected {MODEL}",
+            f"assistant message 1: model is None/None#None, expected {MODEL}",
+        ])
+
+    def test_mismatch_with_non_dict_model(self):
+        export = {"messages": [{"type": "assistant", "model": "x"}]}
+        self.assertEqual(oi.model_mismatches(export, MODEL),
+                         [f"assistant message 0: model is None/None#None, expected {MODEL}"])
+
 
 class ParsersTest(unittest.TestCase):
     def test_session_id_from_json_line_or_none(self):
