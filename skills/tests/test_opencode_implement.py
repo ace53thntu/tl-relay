@@ -374,6 +374,15 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertTrue(self.err.endswith("opencode reply has no unambiguous **Status:** line\n"))
 
+    def test_error_event_prints_after_the_reason(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        event = json.dumps({"type": "error", "error": {"message": "quota gone"}})
+        data["run_stdout"].append(event)
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I stopped\nopencode reply has no unambiguous **Status:** line\n" + event + "\n")
+
     def test_opencode_failure_after_session_line_exits_4_and_records_session(self):
         self.fake(reply="", exit_code=1)
         self.assertEqual(self.run_main()[0], 4)
