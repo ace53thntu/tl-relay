@@ -453,10 +453,15 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertIn("quota gone", self.err)
 
-    def test_failure_without_error_events_prints_no_blank_line(self):
+    def test_failure_without_error_events_prints_a_reason(self):
         self.fake(reply="", exit_code=1)
-        self.run_main()
-        self.assertEqual(self.err, "")
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode exited 1 and printed no error\n")
+
+    def test_run_without_session_line_prints_a_reason(self):
+        (self.bin / "fake.json").write_text(json.dumps({"run_stdout": [], "export": {}, "exit_code": 0}))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode printed no session id\n")
 
     def test_missing_binary_at_export_exits_3_on_stdout(self):
         real = subprocess.run
