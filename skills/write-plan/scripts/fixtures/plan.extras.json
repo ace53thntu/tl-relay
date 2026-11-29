@@ -1,0 +1,16 @@
+{
+ "flow": [
+  {
+   "en": "Parse",
+   "vi": "Phân tích"
+  },
+  {
+   "en": "Render",
+   "vi": "Dựng trang"
+  }
+ ],
+ "lang": "vi",
+ "translations": {
+  "dfe7b13f4e0d": "**Mục tiêu:** Dựng trang demo từ `plan.md`."
+ }
+}

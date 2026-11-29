@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from plan_md import Block, parse_blocks, render_inline, split_frontmatter
+from plan_md import Block, parse_blocks, prose_hash, render_inline, split_frontmatter
 
 ASSETS = pathlib.Path(__file__).parent / "assets"
 TASK_HEADING = re.compile(r"^Task[ \t]+([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)")
@@ -29,6 +29,39 @@ HOW_TO_RUN = (
     "coding agent, one task at a time, in order. Each task's steps hold its tests "
     "and commands.</p></section>"
 )
+
+
+LANG_CODE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,15}$")
+
+
+class _Prose:
+    def __init__(self, lang: str = "", translations: dict | None = None) -> None:
+        self.lang = lang
+        self.translations = translations or {}
+        self.units: list[tuple[str, str]] = []
+
+
+_ctx = _Prose()
+
+
+def _wrap(en: str, other: str | None) -> str:
+    if other is None:
+        return f'<span class="untranslated" data-lang="{html.escape(_ctx.lang)}">{en}</span>'
+    return f'<span data-lang="{html.escape(_ctx.lang)}">{other}</span>'
+
+
+def _prose(text: str) -> str:
+    en = render_inline(text)
+    if not text.strip():
+        return en
+    key = prose_hash(text)
+    _ctx.units.append((key, text))
+    if not _ctx.lang:
+        return en
+    translated = _ctx.translations.get(key)
+    return f'<span data-lang="en">{en}</span>' + _wrap(
+        en, render_inline(translated) if isinstance(translated, str) else None
+    )
 
 
 def task_id(heading: str) -> str | None:
@@ -87,7 +120,7 @@ def _split_item(item: str) -> tuple[str, str]:
 
 def _item_body(item: str) -> str:
     first, rest = _split_item(item)
-    return render_inline(first) + _blocks(parse_blocks(rest)) if rest else render_inline(first)
+    return _prose(first) + _blocks(parse_blocks(rest)) if rest else _prose(first)
 
 
 def _list(block: Block) -> str:
@@ -121,8 +154,8 @@ def _block(block: Block) -> str:
         return f"<blockquote>{_blocks(parse_blocks(block.text))}</blockquote>"
     if block.kind == "heading":
         n = min(max(block.level, 1), 6)
-        return f"<h{n}>{render_inline(block.text)}</h{n}>"
-    return f"<p>{render_inline(block.text)}</p>"
+        return f"<h{n}>{_prose(block.text)}</h{n}>"
+    return f"<p>{_prose(block.text)}</p>"
 
 
 def _blocks(blocks: list[Block]) -> str:
@@ -170,7 +203,7 @@ def _body(
                 out.append('<section class="task-card">')
                 in_task = True
             id_attr = f' id="{ident}"' if ident else ""
-            out.append(f"<h{b.level}{id_attr}>{render_inline(b.text)}</h{b.level}>")
+            out.append(f"<h{b.level}{id_attr}>{_prose(b.text)}</h{b.level}>")
             if is_task and tid in prompts:
                 out.append(
                     '<button class="copy-prompt" type="button">Copy prompt</button>'
@@ -181,7 +214,7 @@ def _body(
             first, rest = _split_item(b.items[0])
             first = CHECKBOX.sub("", first)
             out.append(
-                f'<div class="step-card"><p class="step-title">{render_inline(first)}</p>'
+                f'<div class="step-card"><p class="step-title">{_prose(first)}</p>'
                 + (_blocks(parse_blocks(rest)) if rest else "")
             )
             in_step = True
@@ -193,7 +226,7 @@ def _body(
 
 def _toc(entries: list[tuple[str, str, bool]]) -> str:
     items = "".join(
-        f'<li class="{"task" if t else "sec"}"><a href="#{i}">{render_inline(text)}</a></li>'
+        f'<li class="{"task" if t else "sec"}"><a href="#{i}">{_prose(text)}</a></li>'
         for i, text, t in entries
     )
     return f'<nav id="toc"><h2>Contents</h2><ul>{items}</ul></nav>'
@@ -236,11 +269,44 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     return prompts
 
 
+def _flow(steps: list) -> str:
+    boxes = []
+    for step in steps:
+        if not isinstance(step, dict) or not isinstance(step.get("en"), str):
+            raise ValueError("extras flow entries need an 'en' label")
+        en = render_inline(step["en"])
+        if _ctx.lang:
+            other = step.get(_ctx.lang)
+            en = f'<span data-lang="en">{en}</span>' + _wrap(
+                en, render_inline(other) if isinstance(other, str) else None
+            )
+        boxes.append(f'<div class="flow-step">{en}</div>')
+    return f'<div class="flow">{"".join(boxes)}</div>' if boxes else ""
+
+
+def _toggle() -> str:
+    lang = html.escape(_ctx.lang)
+    return (
+        '<div class="lang-toggle"><button type="button" data-set-lang="en">en</button>'
+        f'<button type="button" data-set-lang="{lang}">{lang}</button></div>'
+    )
+
+
 def render_page(
     markdown: str,
     prompts: dict[str, str] | None = None,
     extras: dict | None = None,
 ) -> str:
+    global _ctx
+    extras = extras or {}
+    lang = extras.get("lang") or ""
+    if lang and (not isinstance(lang, str) or not LANG_CODE.match(lang)):
+        raise ValueError(f"extras lang {lang!r} is not a language code")
+    translations = extras.get("translations")
+    _ctx = _Prose(lang, translations if isinstance(translations, dict) else None)
+    flow = extras.get("flow") or []
+    if not isinstance(flow, list):
+        raise ValueError("extras flow must be a list")
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     title = next((b.text for b in blocks if b.kind == "heading" and b.level == 1), "Plan")
@@ -253,24 +319,42 @@ def render_page(
     intro = blocks[start:first_h2]
     used: set[str] = set()
     main, toc = _body(blocks[first_h2:], used, prompts or {})
-    head = f"<h1>{render_inline(title)}</h1>" if h1 is not None else ""
+    head = f"<h1>{_prose(title)}</h1>" if h1 is not None else ""
+    goal = next((i for i, b in enumerate(intro) if b.text.lstrip().startswith("**Goal")), None)
+    cut = len(intro) if goal is None else goal + 1
+    intro_html = _blocks(intro[:cut]) + _flow(flow) + _blocks(intro[cut:])
+    lang_css = ""
+    html_attr = ""
+    toggle = ""
+    if lang:
+        lang_css = f'html[data-lang="{lang}"] span[data-lang="{lang}"]{{display:inline}}'
+        html_attr = ' data-lang="en"'
+        toggle = _toggle()
     css = (ASSETS / "page.css").read_text(encoding="utf-8")
     js = (ASSETS / "page.js").read_text(encoding="utf-8")
     return (
-        '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+        '<!doctype html>\n<html lang="en"{html_attr}><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{title_text}</title><style>{css}</style></head><body><main>"
-        f"{head}{_blocks(intro)}{_toc(toc)}{HOW_TO_RUN}{main}"
+        f"<title>{title_text}</title><style>{css}{lang_css}</style></head><body><main>"
+        f"{toggle}{head}{intro_html}{_toc(toc)}{HOW_TO_RUN}{main}"
         f"</main><script>{js}</script></body></html>\n"
     )
 
 
+def prose_units(markdown: str) -> list[tuple[str, str]]:
+    render_page(markdown)
+    return list(dict.fromkeys(_ctx.units))
+
+
 def main(argv: list[str]) -> int:
     plan = out = extras_path = None
+    list_prose = False
     args = list(argv)
     while args:
         arg = args.pop(0)
-        if arg in ("-o", "--extras") and args:
+        if arg == "--list-prose":
+            list_prose = True
+        elif arg in ("-o", "--extras") and args:
             if arg == "-o":
                 out = pathlib.Path(args.pop(0))
             else:
@@ -278,11 +362,19 @@ def main(argv: list[str]) -> int:
         elif plan is None and not arg.startswith("-"):
             plan = pathlib.Path(arg)
         else:
-            print("usage: plan_html.py PLAN.md [-o OUT.html] [--extras EXTRAS.json]", file=sys.stderr)
+            print("usage: plan_html.py PLAN.md [-o OUT.html] [--extras EXTRAS.json] [--list-prose]", file=sys.stderr)
             return 2
     if plan is None:
-        print("usage: plan_html.py PLAN.md [-o OUT.html] [--extras EXTRAS.json]", file=sys.stderr)
+        print("usage: plan_html.py PLAN.md [-o OUT.html] [--extras EXTRAS.json] [--list-prose]", file=sys.stderr)
         return 2
+    if list_prose:
+        try:
+            units = prose_units(plan.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"plan_html: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps([{"hash": h, "text": t} for h, t in units], ensure_ascii=False, indent=1))
+        return 0
     out = out or plan.with_suffix(".html")
     if extras_path is None:
         default = plan.with_name(plan.stem + ".extras.json")

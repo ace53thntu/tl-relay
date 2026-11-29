@@ -219,3 +219,66 @@ class RoundTwoTest(unittest.TestCase):
     def test_deeper_task_with_a_sub_id_stays_in_the_card(self):
         md = "# T\n\n## Plan\n\n### Task 1: a\n\n#### Task 1.1: b\n\n#### Task 1A: c\n"
         self.assertEqual(list(self.prompts_of(md)), ["1"])
+
+
+class ExtrasTest(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.extras = json.loads((HERE / "fixtures" / "plan.extras.json").read_text())
+        self.page = plan_html.render_page(FIXTURE, extras=self.extras)
+
+    def test_flow_draws_one_box_per_step(self):
+        self.assertEqual(self.page.count('class="flow-step"'), len(self.extras["flow"]))
+
+    def test_translated_block_carries_both_languages(self):
+        from plan_md import render_inline
+        vi = next(iter(self.extras["translations"].values()))
+        self.assertIn('data-lang="vi"', self.page)
+        self.assertIn(render_inline(vi), self.page)
+
+    def test_untranslated_block_is_marked_and_shows_english(self):
+        self.assertIn('class="untranslated"', self.page)
+
+    def test_code_is_never_wrapped_in_a_language_span(self):
+        self.assertNotRegex(self.page, r'<span data-lang="vi">[^<]*<pre')
+
+    def test_flow_without_lang_has_no_toggle(self):
+        page = plan_html.render_page(FIXTURE, extras={"flow": [{"en": "Parse"}, {"en": "Render"}]})
+        self.assertEqual(page.count('class="flow-step"'), 2)
+        self.assertNotIn('class="lang-toggle"', page)
+
+    def test_no_extras_means_no_flow_and_no_toggle(self):
+        page = plan_html.render_page(FIXTURE)
+        self.assertNotIn('class="flow"', page)
+        self.assertNotIn('class="lang-toggle"', page)
+
+    def test_list_prose_prints_hash_and_text(self):
+        import json
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(plan_html.main([str(HERE / "fixtures" / "plan.md"), "--list-prose"]), 0)
+        units = json.loads(out.getvalue())
+        self.assertIn(next(iter(self.extras["translations"])), [u["hash"] for u in units])
+
+    def test_every_listed_unit_round_trips(self):
+        units = plan_html.prose_units(FIXTURE)
+        extras = {**self.extras, "translations": {h: "x " + h for h, _ in units}}
+        page = plan_html.render_page(FIXTURE, extras=extras)
+        self.assertNotIn('class="untranslated"', page)
+        for h, _ in units:
+            self.assertIn("x " + h, page)
+
+    def test_list_item_continuation_is_its_own_unit(self):
+        md = "# T\n\n## S\n\n- first line\n\n  second para\n"
+        texts = [t for _, t in plan_html.prose_units(md)]
+        self.assertIn("first line", texts)
+        self.assertIn("second para", texts)
+
+    def test_toc_entry_uses_the_heading_language_spans(self):
+        extras = {"flow": [], "lang": "vi", "translations": {}}
+        page = plan_html.render_page("# T\n\n## Sec\n", extras=extras)
+        self.assertEqual(page.count('<span class="untranslated" data-lang="vi">Sec</span>'), 2)
+
+    def test_lang_value_cannot_inject_markup(self):
+        with self.assertRaises(ValueError):
+            plan_html.render_page(FIXTURE, extras={"flow": [], "lang": '"><script>'})
