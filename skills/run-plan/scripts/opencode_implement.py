@@ -354,14 +354,14 @@ def main(argv: list[str]) -> int:
     code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
     if code != 0 or not session:
         events = _error_events(stdout)
-        if stderr.strip():
-            print(stderr, file=sys.stderr)
-        if events:
-            print("\n".join(events), file=sys.stderr)
         if code == 0:
             print("opencode printed no session id", file=sys.stderr)
         elif not events and not stderr.strip():
             print(f"opencode exited {code} and printed no error", file=sys.stderr)
+        if stderr.strip():
+            print(stderr.strip(), file=sys.stderr)
+        if events:
+            print("\n".join(events), file=sys.stderr)
         return 4
     try:
         export = subprocess.run(["opencode", "session", "export", session, "--standalone"],

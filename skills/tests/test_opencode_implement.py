@@ -498,10 +498,21 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertEqual(self.err, "opencode printed no session id\n")
 
-    def test_exit_zero_without_session_names_it_after_a_stderr_warning(self):
+    def test_exit_zero_without_session_names_it_before_a_stderr_warning(self):
         with mock.patch.object(oi, "_run_opencode", return_value=(0, None, "", "warning: x")):
             self.assertEqual(self.run_main()[0], 4)
-        self.assertEqual(self.err, "warning: x\nopencode printed no session id\n")
+        self.assertEqual(self.err, "opencode printed no session id\nwarning: x\n")
+
+    def test_no_session_prints_error_events_after_the_reason(self):
+        event = json.dumps({"type": "error", "error": {"message": "quota gone"}})
+        with mock.patch.object(oi, "_run_opencode", return_value=(0, None, event + "\n", "")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode printed no session id\n" + event + "\n")
+
+    def test_failure_strips_opencode_stderr(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(1, "ses_1", "", "boom\n")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "boom\n")
 
     def test_missing_binary_at_export_exits_3_on_stdout(self):
         real = subprocess.run
