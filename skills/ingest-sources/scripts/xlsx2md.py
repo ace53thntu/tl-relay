@@ -249,7 +249,7 @@ def date_only(shape):
 
 def date_text(text, shape, epoch):
     try:
-        if epoch == EPOCH_1900 and shape is not None and shape[0] and float(text) < 0:
+        if epoch == EPOCH_1900 and shape[0] and float(text) < 0:
             return text
         if date_only(shape):
             d = epoch + datetime.timedelta(milliseconds=round(float(text) * 86400000))

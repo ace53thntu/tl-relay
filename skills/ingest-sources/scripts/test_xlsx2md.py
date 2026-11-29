@@ -497,10 +497,14 @@ class Xlsx2MdTest(unittest.TestCase):
                                                  [(164, "yyyy-mm-dd hh:mm:ss")]), [expected])
 
     def test_a_1904_workbook_keeps_its_epoch_below_serial_61(self):
-        for serial, expected in (("0", "1904-01-01"), ("60", "1904-03-01"), ("-695056", "-695056")):
+        for serial, expected in (("0", "1904-01-01"), ("60", "1904-03-01")):
             with self.subTest(serial=serial):
                 self.assertEqual(self.read_dated(f'<c r="A1" s="0"><v>{serial}</v></c>', [14],
                                                  workbook_pr='<workbookPr date1904="1"/>'), [expected])
+
+    def test_a_serial_before_year_one_returns_its_text(self):
+        self.assertEqual(self.read_dated('<c r="A1" s="0"><v>-695056</v></c>', [14],
+                                         workbook_pr='<workbookPr date1904="1"/>'), ["-695056"])
 
     def test_reads_a_styled_number_as_a_number_without_styles_xml(self):
         rows = self.read_raw('<row r="1"><c r="A1" s="1"><v>46355</v></c></row>')
