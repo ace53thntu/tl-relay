@@ -6,6 +6,7 @@ import html
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,21 @@ HOW_TO_RUN = (
 def task_id(heading: str) -> str | None:
     m = TASK_HEADING.match(heading)
     return m.group(1) if m and any(c.isdigit() for c in m.group(1)) else None
+
+
+def _card_heads(blocks: list[Block]) -> dict[int, str]:
+    heads: dict[int, str] = {}
+    card_level: int | None = None
+    for b in blocks:
+        if b.kind != "heading":
+            continue
+        if card_level is not None and b.level > card_level:
+            continue
+        tid = task_id(b.text)
+        card_level = b.level if tid is not None else None
+        if tid is not None:
+            heads[b.line] = tid
+    return heads
 
 
 def _slug(text: str, used: set[str]) -> str:
@@ -115,7 +131,9 @@ def _body(
 ) -> tuple[str, list[tuple[str, str, bool]]]:
     out: list[str] = []
     toc: list[tuple[str, str, bool]] = []
+    heads = _card_heads(blocks)
     in_task = in_step = False
+    card_level = 0
 
     def close(step_only: bool = False) -> None:
         nonlocal in_task, in_step
@@ -127,11 +145,15 @@ def _body(
             in_task = False
 
     for b in blocks:
-        if b.kind == "heading" and b.level <= 4:
-            tid = task_id(b.text)
-            is_task = tid is not None
-            close(step_only=b.level == 4 and not is_task)
-            if b.level <= 3 or is_task:
+        tid = heads.get(b.line)
+        is_task = tid is not None
+        if b.kind == "heading" and (b.level <= 4 or is_task or in_task):
+            if is_task:
+                close()
+                card_level = b.level
+            elif in_task and b.level > card_level:
+                close(step_only=b.level <= 4)
+            else:
                 close()
             ident = _slug(b.text, used) if b.level in (2, 3) or is_task else None
             if b.level == 2 or is_task:
@@ -178,12 +200,12 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     for i, b in enumerate(blocks):
         if b.kind == "heading" and b.text.strip().lower() == "global constraints":
             end = next(
-                (n.line for n in blocks[i + 1:] if n.kind == "heading" and n.level <= b.level),
+                (n.line for n in blocks[i + 1:] if n.kind in ("heading", "rule")),
                 len(lines) + 1,
             )
             constraints = "\n".join(lines[b.line:end - 1]).strip("\n")
             break
-    ids = [t for b in blocks if b.kind == "heading" and (t := task_id(b.text)) is not None]
+    ids = list(_card_heads(blocks).values())
     prompts: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
         for tid in dict.fromkeys(ids):
@@ -252,10 +274,15 @@ def main(argv: list[str]) -> int:
     if extras_path is None:
         default = plan.with_name(plan.stem + ".extras.json")
         extras_path = default if default.exists() else None
+    can_prompt = TASK_BRIEF.is_file() and shutil.which("bash") is not None
+    if not can_prompt:
+        print("plan_html: task-brief or bash not found; rendering without copy-prompt buttons",
+              file=sys.stderr)
     try:
         extras = json.loads(extras_path.read_text(encoding="utf-8")) if extras_path else None
         page = render_page(
-            plan.read_text(encoding="utf-8"), prompts=task_prompts(plan), extras=extras
+            plan.read_text(encoding="utf-8"), prompts=task_prompts(plan) if can_prompt else None,
+            extras=extras
         )
     except (OSError, ValueError) as exc:
         print(f"plan_html: {exc}", file=sys.stderr)

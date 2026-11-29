@@ -111,8 +111,9 @@ class PromptTest(unittest.TestCase):
 
 class WideningTest(unittest.TestCase):
     PLAN = (
-        "# T\n\n## Global Constraints\n\n- c\n\n## Task 3B: a\n\n- [x] **Step 1: done**\n\n"
-        "#### Task A1: b\n\n- [X] **Step 1: also**\n\n### Task 2.1: c\n\n"
+        "# T\n\n## Global Constraints\n\n- c\n\n#### Task 2.1: c\n\n"
+        "### Task 3B: a\n\n- [x] **Step 1: done**\n\n"
+        "## Task A1: b\n\n- [X] **Step 1: also**\n\n"
         "### Task: no id\n\n### Task notes\n\n### Tasks 4\n"
     )
 
@@ -123,10 +124,67 @@ class WideningTest(unittest.TestCase):
         self.assertNotIn("[X]", page)
         self.assertIn('<p class="step-title"><strong>Step 1: done</strong></p>', page)
 
-    def test_any_heading_level_and_id_shape_gets_a_card_and_a_prompt(self):
+    def test_sibling_task_headings_of_any_level_and_id_shape_get_a_card_and_a_prompt(self):
         page = plan_html.render_page(self.PLAN)
-        self.assertEqual(page.count('class="task-card"'), 3)
+        self.assertEqual(page.count('<section class="task-card">'), 3)
         with tempfile.TemporaryDirectory() as d:
             plan = pathlib.Path(d) / "p.md"
             plan.write_text(self.PLAN)
             self.assertEqual(sorted(plan_html.task_prompts(plan)), ["2.1", "3B", "A1"])
+
+
+class BoundsTest(unittest.TestCase):
+    def test_constraints_stop_at_the_next_heading_of_any_level(self):
+        prompts = plan_html.task_prompts(HERE / "fixtures" / "plan.md")
+        self.assertNotIn("### Task 2", prompts["1"])
+        self.assertEqual(prompts["1"].count("### Task 1"), 1)
+
+    def test_constraints_stop_at_a_rule(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text("# T\n\n## Global Constraints\n\n- c\n\n---\n\nafter rule\n\n## Task 1: a\n")
+            self.assertNotIn("after rule", plan_html.task_prompts(plan)["1"].split("## Task 1")[0])
+
+    def test_subheading_inside_a_task_keeps_one_card_holding_the_step(self):
+        md = "# T\n\n## Task 1: a\n\n### Notes\n\n- [ ] **Step 1: go**\n"
+        page = plan_html.render_page(md)
+        self.assertEqual(page.count('<section class="task-card">'), 1)
+        card = page[page.index('<section class="task-card">'):]
+        self.assertLess(card.index('<div class="step-card">'), card.index("</section>"))
+
+    def test_nested_task_heading_has_no_card_prompt_or_task_brief_run(self):
+        md = "# T\n\n## Plan\n\n### Task 1: a\n\n#### Task 1.1: b\n\ntext\n"
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(md)
+            prompts = plan_html.task_prompts(plan)
+        self.assertEqual(list(prompts), ["1"])
+        page = plan_html.render_page(md, prompts=prompts)
+        self.assertEqual(page.count('<section class="task-card">'), 1)
+        self.assertEqual(page.count('<button class="copy-prompt"'), 1)
+
+
+class MissingBriefTest(unittest.TestCase):
+    def render_with(self, **patches):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(FIXTURE)
+            err = io.StringIO()
+            with mock.patch.multiple(plan_html, **patches), contextlib.redirect_stderr(err):
+                rc = plan_html.main([str(plan)])
+            return rc, err.getvalue(), (pathlib.Path(d) / "p.html").read_text()
+
+    def test_missing_task_brief_renders_without_prompts_and_warns(self):
+        rc, err, page = self.render_with(TASK_BRIEF=HERE / "no-such-task-brief")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("copy-prompt", page.replace(".copy-prompt", ""))
+        self.assertEqual(len(err.strip().splitlines()), 1)
+
+    def test_missing_bash_renders_without_prompts_and_warns(self):
+        from unittest import mock
+        with mock.patch.object(plan_html.shutil, "which", return_value=None):
+            rc, err, page = self.render_with(TASK_BRIEF=plan_html.TASK_BRIEF)
+        self.assertEqual(rc, 0)
+        self.assertEqual(page.count('<button class="copy-prompt"'), 0)
+        self.assertEqual(len(err.strip().splitlines()), 1)
