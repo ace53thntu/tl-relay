@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import datetime
 import hashlib
+import lzma
 import os
 import re
 import sys
@@ -60,6 +61,10 @@ def si_text(si):
     return "".join(parts)
 
 
+UNPACK_ERRORS = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, OSError, EOFError, RuntimeError,
+                 NotImplementedError)
+
+
 class PackageError(Exception):
     pass
 
@@ -69,7 +74,7 @@ def read_part(z, part):
         raise PackageError(f"missing part {part!r}")
     try:
         data = z.read(part)
-    except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError) as e:
+    except UNPACK_ERRORS as e:
         raise PackageError(f"part {part!r} cannot be unpacked ({e})")
     try:
         return ET.fromstring(data)
@@ -127,8 +132,7 @@ def date_shapes(z):
         return []
     try:
         root = ET.fromstring(z.read("xl/styles.xml"))
-    except (ET.ParseError, LookupError, ValueError, zipfile.BadZipFile, zlib.error, RuntimeError,
-            NotImplementedError):
+    except (ET.ParseError, LookupError, ValueError) + UNPACK_ERRORS:
         return []
     custom = {}
     numfmts = root.find(M + "numFmts")

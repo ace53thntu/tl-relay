@@ -507,6 +507,29 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertTrue(text.startswith("xlsx2md: b.xlsx: part 'xl/worksheets/sheet1.xml' cannot be unpacked ("), text)
         self.assertTrue(text.endswith(")"), text)
 
+    def test_stops_on_a_compressed_part_that_cannot_be_unpacked(self):
+        part = "xl/worksheets/sheet1.xml"
+        for method in (zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2):
+            with self.subTest(method=method):
+                path = self.package()
+                with zipfile.ZipFile(path) as z:
+                    files = {n: z.read(n) for n in z.namelist()}
+                with zipfile.ZipFile(path, "w") as z:
+                    for n, data in files.items():
+                        z.writestr(n, data, compress_type=method if n == part else zipfile.ZIP_STORED)
+                with zipfile.ZipFile(path) as z:
+                    info = z.getinfo(part)
+                with open(path, "rb") as fh:
+                    raw = bytearray(fh.read())
+                start = info.header_offset + 30 + len(part) + int.from_bytes(raw[info.header_offset + 28:info.header_offset + 30], "little")
+                for i in range(start, start + 8):
+                    raw[i] ^= 0xFF
+                with open(path, "wb") as fh:
+                    fh.write(raw)
+                text = self.stop_text(lambda: x.read_sheet(path))
+                self.assertTrue(text.startswith(f"xlsx2md: b.xlsx: part {part!r} cannot be unpacked ("), text)
+                self.assertTrue(text.endswith(")"), text)
+
     def test_stops_on_a_sheet_without_a_relationship(self):
         workbook = (f'<?xml version="1.0"?><workbook {NS} {RNS}>'
                     '<sheets><sheet name="S" sheetId="1" r:id="rId9"/></sheets></workbook>')
