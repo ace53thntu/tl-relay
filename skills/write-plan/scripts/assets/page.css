@@ -53,3 +53,6 @@ html[data-lang="en"] span[data-lang="en"] { display: inline; }
   background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: .4rem .8rem;
 }
 .flow-step + .flow-step::before { content: "\2192"; margin-right: .6rem; color: var(--muted); }
+html[data-lang]:not([data-lang="en"]) .untranslated::after {
+  content: " (not translated)"; font-size: .75em; color: var(--muted);
+}

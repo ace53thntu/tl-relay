@@ -298,12 +298,20 @@ def render_page(
     extras: dict | None = None,
 ) -> str:
     global _ctx
-    extras = extras or {}
+    extras = {} if extras is None else extras
+    if not isinstance(extras, dict):
+        raise ValueError("extras must be a JSON object")
     lang = extras.get("lang") or ""
-    if lang and (not isinstance(lang, str) or not LANG_CODE.match(lang)):
-        raise ValueError(f"extras lang {lang!r} is not a language code")
-    translations = extras.get("translations")
-    _ctx = _Prose(lang, translations if isinstance(translations, dict) else None)
+    if lang and (
+        not isinstance(lang, str) or not LANG_CODE.match(lang) or lang.lower() == "en"
+    ):
+        raise ValueError(f"extras lang {lang!r} is not a non-English language code")
+    translations = extras.get("translations", {})
+    if not isinstance(translations, dict) or not all(
+        isinstance(v, str) for v in translations.values()
+    ):
+        raise ValueError("extras translations must be an object of strings")
+    _ctx = _Prose(lang, translations)
     flow = extras.get("flow") or []
     if not isinstance(flow, list):
         raise ValueError("extras flow must be a list")
@@ -333,7 +341,7 @@ def render_page(
     css = (ASSETS / "page.css").read_text(encoding="utf-8")
     js = (ASSETS / "page.js").read_text(encoding="utf-8")
     return (
-        '<!doctype html>\n<html lang="en"{html_attr}><head><meta charset="utf-8">'
+        f'<!doctype html>\n<html lang="en"{html_attr}><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{title_text}</title><style>{css}{lang_css}</style></head><body><main>"
         f"{toggle}{head}{intro_html}{_toc(toc)}{HOW_TO_RUN}{main}"

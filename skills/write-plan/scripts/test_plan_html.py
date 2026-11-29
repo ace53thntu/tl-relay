@@ -282,3 +282,50 @@ class ExtrasTest(unittest.TestCase):
     def test_lang_value_cannot_inject_markup(self):
         with self.assertRaises(ValueError):
             plan_html.render_page(FIXTURE, extras={"flow": [], "lang": '"><script>'})
+
+
+class ExtrasFixRoundTest(unittest.TestCase):
+    def run_main(self, extras_text):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            plan = tmp / "plan.md"
+            plan.write_text("# T\n\n## S\n\ntext\n")
+            extras = tmp / "e.json"
+            extras.write_text(extras_text)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = plan_html.main([str(plan), "--extras", str(extras)])
+            return code, err.getvalue(), (tmp / "plan.html").exists()
+
+    def test_html_tag_carries_data_lang_with_extras(self):
+        import json
+        extras = json.loads((HERE / "fixtures" / "plan.extras.json").read_text())
+        page = plan_html.render_page(FIXTURE, extras=extras)
+        self.assertIn('<html lang="en" data-lang="en">', page)
+
+    def test_html_tag_has_no_braces_without_extras(self):
+        page = plan_html.render_page(FIXTURE)
+        tag = re.search(r"<html[^>]*>", page).group(0)
+        self.assertNotIn("{", tag)
+        self.assertNotIn("}", tag)
+
+    def test_untranslated_has_a_visible_mark_rule(self):
+        self.assertIn(".untranslated", (HERE / "assets" / "page.css").read_text())
+
+    def test_non_object_extras_exit_2(self):
+        for text in ("[1]", '"vi"'):
+            code, err, wrote = self.run_main(text)
+            self.assertEqual(code, 2)
+            self.assertIn("extras must be a JSON object", err)
+            self.assertFalse(wrote)
+
+    def test_lang_en_is_rejected(self):
+        code, err, wrote = self.run_main('{"flow": [], "lang": "EN"}')
+        self.assertEqual((code, wrote), (2, False))
+        self.assertIn("lang", err)
+
+    def test_translations_must_be_string_object(self):
+        for text in ('{"lang": "vi", "translations": []}', '{"lang": "vi", "translations": {"a": 1}}'):
+            code, err, wrote = self.run_main(text)
+            self.assertEqual((code, wrote), (2, False))
+            self.assertIn("translations", err)
