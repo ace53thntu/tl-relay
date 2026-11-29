@@ -453,10 +453,20 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertIn("quota gone", self.err)
 
-    def test_failure_without_error_events_prints_no_blank_line(self):
+    def test_failure_without_error_events_prints_a_reason(self):
         self.fake(reply="", exit_code=1)
-        self.run_main()
-        self.assertEqual(self.err, "")
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode exited 1 and printed no error\n")
+
+    def test_run_without_session_line_prints_a_reason(self):
+        (self.bin / "fake.json").write_text(json.dumps({"run_stdout": [], "export": {}, "exit_code": 0}))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode printed no session id\n")
+
+    def test_exit_zero_without_session_names_it_after_a_stderr_warning(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(0, None, "", "warning: x")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "warning: x\nopencode printed no session id\n")
 
     def test_missing_binary_at_export_exits_3_on_stdout(self):
         real = subprocess.run
@@ -519,6 +529,22 @@ class RunTest(StubCase):
         export = {"messages": [{"type": "idle", "outcome": "succeeded"},
                                {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "high"}}]}
         self.assertEqual(oi.model_mismatches(export, MODEL), [])
+
+    def test_mismatch_is_one_line_per_message(self):
+        export = {"messages": [
+            {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "low"}},
+            {"type": "assistant", "model": {}},
+            {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "high"}},
+        ]}
+        self.assertEqual(oi.model_mismatches(export, MODEL), [
+            f"assistant message 0: model is opencode-go/deepseek-v4.1-flash#low, expected {MODEL}",
+            f"assistant message 1: model is None/None#None, expected {MODEL}",
+        ])
+
+    def test_mismatch_with_non_dict_model(self):
+        export = {"messages": [{"type": "assistant", "model": "x"}]}
+        self.assertEqual(oi.model_mismatches(export, MODEL),
+                         [f"assistant message 0: model is None/None#None, expected {MODEL}"])
 
 
 class ParsersTest(unittest.TestCase):

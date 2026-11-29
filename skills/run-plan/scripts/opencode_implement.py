@@ -175,9 +175,9 @@ def model_mismatches(export: dict, spec: str) -> list[str]:
     lines = []
     for index, message in enumerate(messages):
         actual = message.get("model") if isinstance(message.get("model"), dict) else {}
-        for field, want in expected.items():
-            if actual.get(field) != want:
-                lines.append(f"assistant message {index}: model.{field} is {actual.get(field)!r}, expected {want!r}")
+        if any(actual.get(field) != want for field, want in expected.items()):
+            found = f"{actual.get('providerID')}/{actual.get('id')}#{actual.get('variant')}"
+            lines.append(f"assistant message {index}: model is {found}, expected {spec}")
     return lines
 
 
@@ -261,8 +261,12 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
     return 4 if failed else 0
 
 
+def _error_events(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines() if "error" in str((_event(line) or {}).get("type", ""))]
+
+
 def _print_error_events(stdout: str) -> None:
-    events = [line for line in stdout.splitlines() if "error" in str((_event(line) or {}).get("type", ""))]
+    events = _error_events(stdout)
     if events:
         print("\n".join(events), file=sys.stderr)
 
@@ -348,9 +352,15 @@ def main(argv: list[str]) -> int:
 
     code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
     if code != 0 or not session:
+        events = _error_events(stdout)
         if stderr.strip():
             print(stderr, file=sys.stderr)
-        _print_error_events(stdout)
+        if events:
+            print("\n".join(events), file=sys.stderr)
+        if code == 0:
+            print("opencode printed no session id", file=sys.stderr)
+        elif not events and not stderr.strip():
+            print(f"opencode exited {code} and printed no error", file=sys.stderr)
         return 4
     try:
         export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
