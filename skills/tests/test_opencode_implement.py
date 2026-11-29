@@ -336,12 +336,60 @@ class RunTest(StubCase):
                          "Task 1: complete\nOpenCode session: ses_1 (task 2)\n")
 
     def test_missing_opencode_binary_exits_4_without_traceback(self):
-        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+        real = subprocess.Popen
+        def popen(cmd, *a, **k):
+            if cmd[0] == "opencode":
+                raise FileNotFoundError("opencode")
+            return real(cmd, *a, **k)
+        with mock.patch.object(oi.subprocess, "Popen", popen):
             code, _ = self.run_main()
         self.assertEqual(code, 4)
         self.assertNotIn("Traceback", self.err)
+        self.assertIn("opencode", self.err)
 
-    def test_missing_binary_at_export_exits_4(self):
+    def test_ledger_write_failure_kills_and_waits_for_child_then_exits_4(self):
+        real, procs = subprocess.Popen, []
+        def spy(*a, **k):
+            proc = real(*a, **k)
+            if a[0][0] != "opencode":
+                return proc
+            proc.kill = mock.Mock(wraps=proc.kill)
+            proc.wait = mock.Mock(wraps=proc.wait)
+            procs.append(proc)
+            return proc
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.subprocess, "Popen", spy), \
+                mock.patch.object(oi, "_record_session", side_effect=OSError("disk full")):
+            code, _ = self.run_main()
+        self.assertEqual(code, 4)
+        procs[0].kill.assert_called_once()
+        procs[0].wait.assert_called()
+        self.assertIn("disk full", self.err)
+
+    def test_relative_run_dir_exits_2_and_writes_nothing(self):
+        self.fake(reply="**Status:** DONE")
+        argv = ["run", "--run-dir", "rel-run", "--worktree", str(self.worktree), "--task", "2",
+                "--brief", str(self.run_dir / "b.md"), "--report", str(self.run_dir / "r.md"), "--model", MODEL,
+                "--allow-repo", "tl-relay", "--affects", "tl-relay"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(oi.main(argv), 2)
+        self.assertEqual(self.all_calls(), [])
+        self.assertFalse(pathlib.Path("rel-run").exists())
+
+    def test_exit_zero_without_status_prints_error_events_to_stderr(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stdout"].append(json.dumps({"type": "error", "error": {"message": "quota gone"}}))
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertIn("quota gone", self.err)
+
+    def test_failure_without_error_events_prints_no_blank_line(self):
+        self.fake(reply="", exit_code=1)
+        self.run_main()
+        self.assertEqual(self.err, "")
+
+    def test_missing_binary_at_export_exits_3_on_stdout(self):
         real = subprocess.run
         def fail_export(cmd, *a, **k):
             if cmd[:3] == ["opencode", "session", "export"]:
@@ -349,7 +397,9 @@ class RunTest(StubCase):
             return real(cmd, *a, **k)
         self.fake(reply="**Status:** DONE")
         with mock.patch.object(oi.subprocess, "run", fail_export):
-            self.assertEqual(self.run_main()[0], 4)
+            code, out = self.run_main()
+        self.assertEqual(code, 3)
+        self.assertIn("model check could not run", out)
 
     def test_export_with_null_messages_exits_3(self):
         self.fake(reply="**Status:** DONE", export={"messages": None})
@@ -420,6 +470,11 @@ class ParsersTest(unittest.TestCase):
         self.assertEqual(oi.reply_status("**Status:** BLOCKED"), "BLOCKED")
         self.assertIsNone(oi.reply_status("**Status:** FINE"))
         self.assertIsNone(oi.reply_status("no status"))
+
+    def test_reply_status_accepts_bullet_backticks_and_period(self):
+        for text in ("- **Status:** DONE", "* **Status:** DONE", "`**Status:** DONE`", "**Status:** DONE.",
+                     "- `**Status:** DONE.`"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
 
     def test_reply_status_rejects_echoed_menu_and_trailing_text(self):
         self.assertIsNone(oi.reply_status("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT"))

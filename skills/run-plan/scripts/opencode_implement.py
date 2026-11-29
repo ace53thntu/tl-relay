@@ -142,7 +142,7 @@ def final_text(stdout: str) -> str:
 
 def reply_status(text: str) -> str | None:
     for line in text.splitlines():
-        match = re.fullmatch(r"\s*\*\*Status:\*\*\s*(\w+)\s*", line)
+        match = re.fullmatch(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*(\w+)[.`]*\s*", line)
         if match and match.group(1) in STATUS_TOKENS:
             return match.group(1)
     return None
@@ -187,9 +187,10 @@ def _record_session(progress: pathlib.Path, session: str, task: str) -> None:
         handle.write(("\n" if existing and not existing.endswith("\n") else "") + line + "\n")
 
 
-def _error_events(stdout: str) -> list[str]:
-    return [line for line in stdout.splitlines()
-            if "error" in str((_event(line) or {}).get("type", ""))]
+def _print_error_events(stdout: str) -> None:
+    events = [line for line in stdout.splitlines() if "error" in str((_event(line) or {}).get("type", ""))]
+    if events:
+        print("\n".join(events), file=sys.stderr)
 
 
 def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
@@ -201,14 +202,23 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
     lines: list[str] = []
     session = None
     with tempfile.TemporaryFile("w+") as err:
-        proc = subprocess.Popen(cmd, cwd=args.worktree, env=env, stdout=subprocess.PIPE, stderr=err, text=True)
-        for line in proc.stdout:
-            lines.append(line)
-            if session is None:
-                session = session_id_from(line)
-                if session:
-                    _record_session(progress, session, args.task)
-        code = proc.wait()
+        try:
+            proc = subprocess.Popen(cmd, cwd=args.worktree, env=env, stdout=subprocess.PIPE, stderr=err, text=True)
+        except OSError as exc:
+            return 4, None, "", f"cannot run opencode: {exc}"
+        with proc:
+            try:
+                for line in proc.stdout:
+                    lines.append(line)
+                    if session is None:
+                        session = session_id_from(line)
+                        if session:
+                            _record_session(progress, session, args.task)
+            except OSError as exc:
+                proc.kill()
+                proc.wait()
+                return 4, session, "".join(lines), f"cannot record the session: {exc}"
+            code = proc.wait()
         err.seek(0)
         return code, session, "".join(lines), err.read()
 
@@ -227,9 +237,10 @@ def main(argv: list[str]) -> int:
         print(exc, file=sys.stderr)
         return 2
     worktree = pathlib.Path(args.worktree)
-    if not worktree.is_absolute():
-        print(f"--worktree must be absolute, got {args.worktree!r}", file=sys.stderr)
-        return 2
+    for flag, value in (("--worktree", args.worktree), ("--run-dir", args.run_dir)):
+        if not pathlib.Path(value).is_absolute():
+            print(f"{flag} must be absolute, got {value!r}", file=sys.stderr)
+            return 2
     try:
         allowed = repo_allowed(repo_name(worktree), args.allow_repo, args.affects)
     except ValueError as exc:
@@ -256,21 +267,18 @@ def main(argv: list[str]) -> int:
     (config_dir / "opencode.json").write_text(json.dumps(config, indent=2))
     env = build_env(os.environ, config_dir)
 
-    try:
-        code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
-    except OSError as exc:
-        print(f"cannot run opencode: {exc}", file=sys.stderr)
-        return 4
+    code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
     if code != 0 or not session:
-        print(stderr, file=sys.stderr)
-        print("\n".join(_error_events(stdout)), file=sys.stderr)
+        if stderr.strip():
+            print(stderr, file=sys.stderr)
+        _print_error_events(stdout)
         return 4
     try:
         export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
                                 cwd=worktree, env=env, capture_output=True, text=True)
     except OSError as exc:
-        print(f"cannot run opencode: {exc}", file=sys.stderr)
-        return 4
+        print(f"model check could not run: {exc}")
+        return 3
     if export.returncode != 0:
         print(f"model check could not run: {export.stderr.strip()}")
         return 3
@@ -290,6 +298,7 @@ def main(argv: list[str]) -> int:
     reply = final_text(stdout)
     if reply_status(reply) is None:
         print(reply, file=sys.stderr)
+        _print_error_events(stdout)
         return 4
     print(reply)
     return 0
