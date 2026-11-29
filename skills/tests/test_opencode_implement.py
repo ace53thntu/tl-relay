@@ -174,6 +174,9 @@ with (here / "calls.jsonl").open("a") as log:
     log.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "env": sorted(os.environ),
                           "stdin_prompt": argv[-1] if argv else None}) + "\\n")
 if argv[:2] == ["session", "export"]:
+    if fake.get("export_exit"):
+        print("export boom", file=sys.stderr)
+        sys.exit(fake["export_exit"])
     print(json.dumps(fake["export"]))
 else:
     for line in fake["run_stdout"]:
@@ -230,9 +233,10 @@ class StubCase(unittest.TestCase):
             argv += ["--session", opts["session"]]
         if opts["message_file"]:
             argv += ["--message-file", str(opts["message_file"])]
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = oi.main(argv)
+        self.err = err.getvalue()
         return code, out.getvalue()
 
     def all_calls(self):
@@ -318,7 +322,64 @@ class RunTest(StubCase):
         self.fake(reply="**Status:** DONE"); self.run_main(session="ses_9", message_file=msg)
         argv = self.calls()[0]["argv"]
         self.assertEqual(argv[argv.index("--session") + 1], "ses_9")
-        self.assertEqual(argv[-1], "Fix finding F1")
+        self.assertEqual(argv[-1], "Message from the run-plan controller:\n\nFix finding F1")
+
+    def test_resume_message_starting_with_dash_is_kept_intact(self):
+        msg = self.run_dir / "fix.md"; msg.write_text("- F1 broken")
+        self.fake(reply="**Status:** DONE"); self.run_main(session="ses_9", message_file=msg)
+        self.assertEqual(self.calls()[0]["argv"][-1], "Message from the run-plan controller:\n\n- F1 broken")
+
+    def test_session_line_starts_on_its_own_line_after_unterminated_ledger(self):
+        (self.run_dir / "progress.md").write_text("Task 1: complete")
+        self.fake(reply="**Status:** DONE"); self.run_main()
+        self.assertEqual((self.run_dir / "progress.md").read_text(),
+                         "Task 1: complete\nOpenCode session: ses_1 (task 2)\n")
+
+    def test_missing_opencode_binary_exits_4_without_traceback(self):
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            code, _ = self.run_main()
+        self.assertEqual(code, 4)
+        self.assertNotIn("Traceback", self.err)
+
+    def test_missing_binary_at_export_exits_4(self):
+        real = subprocess.run
+        def fail_export(cmd, *a, **k):
+            if cmd[:3] == ["opencode", "session", "export"]:
+                raise FileNotFoundError("opencode")
+            return real(cmd, *a, **k)
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.subprocess, "run", fail_export):
+            self.assertEqual(self.run_main()[0], 4)
+
+    def test_export_with_null_messages_exits_3(self):
+        self.fake(reply="**Status:** DONE", export={"messages": None})
+        self.assertEqual(self.run_main()[0], 3)
+        self.assertEqual(oi.model_mismatches({"messages": None}, MODEL), ["no assistant message"])
+
+    def test_export_nonzero_exit_prints_stderr_and_exits_3(self):
+        self.fake(reply="**Status:** DONE")
+        data = json.loads((self.bin / "fake.json").read_text()); data["export_exit"] = 1
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        code, out = self.run_main()
+        self.assertEqual(code, 3)
+        self.assertIn("export boom", out + self.err)
+
+    def test_failure_prints_error_events_from_stdout(self):
+        self.fake(reply="", exit_code=1)
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stdout"].append(json.dumps({"type": "error", "error": {"message": "quota gone"}}))
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertIn("quota gone", self.err)
+
+    def test_relative_worktree_exits_2(self):
+        self.fake(reply="**Status:** DONE")
+        argv = ["run", "--run-dir", str(self.run_dir), "--worktree", "wt", "--task", "2",
+                "--brief", str(self.run_dir / "b.md"), "--report", str(self.run_dir / "r.md"), "--model", MODEL,
+                "--allow-repo", "tl-relay", "--affects", "tl-relay"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(oi.main(argv), 2)
+        self.assertEqual(self.all_calls(), [])
 
     def test_resumed_session_already_in_ledger_is_not_appended_twice(self):
         msg = self.run_dir / "fix.md"; msg.write_text("Fix finding F1")
@@ -359,6 +420,11 @@ class ParsersTest(unittest.TestCase):
         self.assertEqual(oi.reply_status("**Status:** BLOCKED"), "BLOCKED")
         self.assertIsNone(oi.reply_status("**Status:** FINE"))
         self.assertIsNone(oi.reply_status("no status"))
+
+    def test_reply_status_rejects_echoed_menu_and_trailing_text(self):
+        self.assertIsNone(oi.reply_status("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT"))
+        self.assertIsNone(oi.reply_status("**Status:** DONE and more"))
+        self.assertEqual(oi.reply_status("intro\n**Status:** NEEDS_CONTEXT  \nq"), "NEEDS_CONTEXT")
 
     def test_render_prompt_fills_every_placeholder(self):
         text = oi.render_prompt("[TASK] [BRIEF_FILE] [REPORT_FILE] [DIRECTORY] [CONTEXT]", "3",

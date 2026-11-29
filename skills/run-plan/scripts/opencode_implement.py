@@ -141,14 +141,18 @@ def final_text(stdout: str) -> str:
 
 
 def reply_status(text: str) -> str | None:
-    match = re.search(r"\*\*Status:\*\*\s*(\w+)", text)
-    return match.group(1) if match and match.group(1) in STATUS_TOKENS else None
+    for line in text.splitlines():
+        match = re.fullmatch(r"\s*\*\*Status:\*\*\s*(\w+)\s*", line)
+        if match and match.group(1) in STATUS_TOKENS:
+            return match.group(1)
+    return None
 
 
 def model_mismatches(export: dict, spec: str) -> list[str]:
     provider, model, variant = parse_model(spec)
     expected = {"providerID": provider, "id": model, "variant": variant}
-    messages = [m for m in export.get("messages", []) if isinstance(m, dict) and m.get("type") == "assistant"]
+    raw = export.get("messages")
+    messages = [m for m in raw if isinstance(m, dict) and m.get("type") == "assistant"] if isinstance(raw, list) else []
     if not messages:
         return ["no assistant message"]
     lines = []
@@ -176,10 +180,16 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 def _record_session(progress: pathlib.Path, session: str, task: str) -> None:
     line = f"OpenCode session: {session} (task {task})"
-    if progress.exists() and line in progress.read_text().splitlines():
+    existing = progress.read_text() if progress.exists() else ""
+    if line in existing.splitlines():
         return
     with progress.open("a") as handle:
-        handle.write(line + "\n")
+        handle.write(("\n" if existing and not existing.endswith("\n") else "") + line + "\n")
+
+
+def _error_events(stdout: str) -> list[str]:
+    return [line for line in stdout.splitlines()
+            if "error" in str((_event(line) or {}).get("type", ""))]
 
 
 def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
@@ -217,6 +227,9 @@ def main(argv: list[str]) -> int:
         print(exc, file=sys.stderr)
         return 2
     worktree = pathlib.Path(args.worktree)
+    if not worktree.is_absolute():
+        print(f"--worktree must be absolute, got {args.worktree!r}", file=sys.stderr)
+        return 2
     try:
         allowed = repo_allowed(repo_name(worktree), args.allow_repo, args.affects)
     except ValueError as exc:
@@ -229,7 +242,7 @@ def main(argv: list[str]) -> int:
     try:
         config = build_config(args.model, pathlib.Path(args.brief), pathlib.Path(args.report))
         if args.session:
-            message = pathlib.Path(args.message_file).read_text()
+            message = "Message from the run-plan controller:\n\n" + pathlib.Path(args.message_file).read_text()
         else:
             context = pathlib.Path(args.context_file).read_text() if args.context_file else ""
             template = (SCRIPT_DIR.parent / "opencode-prompt.md").read_text()
@@ -243,16 +256,28 @@ def main(argv: list[str]) -> int:
     (config_dir / "opencode.json").write_text(json.dumps(config, indent=2))
     env = build_env(os.environ, config_dir)
 
-    code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
+    try:
+        code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
+    except OSError as exc:
+        print(f"cannot run opencode: {exc}", file=sys.stderr)
+        return 4
     if code != 0 or not session:
         print(stderr, file=sys.stderr)
+        print("\n".join(_error_events(stdout)), file=sys.stderr)
         return 4
-    export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
-                            cwd=worktree, env=env, capture_output=True, text=True)
+    try:
+        export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
+                                cwd=worktree, env=env, capture_output=True, text=True)
+    except OSError as exc:
+        print(f"cannot run opencode: {exc}", file=sys.stderr)
+        return 4
+    if export.returncode != 0:
+        print(f"model check could not run: {export.stderr.strip()}")
+        return 3
     try:
         data = json.loads(export.stdout)
-        if export.returncode != 0 or not isinstance(data, dict):
-            raise ValueError(export.stderr.strip() or "export is not a JSON object")
+        if not isinstance(data, dict):
+            raise ValueError("export is not a JSON object")
     except ValueError as exc:
         print(f"model check failed: cannot read the session export: {exc}")
         return 3
@@ -260,7 +285,7 @@ def main(argv: list[str]) -> int:
     if mismatches:
         print("\n".join(mismatches))
         return 3
-    count = sum(1 for m in data.get("messages", []) if isinstance(m, dict) and m.get("type") == "assistant")
+    count = sum(1 for m in data["messages"] if isinstance(m, dict) and m.get("type") == "assistant")
     print(f"model check: {count} assistant messages")
     reply = final_text(stdout)
     if reply_status(reply) is None:
