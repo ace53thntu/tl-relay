@@ -145,7 +145,7 @@ def final_text(stdout: str) -> str:
     for index in range(len(texts) - 1, -1, -1):
         if _status_lines(texts[index]):
             return "\n".join(texts[index:])
-    return texts[-1] if texts else ""
+    return next((t for t in reversed(texts) if t.strip()), "")
 
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))

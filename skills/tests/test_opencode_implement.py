@@ -369,6 +369,11 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertEqual(self.err, "opencode reply has no unambiguous **Status:** line\n")
 
+    def test_blank_last_reply_keeps_earlier_text(self):
+        self.fake(reply=["I could not finish", ""])
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I could not finish\nopencode reply has no unambiguous **Status:** line\n")
+
     def test_ambiguous_status_names_the_reason(self):
         self.fake(reply="**Status:** DONE | BLOCKED")
         self.assertEqual(self.run_main()[0], 4)
@@ -583,6 +588,17 @@ class ParsersTest(unittest.TestCase):
             {"type": "text", "part": {"text": "last"}}))
         self.assertEqual(oi.final_text(out), "last")
         self.assertEqual(oi.final_text("noise"), "")
+
+    def test_final_text_skips_a_blank_last_event(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "quota ran out"}},
+            {"type": "text", "part": {"text": "  \n"}}))
+        self.assertEqual(oi.final_text(out), "quota ran out")
+
+    def test_final_text_all_blank_is_empty(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": ""}}, {"type": "text", "part": {"text": " "}}))
+        self.assertEqual(oi.final_text(out), "")
 
     def test_reply_status_accepts_only_known_tokens(self):
         self.assertEqual(oi.reply_status("**Status:** DONE_WITH_CONCERNS\nx"), "DONE_WITH_CONCERNS")
