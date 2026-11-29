@@ -234,8 +234,10 @@ Self-review catches both.
 
 Save path: `<runtime>/plans/YYYY-MM-DD-<slug>.md`, with `<runtime>` per [config.md](../using-tl-relay/config.md). The `CLAUDE.md` section "Skill output targets" overrides it. Where the user names another location, use theirs.
 
+After self-review, write `<plan>.extras.json` beside the plan, with a `flow` of 3 to 7 labelled steps. When `operator_language` is set and not `en`, add `lang`. Then translate every unit that `python3 <skill dir>/scripts/plan_html.py PLAN.md --list-prose` prints, keyed by its hash. Never translate code, commands, paths, identifiers or table cells. Render the page with `python3 <skill dir>/scripts/plan_html.py PLAN.md`, and render again after every plan revision, such as gate fixes. Publish the page as an Artifact only when the person asks. First check it in a browser at desktop and phone width, in light and dark themes.
+
 When the invoking skill states that the caller gates the plan itself, skip the review message and the REQUIRED line below. Instead, return the saved plan path to the caller. The caller decides when `run-plan` starts. You save and self-review a plan the caller revises.
 
-Otherwise, hand off after saving and self-review: post the link to your human partner with this message: "Ready for your review: `<saved path>`. Does the plan capture what you want?" Implementation waits until they approve it.
+Otherwise, hand off after saving and self-review: post the link to your human partner with this message: "Ready for your review: `<saved path>` (page: `<html path>`). Does the plan capture what you want?" Implementation waits until they approve it.
 
 Once the human approves: **REQUIRED SUB-SKILL:** `run-plan`.

@@ -238,3 +238,13 @@ class RunDirWordingTest(unittest.TestCase):
         for rel in ("run-plan/SKILL.md", "run-plan/opencode-prompt.md", "run-plan/scripts/opencode_implement.py"):
             self.assertIn("the read rules allow only the brief and the report, and the edit rules allow only the report",
                           (SKILLS / rel).read_text(), rel)
+
+
+class PlanHtmlDocsTest(unittest.TestCase):
+    def test_write_plan_renders_the_html_companion(self):
+        t = (SKILLS / "write-plan/SKILL.md").read_text()
+        save = t[t.index("## Save and hand-off"):]
+        for needle in ("scripts/plan_html.py", "--list-prose", ".extras.json", "operator_language",
+                       "flow", "after every plan revision", "(page: `<html path>`)",
+                       "return the saved plan path to the caller"):
+            self.assertIn(needle, save)
