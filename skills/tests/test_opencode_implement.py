@@ -70,11 +70,11 @@ class BuildersTest(unittest.TestCase):
             keys = list(read)
             for dir_key in (f"{link}/*", f"{real}/*"):
                 self.assertEqual(read[dir_key], "deny")
-            for file_key in (str(brief), f"{real}/task-2-brief.md"):
+            for file_key in (str(brief), f"{real}/task-2-brief.md", str(report), f"{real}/task-2-report.md"):
                 self.assertEqual(read[file_key], "allow")
                 self.assertGreater(keys.index(file_key), keys.index(f"{link}/*"))
                 self.assertGreater(keys.index(file_key), keys.index(f"{real}/*"))
-            self.assertNotIn(str(report), read)
+            self.assertNotIn(str(link / "task-1-brief.md"), read)
             self.assertLess(keys.index("**/.env"), keys.index(f"{link}/*"))
 
     def test_edit_denies_run_dir_and_allows_only_report(self):
@@ -90,6 +90,20 @@ class BuildersTest(unittest.TestCase):
                 self.assertGreater(keys.index(file_key), keys.index(f"{real}/*"))
             self.assertNotIn(str(brief), edit)
             self.assertLess(keys.index("**/.env"), keys.index(f"{link}/*"))
+
+    def test_config_rejects_symlink_to_glob_named_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            star = pathlib.Path(os.path.realpath(d)) / "st*r"
+            try:
+                star.mkdir()
+            except OSError:
+                self.skipTest("filesystem refuses * in names")
+            link = pathlib.Path(d) / "link"
+            link.symlink_to(star)
+            with self.assertRaises(ValueError):
+                oi.build_config(MODEL, link / "b.md", REPORT)
+            with self.assertRaises(ValueError):
+                oi.build_config(MODEL, BRIEF, link / "r.md")
 
     def test_config_rejects_relative_or_glob_paths(self):
         rel = pathlib.Path("task-2-brief.md")

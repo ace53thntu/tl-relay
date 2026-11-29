@@ -35,12 +35,15 @@ def _forms(path: pathlib.Path) -> list[str]:
 
 
 def _check_path(path: pathlib.Path) -> None:
-    text = str(path)
-    if not path.is_absolute() or any(ch in text for ch in GLOB_CHARS):
-        raise ValueError(f"path must be absolute and free of {GLOB_CHARS!r}, got {text!r}")
+    if not path.is_absolute():
+        raise ValueError(f"path must be absolute, got {str(path)!r}")
+    for text in (str(path), *_forms(path)):
+        if any(ch in text for ch in GLOB_CHARS):
+            raise ValueError(f"path must be free of {GLOB_CHARS!r}, got {text!r}")
 
 
 def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
+    """Inside the brief/report directory, only the brief (read) and the report (read, edit) are reachable."""
     provider, model, _ = parse_model(spec)
     _check_path(brief)
     _check_path(report)
@@ -48,8 +51,8 @@ def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
     secrets = {pattern: "deny" for pattern in SECRET_PATTERNS}
     run_dir_denies = {f"{form}/*": "deny" for form in dir_forms}
 
-    def only(allowed: pathlib.Path) -> dict:
-        return {**secrets, **run_dir_denies, **{form: "allow" for form in _forms(allowed)}}
+    def only(*allowed: pathlib.Path) -> dict:
+        return {**secrets, **run_dir_denies, **{form: "allow" for p in allowed for form in _forms(p)}}
 
     return {
         "$schema": "https://opencode.ai/config.json",
@@ -60,7 +63,7 @@ def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
         "websearch": False,
         "shell": "/bin/bash",
         "permission": {
-            "read": only(brief),
+            "read": only(brief, report),
             "edit": only(report),
             "glob": dict(secrets),
             "grep": dict(secrets),
