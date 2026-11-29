@@ -30,6 +30,8 @@ def to_transitional(root):
                 return transitional + name[len(strict):]
         return name
 
+    if not any(root.tag.startswith(strict) for strict, _ in STRICT_PREFIXES):
+        return root
     for el in root.iter():
         el.tag = swap(el.tag)
         for key in list(el.attrib):
