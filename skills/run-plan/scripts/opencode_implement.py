@@ -357,9 +357,10 @@ def main(argv: list[str]) -> int:
             print(stderr, file=sys.stderr)
         if events:
             print("\n".join(events), file=sys.stderr)
-        elif not stderr.strip():
-            reason = f"opencode exited {code} and printed no error" if code else "opencode printed no session id"
-            print(reason, file=sys.stderr)
+        if code == 0:
+            print("opencode printed no session id", file=sys.stderr)
+        elif not events and not stderr.strip():
+            print(f"opencode exited {code} and printed no error", file=sys.stderr)
         return 4
     try:
         export = subprocess.run(["opencode", "session", "export", session, "--standalone"],

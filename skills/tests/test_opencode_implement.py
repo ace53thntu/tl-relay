@@ -463,6 +463,11 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertEqual(self.err, "opencode printed no session id\n")
 
+    def test_exit_zero_without_session_names_it_after_a_stderr_warning(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(0, None, "", "warning: x")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "warning: x\nopencode printed no session id\n")
+
     def test_missing_binary_at_export_exits_3_on_stdout(self):
         real = subprocess.run
         def fail_export(cmd, *a, **k):
