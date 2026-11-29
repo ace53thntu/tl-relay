@@ -572,6 +572,33 @@ class CleanupTest(StubCase):
         self.assertEqual(ledger.read_text(),
                          "OpenCode session: ses_1 (task 1)\nOpenCode session deleted: ses_1\n")
 
+    def test_session_not_found_counts_as_deleted(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)\n")
+        (self.bin / "fake.json").write_text(json.dumps(
+            {"run_stdout": ["Session not found: ses_1"], "export": {}, "exit_code": 1}))
+        self.assertEqual(self.cleanup(), 0)
+        self.assertEqual(oi.recorded_sessions(ledger), [])
+
+    def test_ledger_write_failure_exits_4_and_is_not_a_delete_failure(self):
+        self.ledger("OpenCode session: ses_1 (task 1)\n")
+        with mock.patch.object(oi, "_append_line", side_effect=OSError("disk full")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.cleanup(), 4)
+        self.assertIn("ledger", err.getvalue())
+        self.assertNotIn("cannot delete", err.getvalue())
+
+    def test_task_with_whitespace_exits_2(self):
+        self.ledger(self.TWO)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.cleanup("--task", "1 2"), 2)
+            self.assertEqual(self.run_main(task="1 2")[0], 2)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_missing_run_dir_exits_2(self):
+        for mode in ("list", "cleanup"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(oi.main([mode, "--run-dir", str(self.run_dir / "typo")]), 2)
+
     def test_no_ledger_is_a_clean_noop(self):
         self.assertEqual(self.cleanup(), 0)
         self.assertEqual(self.all_calls(), [])

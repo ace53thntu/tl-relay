@@ -213,6 +213,9 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
     if not run_dir.is_absolute():
         print(f"--run-dir must be absolute, got {args.run_dir!r}", file=sys.stderr)
         return 2
+    if not run_dir.is_dir():
+        print(f"--run-dir does not exist: {args.run_dir!r}", file=sys.stderr)
+        return 2
     progress = run_dir / "progress.md"
     sessions = recorded_sessions(progress, args.task)
     if args.command == "list":
@@ -225,15 +228,19 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
         try:
             result = subprocess.run(["opencode", "session", "delete", session, "--standalone"],
                                     cwd=run_dir, env=env, capture_output=True, text=True)
-            ok = result.returncode == 0
-            detail = result.stderr.strip()
-            if ok:
-                _append_line(progress, progress.read_text(), f"OpenCode session deleted: {session}")
         except OSError as exc:
-            ok, detail = False, str(exc)
-        if not ok:
             failed = True
-            print(f"cannot delete {session}: {detail}", file=sys.stderr)
+            print(f"cannot delete {session}: {exc}", file=sys.stderr)
+            continue
+        if result.returncode != 0 and f"Session not found: {session}" not in result.stdout + result.stderr:
+            failed = True
+            print(f"cannot delete {session}: {result.stderr.strip()}", file=sys.stderr)
+            continue
+        try:
+            _append_line(progress, progress.read_text(), f"OpenCode session deleted: {session}")
+        except OSError as exc:
+            failed = True
+            print(f"cannot write the ledger for {session}: {exc}", file=sys.stderr)
     return 4 if failed else 0
 
 
@@ -277,6 +284,9 @@ def main(argv: list[str]) -> int:
     try:
         args = _parse_args(argv)
     except SystemExit:
+        return 2
+    if args.task and any(ch.isspace() for ch in args.task):
+        print(f"--task must not contain whitespace, got {args.task!r}", file=sys.stderr)
         return 2
     if args.command != "run":
         return _list_or_cleanup(args)
