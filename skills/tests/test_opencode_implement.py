@@ -148,8 +148,12 @@ class BuildersTest(unittest.TestCase):
         self.assertNotIn("TMPDIR", oi.build_env({"PATH": "/bin", "HOME": "/h"}, pathlib.Path("/cfg")))
 
 
+REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
+
+
 def clean_git_env():
-    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return {k: v for k, v in os.environ.items() if k not in REPO_GIT_VARS}
 
 
 class RepoTest(unittest.TestCase):
@@ -320,7 +324,7 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main(allow=[])[0], 5)
 
     def test_worktree_without_origin_exits_5(self):
-        subprocess.run(["git", "-C", str(self.worktree), "remote", "remove", "origin"], check=True)
+        subprocess.run(["git", "-C", str(self.worktree), "remote", "remove", "origin"], check=True, env=clean_git_env())
         self.assertEqual(self.run_main()[0], 5)
 
     def test_bad_model_exits_2_before_any_call(self):
@@ -510,6 +514,53 @@ class ParsersTest(unittest.TestCase):
         self.assertIsNone(oi.reply_status("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT"))
         self.assertIsNone(oi.reply_status("**Status:** DONE |"))
         self.assertEqual(oi.reply_status("intro\n**Status:** NEEDS_CONTEXT  \nq"), "NEEDS_CONTEXT")
+
+    def test_reply_status_rejects_second_status_token_on_the_line(self):
+        for text in ("**Status:** DONE or BLOCKED", "**Status:** DONE, DONE_WITH_CONCERNS, BLOCKED, NEEDS_CONTEXT",
+                     "**Status:** DONE / BLOCKED",
+                     "- `**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`, one token chosen"):
+            self.assertIsNone(oi.reply_status(text), text)
+        self.assertEqual(oi.reply_status("**Status:** BLOCKED — no DB"), "BLOCKED")
+        self.assertEqual(oi.reply_status("**Status:** DONE_WITH_CONCERNS: not DONE yet"), None)
+
+    def test_final_text_keeps_trailing_prose_after_the_status_event(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "intro"}},
+            {"type": "text", "part": {"text": "**Status:** DONE"}},
+            {"type": "text", "part": {"text": "Report written."}}))
+        text = oi.final_text(out)
+        self.assertIn("Report written.", text)
+        self.assertIn("**Status:** DONE", text)
+        self.assertNotIn("intro", text)
+        self.assertEqual(oi.reply_status(text), "DONE")
+
+    def test_final_text_later_status_wins(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "**Status:** DONE"}},
+            {"type": "text", "part": {"text": "**Status:** BLOCKED"}},
+            {"type": "text", "part": {"text": "tail"}}))
+        self.assertEqual(oi.reply_status(oi.final_text(out)), "BLOCKED")
+
+    def test_repo_name_keeps_git_config_env(self):
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x.y", "GIT_CONFIG_VALUE_0": "z"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(oi.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="https://example.com/o/r.git\n")
+            self.assertEqual(oi.repo_name(pathlib.Path("/w")), "r")
+        passed = run.call_args.kwargs["env"]
+        for key in env:
+            self.assertEqual(passed[key], env[key])
+
+    def test_repo_name_strips_repo_location_env(self):
+        with mock.patch.dict(os.environ, {v: "/x" for v in REPO_GIT_VARS}), mock.patch.object(oi.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="https://example.com/o/r.git\n")
+            oi.repo_name(pathlib.Path("/w"))
+        for key in REPO_GIT_VARS:
+            self.assertNotIn(key, run.call_args.kwargs["env"])
+
+    def test_render_prompt_empty_context_says_none(self):
+        text = oi.render_prompt("## Context\n\n[CONTEXT]\n\n## Next", "3", pathlib.Path("/r/b.md"),
+                                pathlib.Path("/r/r.md"), pathlib.Path("/w"), "")
+        self.assertIn("## Context\n\nNone for this task.\n\n## Next", text)
 
     def test_render_prompt_fills_every_placeholder(self):
         text = oi.render_prompt("[TASK] [BRIEF_FILE] [REPORT_FILE] [DIRECTORY] [CONTEXT]", "3",

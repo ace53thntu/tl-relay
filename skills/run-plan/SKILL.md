@@ -184,7 +184,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 - Before each attempt (k = 1, 2), write `Task <N>: opencode attempt <k> started (BASE <sha>)` to the ledger, with the `BASE` captured above.
 - Run it through Bash with `run_in_background: true`, then wait for the exit notification.
-- The context file holds what items 1, 3 and 4 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. Inside the run dir, OpenCode reads only its brief and report and edits only its report, so the script inlines the file into the prompt and nothing else reaches it.
+- The context file holds what items 1, 3 and 4 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. In the run dir, the read and edit rules allow only the brief and the report. The script inlines the context file into the prompt.
 - Pass absolute `--worktree` and `--run-dir` paths and a plain `--task` number.
 - Without the `implementers.opencode` config key, every task goes to Sonnet.
 
@@ -202,7 +202,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 | DONE | In the design-doc lane, skip to step 5. Otherwise run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE BASE HEAD` and give `review-change` the unique path it prints. |
 | DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED | Follow [references/handling-reports.md](references/handling-reports.md), on every occurrence |
 | OpenCode exit 0 | Read the printed reply like a subagent reply, then follow the rows above |
-| OpenCode exit 2 | A plan or usage defect (relative path, empty task, glob characters in a path). A run before an attempt started (attempt 1's first run: no `--session`, k=1) ran nothing: write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup, then dispatch Sonnet. A run after an attempt started carries `--session` or is k=2 (a fix round, a NEEDS_CONTEXT resume or attempt 2). Its exit 2 is an attempt failure: follow the failure and fallback rules in handling-reports.md, reset included |
+| OpenCode exit 2 | A plan or usage defect (relative path, empty task, glob characters in a path). A run before an attempt started (attempt 1's first run: no `--session`, k=1) ran nothing. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup. Then dispatch Sonnet. A run after an attempt started carries `--session` or is k=2. That covers a fix round, a NEEDS_CONTEXT resume and attempt 2. Its exit 2 is an attempt failure. Follow the failure and fallback rules in handling-reports.md, reset included |
 | OpenCode exit 3 | Model mismatch or export failure. Write `Task <N>: opencode attempt <k> failed — model check failed (exit 3)`, then follow the full fallback procedure in handling-reports.md at once |
 | OpenCode exit 4 | OpenCode failed or returned no status. One failed attempt; see handling-reports.md |
 | OpenCode exit 5 | Repo not allowed. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup since nothing ran, then dispatch Sonnet |

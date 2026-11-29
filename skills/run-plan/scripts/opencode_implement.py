@@ -16,6 +16,8 @@ SECRET_PATTERNS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc",
 DENIED_BASH = ("curl *", "wget *", "ssh *", "scp *", "nc *", "git push*", "gh *", "env*", "printenv*",
                "cat *.env*", "source *.env*")
 GLOB_CHARS = "*?[]{}"
+REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
 ENV_KEEP = ("PATH", "HOME", "TMPDIR")
 ENV_FLAGS = {
     "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
@@ -49,7 +51,7 @@ def _check_path(path: pathlib.Path) -> None:
 
 
 def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
-    """Inside the brief/report directory, only the brief (read) and the report (read, edit) are reachable."""
+    """The read and edit rules allow only the brief and the report in the run directory; the glob and grep denies there are unverified."""
     provider, model, _ = parse_model(spec)
     _check_path(brief)
     _check_path(report)
@@ -91,7 +93,7 @@ def build_env(base: Mapping[str, str], config_dir: pathlib.Path) -> dict[str, st
 
 
 def repo_name(worktree: pathlib.Path) -> str:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
     result = subprocess.run(["git", "-C", str(worktree), "remote", "get-url", "origin"],
                             capture_output=True, text=True, env=env)
     url = result.stdout.strip()
@@ -113,7 +115,7 @@ STATUS_TOKENS = ("DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT")
 def render_prompt(template: str, task: str, brief: pathlib.Path, report: pathlib.Path,
                   worktree: pathlib.Path, context: str) -> str:
     for key, value in (("[TASK]", task), ("[BRIEF_FILE]", str(brief)), ("[REPORT_FILE]", str(report)),
-                       ("[DIRECTORY]", str(worktree)), ("[CONTEXT]", context)):
+                       ("[DIRECTORY]", str(worktree)), ("[CONTEXT]", context.strip() or "None for this task.")):
         template = template.replace(key, value)
     return template
 
@@ -138,19 +140,21 @@ def final_text(stdout: str) -> str:
         event = _event(line)
         if event and event.get("type") == "text" and isinstance(event.get("part"), dict):
             texts.append(str(event["part"].get("text", "")))
-    for text in reversed(texts):
-        if reply_status(text):
-            return text
+    for index in range(len(texts) - 1, -1, -1):
+        if reply_status(texts[index]):
+            return "\n".join(texts[index:])
     return texts[-1] if texts else ""
 
 
-_STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + "|".join(sorted(STATUS_TOKENS, key=len, reverse=True)) + r")\b(.*)")
+_TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
+_STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")\b(.*)")
+_ANY_TOKEN = re.compile(r"\b(?:" + _TOKEN_ALT + r")\b")
 
 
 def reply_status(text: str) -> str | None:
     for line in text.splitlines():
         match = _STATUS_LINE.fullmatch(line)
-        if match and not match.group(2).lstrip("`. ").startswith("|"):
+        if match and not match.group(2).lstrip("`. ").startswith("|") and not _ANY_TOKEN.search(match.group(2)):
             return match.group(1)
     return None
 

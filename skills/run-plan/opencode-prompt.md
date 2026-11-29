@@ -8,7 +8,7 @@ Task [TASK] is yours to implement.
 | Working directory for every command | [DIRECTORY] |
 | Full report | [REPORT_FILE] |
 
-In the run directory, you may read only the brief and the report, and edit only the report.
+In the run directory, the read and edit rules allow only the brief and the report. You may edit only the report.
 
 ## Context
 

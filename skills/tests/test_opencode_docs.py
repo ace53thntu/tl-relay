@@ -211,3 +211,22 @@ class ConfigDocsTest(unittest.TestCase):
         t = (SKILLS / "using-tl-relay/config.md").read_text()
         self.assertIn("An empty `repos` sends every task to Sonnet", t)
         self.assertIn("`model` is required", t)
+
+
+class FixLoopCleanupTest(unittest.TestCase):
+    def test_cap_cleanup_failure_is_logged_and_reported(self):
+        t = (SKILLS / "run-plan/references/fix-loop.md").read_text()
+        cap = t.split("Before reporting at the cap")[1].split("## Ledger lines")[0]
+        self.assertIn("exits 4", cap)
+        self.assertIn("`OpenCode cleanup failed: <ids from list>`", cap)
+        self.assertIn("`OpenCode cleanup failed:` lines", cap)
+
+
+class RunDirWordingTest(unittest.TestCase):
+    def test_docs_do_not_claim_nothing_else_is_reachable(self):
+        for rel in ("run-plan/SKILL.md", "run-plan/opencode-prompt.md"):
+            t = (SKILLS / rel).read_text()
+            self.assertNotIn("nothing else reaches it", t, rel)
+        src = (SKILLS / "run-plan/scripts/opencode_implement.py").read_text()
+        self.assertNotIn("are reachable", src)
+        self.assertIn("read and edit rules allow only", (SKILLS / "run-plan/SKILL.md").read_text())
