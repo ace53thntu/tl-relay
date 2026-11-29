@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Convert one worksheet of an .xlsx workbook to a Markdown table, standard library only."""
 import argparse
+import datetime
 import hashlib
 import os
 import re
@@ -63,6 +64,82 @@ def shared_strings(z):
     return [si_text(si) for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall(M + "si")]
 
 
+BUILTIN_DATE_SHAPES = {
+    **dict.fromkeys(range(14, 18), (True, False, False)),
+    **dict.fromkeys((18, 20), (False, True, False)),
+    **dict.fromkeys((19, 21, 45, 47), (False, True, True)),
+    22: (True, True, False),
+}
+
+
+def format_shape(code):
+    section = re.match(r'(?:"[^"]*"|\\.|[^;"\\])*', code, re.S).group()
+    section = re.sub(r'"[^"]*"|\\.', "", section)
+    if re.search(r"\[(h+|m+|s+)\]", section, re.I):
+        return None
+    rest = re.sub(r"_.|\*.|\[[^\]]*\]", "", section).lower()
+    if not re.search(r"[dmyhs]", rest):
+        return None
+    has_time = "h" in rest or "s" in rest
+    return ("d" in rest or "y" in rest or ("m" in rest and not has_time), has_time, "s" in rest)
+
+
+def as_int(text):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def date_shapes(z):
+    if "xl/styles.xml" not in z.namelist():
+        return []
+    try:
+        root = ET.fromstring(z.read("xl/styles.xml"))
+    except (ET.ParseError, LookupError):
+        return []
+    custom = {}
+    numfmts = root.find(M + "numFmts")
+    for nf in (numfmts.findall(M + "numFmt") if numfmts is not None else []):
+        fmt_id = as_int(nf.get("numFmtId"))
+        if fmt_id is not None:
+            custom[fmt_id] = format_shape(nf.get("formatCode") or "")
+    xfs = root.find(M + "cellXfs")
+    if xfs is None:
+        return []
+    shapes = []
+    for xf in xfs.findall(M + "xf"):
+        fmt_id = as_int(xf.get("numFmtId"))
+        if fmt_id is None:
+            shapes.append(None)
+        elif fmt_id in custom:
+            shapes.append(custom[fmt_id])
+        else:
+            shapes.append(BUILTIN_DATE_SHAPES.get(fmt_id))
+    return shapes
+
+
+def workbook_epoch(z):
+    pr = ET.fromstring(z.read("xl/workbook.xml")).find(M + "workbookPr")
+    if pr is not None and pr.get("date1904") in ("1", "true"):
+        return datetime.datetime(1904, 1, 1)
+    return datetime.datetime(1899, 12, 30)
+
+
+def date_text(text, shape, epoch):
+    try:
+        d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
+    except (ValueError, OverflowError):
+        return text
+    shows_date, shows_time, shows_seconds = shape
+    parts = []
+    if shows_date:
+        parts.append(f"{d.year:04d}-{d.month:02d}-{d.day:02d}")
+    if shows_time:
+        parts.append(f"{d.hour:02d}:{d.minute:02d}" + (f":{d.second:02d}" if shows_seconds else ""))
+    return " ".join(parts)
+
+
 def sheet_parts(z):
     wb = ET.fromstring(z.read("xl/workbook.xml"))
     rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
@@ -74,13 +151,19 @@ def sheet_parts(z):
     return out
 
 
-def cell_value(c, strings):
+def cell_value(c, strings, shapes=(), epoch=datetime.datetime(1899, 12, 30)):
     if c.get("t") == "inlineStr":
         node = c.find(M + "is")
         return si_text(node) if node is not None else ""
     v = c.find(M + "v")
     if v is None or v.text is None:
         return ""
+    if c.get("t") == "b" and v.text in ("0", "1"):
+        return "TRUE" if v.text == "1" else "FALSE"
+    if c.get("t") in (None, "n"):
+        i = as_int(c.get("s"))
+        if i is not None and 0 <= i < len(shapes) and shapes[i] is not None:
+            return date_text(v.text, shapes[i], epoch)
     if c.get("t") != "s":
         return v.text
     try:
@@ -100,6 +183,8 @@ def read_sheet(path, sheet=None):
             raise SystemExit(f"xlsx2md: no sheet named {sheet!r}; sheets are {[p[0] for p in parts]}")
         name, part = match[0]
         strings = shared_strings(z)
+        shapes = date_shapes(z)
+        epoch = workbook_epoch(z)
         root = ET.fromstring(z.read(part))
     rows, numbers, by_number, number = [], [], {}, 0
     for row in root.iter(M + "row"):
@@ -112,7 +197,7 @@ def read_sheet(path, sheet=None):
                 raise SystemExit(f"xlsx2md: sheet {name!r} cell ref {c.get('r')!r} is not a cell reference")
             col = col_index(c.get("r")) if c.get("r") else col + 1
             try:
-                value = cell_value(c, strings)
+                value = cell_value(c, strings, shapes, epoch)
             except SharedStringError as e:
                 raise SystemExit(f"xlsx2md: sheet {name!r} cell {col_letters(col)}{number} {e}")
             if value != "":

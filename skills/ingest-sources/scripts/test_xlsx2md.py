@@ -140,16 +140,17 @@ class Xlsx2MdTest(unittest.TestCase):
         rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["XFD1:XFD2"])
         self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
 
-    def read_raw(self, rows_xml, merges_xml="", strings=True):
+    def read_raw(self, rows_xml, merges_xml="", strings=True, parts=None):
         path = os.path.join(self.tmp.name, "i.xlsx")
         make_xlsx(path, [("S", [["No."]])])
         with zipfile.ZipFile(path) as z:
-            parts = {n: z.read(n) for n in z.namelist()}
-        parts["xl/worksheets/sheet1.xml"] = (
+            files = {n: z.read(n) for n in z.namelist()}
+        files["xl/worksheets/sheet1.xml"] = (
             f'<?xml version="1.0"?><worksheet {NS}><sheetData>{rows_xml}</sheetData>{merges_xml}</worksheet>'
         ).encode()
+        files.update({n: t.encode() for n, t in (parts or {}).items()})
         with zipfile.ZipFile(path, "w") as z:
-            for n, data in parts.items():
+            for n, data in files.items():
                 if strings or n != "xl/sharedStrings.xml":
                     z.writestr(n, data)
         return x.read_sheet(path)[1]
@@ -350,6 +351,90 @@ class Xlsx2MdTest(unittest.TestCase):
             self.assertEqual(cm.exception.code, text)
         self.assertFalse(os.path.exists(out))
         self.assertFalse(os.path.exists(jsonl))
+
+    def test_reads_boolean_cells_as_true_and_false(self):
+        rows = self.read_raw('<row r="1"><c r="A1" t="b"><v>1</v></c><c r="B1" t="b"><v>0</v></c>'
+                             '<c r="C1" t="b"><v>2</v></c><c r="D1"><v>1</v></c></row>')
+        self.assertEqual(rows, [["TRUE", "FALSE", "2", "1"]])
+
+    def read_dated(self, cells_xml, xf_ids, custom=(), workbook_pr=""):
+        fmts = "".join(f'<numFmt numFmtId="{i}" formatCode="{escape(code, {chr(34): "&quot;"})}"/>'
+                       for i, code in custom)
+        xfs = "".join(f'<xf numFmtId="{i}"/>' for i in xf_ids)
+        styles = (f'<?xml version="1.0"?><styleSheet {NS}><numFmts count="{len(custom)}">{fmts}</numFmts>'
+                  f'<cellXfs count="{len(xf_ids)}">{xfs}</cellXfs></styleSheet>')
+        workbook = (f'<?xml version="1.0"?><workbook {NS} {RNS}>{workbook_pr}'
+                    '<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        return self.read_raw(f'<row r="1">{cells_xml}</row>',
+                             parts={"xl/styles.xml": styles, "xl/workbook.xml": workbook})[0]
+
+    def test_reads_date_formatted_cells_as_iso_text(self):
+        xf_ids = [0, 14, 22, 21, 164, 165, 166, 2, 167, 45, 20, 168, 169]
+        custom = [(164, "dd\\-mmm\\-yy"), (165, "yyyy\\-mm\\-dd\\ hh:mm"), (166, "[h]:mm"),
+                  (167, '"day" 0'), (168, "yyyy-mm-dd hh:mm:ss"), (169, "[hh]:mm")]
+        cells = [(0, "46355"), (1, "46355"), (2, "46355.604166666664"), (3, "46355.604166666664"),
+                 (4, "46355"), (5, "46355.75"), (6, "1.5"), (7, "46355"), (8, "3"),
+                 (9, "0.5000069444444445"), (10, "0.5000046296296297"), (11, "46355.604166666664"),
+                 (1, "abc"), (1, "2958466"), (99, "46355"),
+                 (10, "0.5004629629629629"), (12, "1.5"), (-1, "46355"), (1, "-693593")]
+        xml = "".join(f'<c r="{x.col_letters(i)}1" s="{s}"><v>{v}</v></c>' for i, (s, v) in enumerate(cells))
+        xml += f'<c r="{x.col_letters(len(cells))}1" s="1" t="n"><v>46355</v></c>'
+        self.assertEqual(self.read_dated(xml, xf_ids, custom),
+                         ["46355", "2026-11-29", "2026-11-29 14:30", "14:30:00",
+                          "2026-11-29", "2026-11-29 18:00", "1.5", "46355", "3",
+                          "12:00:01", "12:00", "2026-11-29 14:30:00",
+                          "abc", "2958466", "46355",
+                          "12:00", "1.5", "46355", "0001-01-01", "2026-11-29"])
+
+    def test_an_explicit_numfmt_overrides_a_builtin_id(self):
+        self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355</v></c>', [14], [(14, "0.00")]), ["46355"])
+
+    def test_reads_numbers_when_styles_lack_cellxfs_or_a_numfmtid(self):
+        for styles in (f'<?xml version="1.0"?><styleSheet {NS}/>',
+                       f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf/></cellXfs></styleSheet>',
+                       f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="x"/></cellXfs></styleSheet>',
+                       "<not xml",
+                       '<?xml version="1.0" encoding="bogus"?><styleSheet/>'):
+            with self.subTest(styles=styles):
+                rows = self.read_raw('<row r="1"><c r="A1" s="0"><v>46355</v></c></row>',
+                                     parts={"xl/styles.xml": styles})
+                self.assertEqual(rows, [["46355"]])
+
+    def test_a_semicolon_inside_quoted_text_does_not_split_the_format(self):
+        custom = [(164, '0.00 "hrs; total"'), (165, '"Items; "0')]
+        for fmt_id, _ in custom:
+            with self.subTest(fmt_id=fmt_id):
+                self.assertEqual(self.read_dated('<c r="A1" s="0"><v>1.5</v></c>', [fmt_id], custom), ["1.5"])
+
+    def test_an_elapsed_block_inside_quotes_does_not_block_a_date(self):
+        self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355</v></c>', [164], [(164, '"[h] "yyyy-mm-dd')]),
+                         ["2026-11-29"])
+
+    def test_a_dxf_numfmt_does_not_override_a_cell_format(self):
+        styles = (f'<?xml version="1.0"?><styleSheet {NS}>'
+                  '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>'
+                  '<cellXfs count="1"><xf numFmtId="164"/></cellXfs>'
+                  '<dxfs count="1"><dxf><numFmt numFmtId="164" formatCode="0.00"/></dxf></dxfs></styleSheet>')
+        rows = self.read_raw('<row r="1"><c r="A1" s="0"><v>46355</v></c></row>', parts={"xl/styles.xml": styles})
+        self.assertEqual(rows, [["2026-11-29"]])
+
+    def test_padding_and_fill_characters_do_not_make_a_date(self):
+        xml = '<c r="A1" s="0"><v>46355</v></c><c r="B1" s="1"><v>46355</v></c>'
+        self.assertEqual(self.read_dated(xml, [164, 165], [(164, "#,##0_s"), (165, "*s0")]), ["46355", "46355"])
+
+    def test_reads_a_custom_date_format_with_a_locale_or_colour_block(self):
+        custom = [(164, "[$-409]dd\\-mmm\\-yy"), (165, "[Red]yyyy-mm-dd")]
+        xml = '<c r="A1" s="0"><v>46355</v></c><c r="B1" s="1"><v>46355</v></c>'
+        self.assertEqual(self.read_dated(xml, [164, 165], custom), ["2026-11-29", "2026-11-29"])
+
+    def test_counts_days_from_1904_when_the_workbook_says_so(self):
+        xml = '<c r="A1" s="0"><v>0</v></c>'
+        self.assertEqual(self.read_dated(xml, [14], workbook_pr='<workbookPr date1904="1"/>'), ["1904-01-01"])
+        self.assertEqual(self.read_dated(xml, [14], workbook_pr='<workbookPr date1904="true"/>'), ["1904-01-01"])
+
+    def test_reads_a_styled_number_as_a_number_without_styles_xml(self):
+        rows = self.read_raw('<row r="1"><c r="A1" s="1"><v>46355</v></c></row>')
+        self.assertEqual(rows, [["46355"]])
 
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
