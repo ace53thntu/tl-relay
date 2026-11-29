@@ -168,3 +168,20 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("Finish reports those ids", f)
         cap_row = next(l for l in f.splitlines() if l.startswith("| Findings still open"))
         self.assertIn("OpenCode cleanup failed:", cap_row)
+
+
+class PlanMarkingTest(unittest.TestCase):
+    def test_template_carries_the_implementer_line_after_interfaces(self):
+        t = (SKILLS / "write-plan/SKILL.md").read_text()
+        self.assertLess(t.index("**Interfaces:**", t.index("### Task N:")), t.index("**Implementer:**"))
+        for rule in ("at most 3 files", "exact test code", "auth, secrets, payment or data-migration",
+                     "implementers.opencode.repos"):
+            self.assertIn(rule, t)
+
+    def test_route_subagents_has_opencode_row_gate_check_and_scoped_tier_rule(self):
+        t = (SKILLS / "route-subagents/SKILL.md").read_text()
+        self.assertIn("| OpenCode implementer |", t)
+        self.assertIn("two OpenCode attempts", t)
+        gate = t[t.index("## Plan gate"):t.index("## Implementer readiness")]
+        self.assertIn("**Implementer:** opencode", gate)
+        self.assertIn("Claude `model:`", t[t.index("## Model parameter"):t.index("## Design-doc lane")])

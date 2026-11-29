@@ -129,7 +129,7 @@ Each entry's pinning test lands in the task that owns it, in that task's step st
 | `Consumes:` | Every symbol this task needs from earlier tasks (function, type, constant or property), each with its exact signature | The implementer reads only its own task |
 | `Produces:` | Every symbol later tasks need from this task: exact name, parameter types, return type | Those implementers also read only their own task, so this block carries the neighbours' names and types |
 
-Blocks inside a task run: heading, `**Files:**`, `**Interfaces:**`, steps. A four-backtick fence wraps the template so three-backtick code blocks fit inside.
+Blocks inside a task run: heading, `**Files:**`, `**Interfaces:**`, `**Implementer:**`, steps. A four-backtick fence wraps the template so three-backtick code blocks fit inside.
 
 ````markdown
 ### Task N: [Task Title]
@@ -142,6 +142,8 @@ Blocks inside a task run: heading, `**Files:**`, `**Interfaces:**`, steps. A fou
 **Interfaces:**
 - Consumes: `normalize_whitespace(text: str) -> str` from Task 1
 - Produces: `slugify(title: str) -> str`, lowercase words joined by hyphens
+
+**Implementer:** sonnet
 
 - [ ] **Step 1: Add a test that fails**
 
@@ -174,6 +176,16 @@ git add tests/test_slugify.py src/slug.py src/__init__.py
 git commit -m "feat: add slugify"
 ```
 ````
+
+### Implementer line
+
+`**Implementer:**` takes `sonnet` or `opencode`. A missing line means `sonnet`. Mark `opencode` only when all of these hold:
+
+- The workspace config has `implementers.opencode`, and the task's repo is in `implementers.opencode.repos`.
+- The task touches at most 3 files, all in one repo.
+- The task carries exact test code and exact commands.
+- No later task in another module consumes an interface this task produces.
+- The task touches no auth, secrets, payment or data-migration code.
 
 ## Step content
 
