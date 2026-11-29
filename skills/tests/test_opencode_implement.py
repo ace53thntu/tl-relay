@@ -402,6 +402,22 @@ class RunTest(StubCase):
             self.err,
             "I stopped\nopencode reply has no unambiguous **Status:** line\nrate limited\n" + event + "\n")
 
+    def test_no_status_prints_opencode_stderr_without_error_events(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stderr"] = "rate limited"
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I stopped\nopencode reply has no unambiguous **Status:** line\nrate limited\n")
+
+    def test_no_status_skips_whitespace_only_stderr(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stderr"] = "  \n "
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I stopped\nopencode reply has no unambiguous **Status:** line\n")
+
     def test_opencode_failure_after_session_line_exits_4_and_records_session(self):
         self.fake(reply="", exit_code=1)
         self.assertEqual(self.run_main()[0], 4)
@@ -456,8 +472,7 @@ class RunTest(StubCase):
         with mock.patch.object(oi.subprocess, "Popen", popen):
             code, _ = self.run_main()
         self.assertEqual(code, 4)
-        self.assertNotIn("Traceback", self.err)
-        self.assertIn("opencode", self.err)
+        self.assertEqual(self.err, "cannot run opencode: opencode\n")
 
     def test_ledger_write_failure_kills_and_waits_for_child_then_exits_4(self):
         real, procs = subprocess.Popen, []
@@ -498,10 +513,41 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertEqual(self.err, "opencode printed no session id\n")
 
-    def test_exit_zero_without_session_names_it_after_a_stderr_warning(self):
+    def test_exit_zero_without_session_names_it_before_a_stderr_warning(self):
         with mock.patch.object(oi, "_run_opencode", return_value=(0, None, "", "warning: x")):
             self.assertEqual(self.run_main()[0], 4)
-        self.assertEqual(self.err, "warning: x\nopencode printed no session id\n")
+        self.assertEqual(self.err, "opencode printed no session id\nwarning: x\n")
+
+    def test_no_session_prints_error_events_after_the_reason(self):
+        event = json.dumps({"type": "error", "error": {"message": "quota gone"}})
+        with mock.patch.object(oi, "_run_opencode", return_value=(0, None, event + "\n", "")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode printed no session id\n" + event + "\n")
+
+    def test_failure_strips_opencode_stderr(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(1, "ses_1", "", "boom\n")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode exited 1\nboom\n")
+
+    def test_failure_prints_stderr_before_error_events(self):
+        self.fake(reply="", exit_code=1)
+        data = json.loads((self.bin / "fake.json").read_text())
+        event = json.dumps({"type": "error", "error": {"message": "quota gone"}})
+        data["run_stdout"].append(event)
+        data["run_stderr"] = "boom"
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode exited 1\nboom\n" + event + "\n")
+
+    def test_failure_keeps_stderr_indent(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(1, "ses_1", "", "\n  at frame\n")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode exited 1\n  at frame\n")
+
+    def test_unrunnable_opencode_prints_no_exit_code(self):
+        with mock.patch.object(oi, "_run_opencode", return_value=(None, None, "", "cannot run opencode: boom")):
+            self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "cannot run opencode: boom\n")
 
     def test_missing_binary_at_export_exits_3_on_stdout(self):
         real = subprocess.run
