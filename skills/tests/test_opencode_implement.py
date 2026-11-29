@@ -402,6 +402,22 @@ class RunTest(StubCase):
             self.err,
             "I stopped\nopencode reply has no unambiguous **Status:** line\nrate limited\n" + event + "\n")
 
+    def test_no_status_prints_opencode_stderr_without_error_events(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stderr"] = "rate limited"
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I stopped\nopencode reply has no unambiguous **Status:** line\nrate limited\n")
+
+    def test_no_status_skips_whitespace_only_stderr(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stderr"] = "  \n "
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I stopped\nopencode reply has no unambiguous **Status:** line\n")
+
     def test_opencode_failure_after_session_line_exits_4_and_records_session(self):
         self.fake(reply="", exit_code=1)
         self.assertEqual(self.run_main()[0], 4)
