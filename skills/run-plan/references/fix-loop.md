@@ -59,7 +59,7 @@ The escalation follows the escalation rule in `route-subagents`: Sonnet has fail
 - The cap: the review after fix round 2 still shows an open Critical, Important or `scope` finding, `pre-existing` aside.
 - At the cap you stop the whole plan. You park nothing and start no next task.
 - Before reporting at the cap, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
-- If that cleanup exits 4, run `list` and write `OpenCode cleanup failed: <ids from list>`. Include those `OpenCode cleanup failed:` lines in the cap report to the operator.
+- If that cleanup exits 4, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and write `OpenCode cleanup failed: <ids from list>`. Include those `OpenCode cleanup failed:` lines in the cap report to the operator.
 - After the cap line, report the open findings and the task's `pre-existing:` lines to the operator. Then wait.
 
 ## Ledger lines

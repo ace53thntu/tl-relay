@@ -175,6 +175,13 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(oi.repo_name(self.repo("git@example.com:owner/tl-relay.git")), "tl-relay")
         self.assertEqual(oi.repo_name(self.repo("https://example.com/owner/tl-relay")), "tl-relay")
 
+    def test_repo_name_ignores_url_rewrite_rules(self):
+        d = self.repo("https://example.com/o/real.git")
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.https://evil/x/other.git.insteadOf",
+               "GIT_CONFIG_VALUE_0": "https://example.com/o/real.git"}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(oi.repo_name(d), "real")
+
     def test_repo_name_without_origin_raises(self):
         with self.assertRaises(ValueError):
             oi.repo_name(self.repo(None))
@@ -228,8 +235,8 @@ class StubCase(unittest.TestCase):
 
     def fake(self, reply=None, variant="high", exit_code=0, export=None):
         lines = [json.dumps({"type": "step_start", "sessionID": "ses_1"})]
-        if reply is not None:
-            lines.append(json.dumps({"type": "text", "sessionID": "ses_1", "part": {"text": reply}}))
+        for text in ([] if reply is None else [reply] if isinstance(reply, str) else reply):
+            lines.append(json.dumps({"type": "text", "sessionID": "ses_1", "part": {"text": text}}))
         if export is None:
             model = {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": variant}
             export = {"messages": [{"type": "user"}, {"type": "assistant", "model": model}]}
@@ -306,6 +313,23 @@ class RunTest(StubCase):
         self.fake(reply="**Status:** DONE", export={"messages": [
             {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"}}]})
         self.assertEqual(self.run_main()[0], 3)
+
+    def test_later_blocked_event_reports_blocked_not_done(self):
+        self.fake(reply=["**Status:** DONE", "**Status:** BLOCKED — suite not DONE"])
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** BLOCKED", out)
+
+    def test_later_ambiguous_status_event_exits_4(self):
+        self.fake(reply=["**Status:** DONE", "**Status:** DONE | BLOCKED"])
+        self.assertEqual(self.run_main()[0], 4)
+
+    def test_status_event_then_plain_event_reports_done_with_both_texts(self):
+        self.fake(reply=["**Status:** DONE", "Report written."])
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** DONE", out)
+        self.assertIn("Report written.", out)
 
     def test_reply_without_status_exits_4(self):
         self.fake(reply="I could not finish")
@@ -521,7 +545,28 @@ class ParsersTest(unittest.TestCase):
                      "- `**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`, one token chosen"):
             self.assertIsNone(oi.reply_status(text), text)
         self.assertEqual(oi.reply_status("**Status:** BLOCKED — no DB"), "BLOCKED")
-        self.assertEqual(oi.reply_status("**Status:** DONE_WITH_CONCERNS: not DONE yet"), None)
+
+    def test_reply_status_prose_after_token_may_name_another_token(self):
+        for text, want in (("**Status:** BLOCKED until the Task 2 migration is DONE", "BLOCKED"),
+                           ("**Status:** DONE_WITH_CONCERNS: not DONE yet", "DONE_WITH_CONCERNS"),
+                           ("**Status:** `DONE`", "DONE"),
+                           ("**Status:** DONE\n**Status:** BLOCKED — x", "BLOCKED")):
+            self.assertEqual(oi.reply_status(text), want, text)
+
+    def test_reply_status_menu_and_separators_are_ambiguous(self):
+        for text in ("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT", "**Status:** DONE / BLOCKED",
+                     "**Status:** DONE, BLOCKED", "**Status:** DONE or BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+
+    def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
+            "**Status:** DONE", "**Status:** DONE | BLOCKED"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+
+    def test_final_text_status_in_prose_of_last_event_is_not_skipped(self):
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
+            "**Status:** DONE", "**Status:** BLOCKED — suite not DONE"))
+        self.assertEqual(oi.reply_status(oi.final_text(out)), "BLOCKED")
 
     def test_final_text_keeps_trailing_prose_after_the_status_event(self):
         out = "\n".join(json.dumps(e) for e in (

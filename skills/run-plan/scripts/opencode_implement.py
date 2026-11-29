@@ -51,7 +51,7 @@ def _check_path(path: pathlib.Path) -> None:
 
 
 def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
-    """The read and edit rules allow only the brief and the report in the run directory; the glob and grep denies there are unverified."""
+    """The read rules allow only the brief and the report; the edit rules allow only the report. No live check has confirmed the glob and grep denies."""
     provider, model, _ = parse_model(spec)
     _check_path(brief)
     _check_path(report)
@@ -94,7 +94,7 @@ def build_env(base: Mapping[str, str], config_dir: pathlib.Path) -> dict[str, st
 
 def repo_name(worktree: pathlib.Path) -> str:
     env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
-    result = subprocess.run(["git", "-C", str(worktree), "remote", "get-url", "origin"],
+    result = subprocess.run(["git", "-C", str(worktree), "config", "--get", "remote.origin.url"],
                             capture_output=True, text=True, env=env)
     url = result.stdout.strip()
     if result.returncode != 0 or not url:
@@ -141,22 +141,26 @@ def final_text(stdout: str) -> str:
         if event and event.get("type") == "text" and isinstance(event.get("part"), dict):
             texts.append(str(event["part"].get("text", "")))
     for index in range(len(texts) - 1, -1, -1):
-        if reply_status(texts[index]):
+        if _status_lines(texts[index]):
             return "\n".join(texts[index:])
     return texts[-1] if texts else ""
 
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")\b(.*)")
-_ANY_TOKEN = re.compile(r"\b(?:" + _TOKEN_ALT + r")\b")
+_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|,\s*(?:" + _TOKEN_ALT + r")\b|or\s+(?:" + _TOKEN_ALT + r")\b)")
+
+
+def _status_lines(text: str) -> list:
+    matches = (_STATUS_LINE.fullmatch(line) for line in text.splitlines())
+    return [match for match in matches if match]
 
 
 def reply_status(text: str) -> str | None:
-    for line in text.splitlines():
-        match = _STATUS_LINE.fullmatch(line)
-        if match and not match.group(2).lstrip("`. ").startswith("|") and not _ANY_TOKEN.search(match.group(2)):
-            return match.group(1)
-    return None
+    lines = _status_lines(text)
+    if not lines or _AMBIGUOUS_TAIL.match(lines[-1].group(2)):
+        return None
+    return lines[-1].group(1)
 
 
 def model_mismatches(export: dict, spec: str) -> list[str]:

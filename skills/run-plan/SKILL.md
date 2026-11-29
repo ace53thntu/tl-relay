@@ -184,7 +184,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 - Before each attempt (k = 1, 2), write `Task <N>: opencode attempt <k> started (BASE <sha>)` to the ledger, with the `BASE` captured above.
 - Run it through Bash with `run_in_background: true`, then wait for the exit notification.
-- The context file holds what items 1, 3 and 4 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. In the run dir, the read and edit rules allow only the brief and the report. The script inlines the context file into the prompt.
+- The context file holds what items 1, 3 and 4 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. In the run dir, the read rules allow only the brief and the report, and the edit rules allow only the report. The script inlines the context file into the prompt.
 - Pass absolute `--worktree` and `--run-dir` paths and a plain `--task` number.
 - Without the `implementers.opencode` config key, every task goes to Sonnet.
 
