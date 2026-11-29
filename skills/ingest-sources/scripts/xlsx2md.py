@@ -187,11 +187,7 @@ def workbook_epoch(z):
     return datetime.datetime(1899, 12, 30)
 
 
-def date_text(text, shape, epoch):
-    try:
-        d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
-    except (ValueError, OverflowError):
-        return text
+def render_date(d, shape):
     shows_date, shows_time, shows_seconds = shape
     parts = []
     if shows_date:
@@ -199,6 +195,43 @@ def date_text(text, shape, epoch):
     if shows_time:
         parts.append(f"{d.hour:02d}:{d.minute:02d}" + (f":{d.second:02d}" if shows_seconds else ""))
     return " ".join(parts)
+
+
+def date_text(text, shape, epoch):
+    try:
+        d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
+    except (ValueError, OverflowError):
+        return text
+    return render_date(d, shape)
+
+
+ISO_DATE = re.compile(r"(?:([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)?"
+                      r"|T?([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)(?:Z|[+-][0-9]{2}:[0-9]{2})?")
+
+
+def iso_date_text(text, shape, epoch):
+    m = ISO_DATE.fullmatch(text)
+    if m is None:
+        return text
+    year, month, day, hour, minute, second, fraction, t_hour, t_minute, t_second, t_fraction = m.groups()
+    time_only = year is None
+    if time_only:
+        hour, minute, second, fraction = t_hour, t_minute, t_second, t_fraction
+    try:
+        if time_only:
+            d = epoch.replace(hour=int(hour), minute=int(minute), second=int(second or 0))
+        else:
+            d = datetime.datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0),
+                                  int(second or 0))
+        if fraction:
+            d += datetime.timedelta(seconds=round(float("0." + fraction)))
+    except (ValueError, OverflowError):
+        return text
+    if shape is not None:
+        return render_date(d, shape)
+    if time_only:
+        return render_date(d, (False, True, d.second != 0))
+    return render_date(d, (True, d.time() != datetime.time(0), d.second != 0))
 
 
 def sheet_parts(z):
@@ -226,10 +259,12 @@ def cell_value(c, strings, shapes=(), epoch=datetime.datetime(1899, 12, 30)):
         return ""
     if c.get("t") == "b" and v.text in ("0", "1"):
         return "TRUE" if v.text == "1" else "FALSE"
-    if c.get("t") in (None, "n"):
-        i = as_int(c.get("s"))
-        if i is not None and 0 <= i < len(shapes) and shapes[i] is not None:
-            return date_text(v.text, shapes[i], epoch)
+    i = as_int(c.get("s"))
+    shape = shapes[i] if i is not None and 0 <= i < len(shapes) else None
+    if c.get("t") == "d":
+        return iso_date_text(v.text, shape, epoch)
+    if c.get("t") in (None, "n") and shape is not None:
+        return date_text(v.text, shape, epoch)
     if c.get("t") != "s":
         return v.text
     try:
