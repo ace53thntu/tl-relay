@@ -27,12 +27,11 @@ In the design-doc lane there is no final review. Go straight to Finish.
 
 1. **Rulings.** Collect every ledger line containing `Ruling:`, before you delete anything. Preflight rulings and adjudications count alike.
 2. List them in the final message under "Rulings I made". Keep the order you made them in, each with its cost if wrong. A ruling keeps its `[<key_class>]` tag.
-3. **Cleanup failures.** Collect every `OpenCode cleanup failed:` ledger line into the final message, so the operator can delete those sessions.
-4. **Pre-existing.** Collect every `pre-existing:` ledger line under "Pre-existing findings". Each keeps its severity; the operator decides when to fix it.
-5. **Cleanup.** First run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`, also under `Keep workspace`. If cleanup exits 4, write `OpenCode cleanup failed: <ids from list>`, skip `rm -rf <workspace>`, and carry on. Finish reports those ids. Otherwise run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or the design-doc lane skipped it. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. The caller reads the ledger there and removes the workspace.
-6. After the delete, git history holds the record. With `Keep workspace`, the kept ledger holds it until the caller removes it.
-7. **Push.** Push and open a PR only on the operator's word.
-8. Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged.
+3. **Pre-existing.** Collect every `pre-existing:` ledger line under "Pre-existing findings". Each keeps its severity; the operator decides when to fix it.
+4. **Cleanup.** First run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`, also under `Keep workspace`. If cleanup exits 4, write `OpenCode cleanup failed: <ids from list>`, skip `rm -rf <workspace>`, and carry on. Collect every `OpenCode cleanup failed:` ledger line into the final message once cleanup has run and before any delete, so a failure in this cleanup is included. Finish reports those ids. Otherwise run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or the design-doc lane skipped it. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. The caller reads the ledger there and removes the workspace.
+5. After the delete, git history holds the record. With `Keep workspace`, the kept ledger holds it until the caller removes it.
+6. **Push.** Push and open a PR only on the operator's word.
+7. Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged.
 
 - Every ruling in the ledger reaches "Rulings I made", with no exceptions.
 - The operator learns of decisions made in their name through that list and nowhere else. Delete the workspace first, and those rulings become secret.
