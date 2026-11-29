@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Render a write-plan Markdown file as one offline HTML page."""
+from __future__ import annotations
+
+import html
+import json
+import pathlib
+import re
+import sys
+
+from plan_md import Block, parse_blocks, render_inline, split_frontmatter
+
+ASSETS = pathlib.Path(__file__).parent / "assets"
+TASK_HEADING = re.compile(r"^Task \d+\b")
+STEP_ITEM = re.compile(r"^\[ \] \*\*Step")
+
+HOW_TO_RUN = (
+    '<section id="how-to-run"><h2>How to run this plan</h2>'
+    "<p>Run the plan with <code>run-plan</code>, or paste one task's prompt into any "
+    "coding agent, one task at a time, in order. Each task's steps hold its tests "
+    "and commands.</p></section>"
+)
+
+
+def _slug(text: str, used: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
+    slug, n = base, 2
+    while slug in used or slug in ("toc", "how-to-run"):
+        slug, n = f"{base}-{n}", n + 1
+    used.add(slug)
+    return slug
+
+
+def _code(block: Block) -> str:
+    lang = re.sub(r"[^A-Za-z0-9_+-]", "", block.lang.split(" ")[0])
+    cls = f' class="language-{html.escape(lang, quote=True)}"' if lang else ""
+    return (
+        '<div class="code"><button class="copy" type="button">Copy</button>'
+        f"<pre><code{cls}>{html.escape(block.text, quote=False)}</code></pre></div>"
+    )
+
+
+def _split_item(item: str) -> tuple[str, str]:
+    first, _, rest = item.partition("\n")
+    if not rest.strip():
+        return first, ""
+    lines = [ln for ln in rest.split("\n") if ln.strip()]
+    indent = min(len(ln) - len(ln.lstrip()) for ln in lines)
+    return first, "\n".join(ln[indent:] if ln.strip() else "" for ln in rest.split("\n"))
+
+
+def _item_body(item: str) -> str:
+    first, rest = _split_item(item)
+    return render_inline(first) + _blocks(parse_blocks(rest)) if rest else render_inline(first)
+
+
+def _list(block: Block) -> str:
+    tag = "ol" if re.match(r"\d+\.", block.text) else "ul"
+    inner = "".join(f"<li>{_item_body(i)}</li>" for i in block.items)
+    return f"<{tag}>{inner}</{tag}>"
+
+
+def _table(block: Block) -> str:
+    head, *rows = block.rows
+    th = "".join(f"<th>{render_inline(c)}</th>" for c in head)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{render_inline(c)}</td>" for c in r) + "</tr>" for r in rows
+    )
+    return (
+        f'<div class="table-wrap"><table><thead><tr>{th}</tr></thead>'
+        f"<tbody>{body}</tbody></table></div>"
+    )
+
+
+def _block(block: Block) -> str:
+    if block.kind == "code":
+        return _code(block)
+    if block.kind == "list":
+        return _list(block)
+    if block.kind == "table":
+        return _table(block)
+    if block.kind == "rule":
+        return "<hr>"
+    if block.kind == "quote":
+        return f"<blockquote>{_blocks(parse_blocks(block.text))}</blockquote>"
+    if block.kind == "heading":
+        n = min(max(block.level, 1), 6)
+        return f"<h{n}>{render_inline(block.text)}</h{n}>"
+    return f"<p>{render_inline(block.text)}</p>"
+
+
+def _blocks(blocks: list[Block]) -> str:
+    return "".join(_block(b) for b in blocks)
+
+
+def _is_step(block: Block) -> bool:
+    return block.kind == "list" and len(block.items) == 1 and bool(STEP_ITEM.match(block.items[0]))
+
+
+def _body(blocks: list[Block], used: set[str]) -> tuple[str, list[tuple[str, str, bool]]]:
+    out: list[str] = []
+    toc: list[tuple[str, str, bool]] = []
+    in_task = in_step = False
+
+    def close(step_only: bool = False) -> None:
+        nonlocal in_task, in_step
+        if in_step:
+            out.append("</div>")
+            in_step = False
+        if in_task and not step_only:
+            out.append("</section>")
+            in_task = False
+
+    for b in blocks:
+        if b.kind == "heading" and b.level <= 4:
+            close(step_only=b.level == 4)
+            if b.level <= 3:
+                close()
+            ident = _slug(b.text, used) if b.level in (2, 3) else None
+            is_task = b.level == 3 and bool(TASK_HEADING.match(b.text))
+            if b.level == 2 or is_task:
+                toc.append((ident, b.text, is_task))
+            if is_task:
+                out.append('<section class="task-card">')
+                in_task = True
+            id_attr = f' id="{ident}"' if ident else ""
+            out.append(f"<h{b.level}{id_attr}>{render_inline(b.text)}</h{b.level}>")
+        elif in_task and _is_step(b):
+            close(step_only=True)
+            first, rest = _split_item(b.items[0])
+            out.append(
+                f'<div class="step-card"><p class="step-title">{render_inline(first)}</p>'
+                + (_blocks(parse_blocks(rest)) if rest else "")
+            )
+            in_step = True
+        else:
+            out.append(_block(b))
+    close()
+    return "".join(out), toc
+
+
+def _toc(entries: list[tuple[str, str, bool]]) -> str:
+    items = "".join(
+        f'<li class="{"task" if t else "sec"}"><a href="#{i}">{render_inline(text)}</a></li>'
+        for i, text, t in entries
+    )
+    return f'<nav id="toc"><h2>Contents</h2><ul>{items}</ul></nav>'
+
+
+def render_page(
+    markdown: str,
+    prompts: dict[str, str] | None = None,
+    extras: dict | None = None,
+) -> str:
+    _, body, first = split_frontmatter(markdown)
+    blocks = parse_blocks(body, first)
+    title = next((b.text for b in blocks if b.kind == "heading" and b.level == 1), "Plan")
+    title_text = html.escape(title.replace("`", ""), quote=False)
+    h1 = next((i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 1), None)
+    first_h2 = next(
+        (i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 2), len(blocks)
+    )
+    start = 0 if h1 is None else h1 + 1
+    intro = blocks[start:first_h2]
+    used: set[str] = set()
+    main, toc = _body(blocks[first_h2:], used)
+    head = f"<h1>{render_inline(title)}</h1>" if h1 is not None else ""
+    css = (ASSETS / "page.css").read_text(encoding="utf-8")
+    js = (ASSETS / "page.js").read_text(encoding="utf-8")
+    return (
+        '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{title_text}</title><style>{css}</style></head><body><main>"
+        f"{head}{_blocks(intro)}{_toc(toc)}{HOW_TO_RUN}{main}"
+        f"</main><script>{js}</script></body></html>\n"
+    )
+
+
+def main(argv: list[str]) -> int:
+    plan = out = extras_path = None
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg in ("-o", "--extras") and args:
+            if arg == "-o":
+                out = pathlib.Path(args.pop(0))
+            else:
+                extras_path = pathlib.Path(args.pop(0))
+        elif plan is None and not arg.startswith("-"):
+            plan = pathlib.Path(arg)
+        else:
+            print("usage: plan_html.py PLAN.md [-o OUT.html] [--extras EXTRAS.json]", file=sys.stderr)
+            return 2
+    if plan is None:
+        print("usage: plan_html.py PLAN.md [-o OUT.html] [--extras EXTRAS.json]", file=sys.stderr)
+        return 2
+    out = out or plan.with_suffix(".html")
+    if extras_path is None:
+        default = plan.with_name(plan.stem + ".extras.json")
+        extras_path = default if default.exists() else None
+    try:
+        extras = json.loads(extras_path.read_text(encoding="utf-8")) if extras_path else None
+        page = render_page(plan.read_text(encoding="utf-8"), extras=extras)
+    except (OSError, ValueError) as exc:
+        print(f"plan_html: {exc}", file=sys.stderr)
+        return 2
+    out.write_text(page, encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
