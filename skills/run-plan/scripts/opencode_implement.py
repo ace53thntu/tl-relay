@@ -146,7 +146,7 @@ def final_text(stdout: str) -> str:
     for index in range(len(texts) - 1, -1, -1):
         if _status_lines(texts[index]):
             return "\n".join(texts[index:])
-    return texts[-1] if texts else ""
+    return next((t for t in reversed(texts) if t.strip()), "")
 
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
@@ -389,8 +389,10 @@ def main(argv: list[str]) -> int:
     if reply_status(reply) is None:
         if reply.strip():
             print(reply, file=sys.stderr)
-        _print_error_events(stdout)
         print("opencode reply has no unambiguous **Status:** line", file=sys.stderr)
+        if stderr.strip():
+            print(stderr.strip(), file=sys.stderr)
+        _print_error_events(stdout)
         return 4
     print(reply)
     return 0

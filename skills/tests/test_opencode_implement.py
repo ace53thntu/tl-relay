@@ -233,6 +233,8 @@ if argv[:2] == ["session", "export"]:
 else:
     for line in fake["run_stdout"]:
         print(line)
+    if fake.get("run_stderr"):
+        print(fake["run_stderr"], file=sys.stderr)
     sys.exit(fake["exit_code"])
 """
 
@@ -369,10 +371,36 @@ class RunTest(StubCase):
         self.assertEqual(self.run_main()[0], 4)
         self.assertEqual(self.err, "opencode reply has no unambiguous **Status:** line\n")
 
+    def test_blank_last_reply_keeps_earlier_text(self):
+        self.fake(reply=["I could not finish", ""])
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I could not finish\nopencode reply has no unambiguous **Status:** line\n")
+
     def test_ambiguous_status_names_the_reason(self):
         self.fake(reply="**Status:** DONE | BLOCKED")
         self.assertEqual(self.run_main()[0], 4)
         self.assertTrue(self.err.endswith("opencode reply has no unambiguous **Status:** line\n"))
+
+    def test_error_event_prints_after_the_reason(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        event = json.dumps({"type": "error", "error": {"message": "quota gone"}})
+        data["run_stdout"].append(event)
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I stopped\nopencode reply has no unambiguous **Status:** line\n" + event + "\n")
+
+    def test_no_status_prints_opencode_stderr_before_error_events(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        event = json.dumps({"type": "error", "error": {"message": "quota gone"}})
+        data["run_stdout"].append(event)
+        data["run_stderr"] = "rate limited"
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(
+            self.err,
+            "I stopped\nopencode reply has no unambiguous **Status:** line\nrate limited\n" + event + "\n")
 
     def test_opencode_failure_after_session_line_exits_4_and_records_session(self):
         self.fake(reply="", exit_code=1)
@@ -459,14 +487,6 @@ class RunTest(StubCase):
             self.assertEqual(oi.main(argv), 2)
         self.assertEqual(self.all_calls(), [])
         self.assertFalse(pathlib.Path("rel-run").exists())
-
-    def test_exit_zero_without_status_prints_error_events_to_stderr(self):
-        self.fake(reply="I stopped")
-        data = json.loads((self.bin / "fake.json").read_text())
-        data["run_stdout"].append(json.dumps({"type": "error", "error": {"message": "quota gone"}}))
-        (self.bin / "fake.json").write_text(json.dumps(data))
-        self.assertEqual(self.run_main()[0], 4)
-        self.assertIn("quota gone", self.err)
 
     def test_failure_without_error_events_prints_a_reason(self):
         self.fake(reply="", exit_code=1)
@@ -574,6 +594,17 @@ class ParsersTest(unittest.TestCase):
             {"type": "text", "part": {"text": "last"}}))
         self.assertEqual(oi.final_text(out), "last")
         self.assertEqual(oi.final_text("noise"), "")
+
+    def test_final_text_skips_a_blank_last_event(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "quota ran out"}},
+            {"type": "text", "part": {"text": "  \n"}}))
+        self.assertEqual(oi.final_text(out), "quota ran out")
+
+    def test_final_text_all_blank_is_empty(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": ""}}, {"type": "text", "part": {"text": " "}}))
+        self.assertEqual(oi.final_text(out), "")
 
     def test_reply_status_accepts_only_known_tokens(self):
         self.assertEqual(oi.reply_status("**Status:** DONE_WITH_CONCERNS\nx"), "DONE_WITH_CONCERNS")
