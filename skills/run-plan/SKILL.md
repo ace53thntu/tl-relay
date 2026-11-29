@@ -21,7 +21,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 1. An irreversible or destructive operation.
 2. A security-sensitive action.
 3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first.
-4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones.
+4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
 5. A plan so broken that each possible next step is a guess.
 
 | Condition | Action |
@@ -30,6 +30,10 @@ You, the controller, write the exact context it needs and nothing beyond.
 | 4, the cap | Report, then wait |
 | Every task complete | The run ends normally |
 | Anything else | Keep going |
+
+Condition 1 exempts `git -C <worktree> reset --hard <BASE>` followed by `git -C <worktree> clean -fd` on the OpenCode path, at two moments: before attempt 2 and on fallback to Sonnet. `BASE` is the task's own start commit.
+When a plan ends, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` before reporting: the normal finish, the cap and an operator-ended run. A task's fallback runs it with `--task <N>`.
+Stops 1, 2, 3 and 5 that wait for the operator and then continue do not clean up.
 
 Keep going means no check-in between tasks, no "Should I continue?", and no progress summary mid-plan.
 Chat gets one short line between tool calls at most. Anyone reconstructing the run reads the ledger and the tool output instead.
@@ -172,6 +176,18 @@ Every later turn re-reads them. Pass artifacts as files instead.
 Carry a pointer to the ledger entry when an earlier task deferred a finding near this one.
 The report file gets everything. The reply to you carries only the status, commits, one test line and concerns.
 
+**OpenCode branch.** A task whose brief holds `**Implementer:** opencode`, in a workspace whose config has `implementers.opencode`, skips the `Agent` call and runs:
+
+```
+python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree <worktree> --task <N> --brief <brief> --report <report> --model <implementers.opencode.model> --allow-repo <each implementers.opencode.repos entry> --affects <each plan affects entry> --context-file <file>
+```
+
+- Before each attempt (k = 1, 2), write `Task <N>: opencode attempt <k> started (BASE <sha>)` to the ledger, with the `BASE` captured above.
+- Run it through Bash with `run_in_background: true`, then wait for the exit notification.
+- The context file holds what items 1, 3 and 4 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. In the run dir, the read rules allow only the brief and the report, and the edit rules allow only the report. The script inlines the context file into the prompt.
+- Pass absolute `--worktree` and `--run-dir` paths and a plain `--task` number.
+- Without the `implementers.opencode` config key, every task goes to Sonnet.
+
 **Never**
 
 - **Exact values in the prompt.** Numbers, magic strings, signatures and test cases appear in the brief and nowhere else.
@@ -185,6 +201,11 @@ The report file gets everything. The reply to you carries only the status, commi
 |---|---|
 | DONE | In the design-doc lane, skip to step 5. Otherwise run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE BASE HEAD` and give `review-change` the unique path it prints. |
 | DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED | Follow [references/handling-reports.md](references/handling-reports.md), on every occurrence |
+| OpenCode exit 0 | Read the printed reply like a subagent reply, then follow the rows above |
+| OpenCode exit 2 | A plan or usage defect (relative path, empty task, glob characters in a path). A run before an attempt started (attempt 1's first run: no `--session`, k=1) ran nothing. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup. Then dispatch Sonnet. A run after an attempt started carries `--session` or is k=2. That covers a fix round, a NEEDS_CONTEXT resume and attempt 2. Its exit 2 is an attempt failure. Follow the failure and fallback rules in handling-reports.md, reset included |
+| OpenCode exit 3 | Model mismatch or export failure. Write `Task <N>: opencode attempt <k> failed — model check failed (exit 3)`, then follow the full fallback procedure in handling-reports.md at once |
+| OpenCode exit 4 | OpenCode failed or returned no status. One failed attempt; see handling-reports.md |
+| OpenCode exit 5 | Repo not allowed. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup since nothing ran, then dispatch Sonnet |
 | A question, before starting or mid-task | Let the implementer resume only once its question has a complete, plain answer and the context it was missing |
 
 The `BASE` in that command is the commit captured before dispatch.
@@ -298,6 +319,7 @@ With bounded stretches, you notice a stuck or lost child within minutes.
 The routing section governs every model choice.
 
 - The deliverable picks the implementer model: `sonnet` for code, `opus` for a design doc.
+- The `opencode` implementer runs through `opencode_implement.py` and has its own rules in `route-subagents`.
 - Each dispatch names its model. Leave it out and the subagent inherits the session's model.
 - `review-change` chooses its own model for reviews.
 - A single task escalates only as the routing section permits.

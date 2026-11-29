@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+from typing import Mapping, Sequence
+
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+
+SECRET_PATTERNS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc",
+                   ".env", ".env.*", "*.pem", "*.key", ".npmrc")
+DENIED_BASH = ("curl *", "wget *", "ssh *", "scp *", "nc *", "git push*", "gh *", "env*", "printenv*",
+               "cat *.env*", "source *.env*")
+GLOB_CHARS = "*?[]{}"
+REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
+ENV_KEEP = ("PATH", "HOME", "TMPDIR")
+ENV_FLAGS = {
+    "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
+    "OPENCODE_DISABLE_FREE_MODELS": "1",
+    "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+    "OPENCODE_DISABLE_AUTOUPDATE": "1",
+    "OPENCODE_DISABLE_MODELS_FETCH": "1",
+}
+
+
+def parse_model(spec: str) -> tuple[str, str, str]:
+    if spec.count("#") != 1 or any(ch.isspace() for ch in spec):
+        raise ValueError(f"model must look like provider/model#variant, got {spec!r}")
+    head, hash_sep, variant = spec.partition("#")
+    provider, slash_sep, model = head.partition("/")
+    if not (hash_sep and slash_sep and provider and model and variant):
+        raise ValueError(f"model must look like provider/model#variant, got {spec!r}")
+    return provider, model, variant
+
+
+def _forms(path: pathlib.Path) -> list[str]:
+    return list(dict.fromkeys((os.path.abspath(path), os.path.realpath(path))))
+
+
+def _check_path(path: pathlib.Path) -> None:
+    if not path.is_absolute():
+        raise ValueError(f"path must be absolute, got {str(path)!r}")
+    for text in (str(path), *_forms(path)):
+        if any(ch in text for ch in GLOB_CHARS):
+            raise ValueError(f"path must be free of {GLOB_CHARS!r}, got {text!r}")
+
+
+def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
+    """Inside the run directory, the read rules allow only the brief and the report, and the edit rules allow only the report. No live check has confirmed the glob and grep denies."""
+    provider, model, _ = parse_model(spec)
+    _check_path(brief)
+    _check_path(report)
+    dir_forms = list(dict.fromkeys(f for p in (brief, report) for f in _forms(p.parent)))
+    secrets = {pattern: "deny" for pattern in SECRET_PATTERNS}
+    run_dir_denies = {f"{form}/*": "deny" for form in dir_forms}
+
+    def only(*allowed: pathlib.Path) -> dict:
+        return {**secrets, **run_dir_denies, **{form: "allow" for p in allowed for form in _forms(p)}}
+
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "model": spec,
+        "small_model": f"{provider}/{model}",
+        "enabled_providers": [provider],
+        "share": "disabled",
+        "websearch": False,
+        "shell": "/bin/bash",
+        "permission": {
+            "read": only(brief, report),
+            "edit": only(report),
+            "glob": {**secrets, **run_dir_denies},
+            "grep": {**secrets, **run_dir_denies},
+            "webfetch": "deny",
+            "task": "deny",
+            "skill": "deny",
+            "question": "deny",
+            "external_directory": {"*": "deny", **{f"{form}/*": "allow" for form in dir_forms}},
+            "bash": {"*": "allow", **{cmd: "deny" for cmd in DENIED_BASH}},
+        },
+    }
+
+
+def build_env(base: Mapping[str, str], config_dir: pathlib.Path) -> dict[str, str]:
+    env = {key: base[key] for key in ENV_KEEP if key in base}
+    env["OPENCODE_CONFIG_DIR"] = str(config_dir)
+    env.update(ENV_FLAGS)
+    return env
+
+
+def repo_name(worktree: pathlib.Path) -> str:
+    env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
+    result = subprocess.run(["git", "-C", str(worktree), "config", "--get-all", "remote.origin.url"],
+                            capture_output=True, text=True, env=env)
+    values = [line.strip() for line in result.stdout.splitlines()]
+    last_reset = max((i for i, value in enumerate(values) if not value), default=-1)
+    url = next(iter(values[last_reset + 1:]), "")
+    if result.returncode != 0 or not url:
+        raise ValueError(f"no origin remote in {worktree}")
+    name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
+    if not name:
+        raise ValueError(f"cannot read a repo name from {url!r}")
+    return name
+
+
+def repo_allowed(name: str, allowed: Sequence[str], affects: Sequence[str]) -> bool:
+    return name in allowed and name in affects
+
+
+STATUS_TOKENS = ("DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT")
+
+
+def render_prompt(template: str, task: str, brief: pathlib.Path, report: pathlib.Path,
+                  worktree: pathlib.Path, context: str) -> str:
+    for key, value in (("[TASK]", task), ("[BRIEF_FILE]", str(brief)), ("[REPORT_FILE]", str(report)),
+                       ("[DIRECTORY]", str(worktree)), ("[CONTEXT]", context.strip() or "None for this task.")):
+        template = template.replace(key, value)
+    return template
+
+
+def _event(line: str) -> dict | None:
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
+
+
+def session_id_from(line: str) -> str | None:
+    event = _event(line)
+    session = event.get("sessionID") if event else None
+    return session if isinstance(session, str) and session else None
+
+
+def final_text(stdout: str) -> str:
+    texts = []
+    for line in stdout.splitlines():
+        event = _event(line)
+        if event and event.get("type") == "text" and isinstance(event.get("part"), dict):
+            texts.append(str(event["part"].get("text", "")))
+    for index in range(len(texts) - 1, -1, -1):
+        if _status_lines(texts[index]):
+            return "\n".join(texts[index:])
+    return texts[-1] if texts else ""
+
+
+_TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
+_STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")\b(.*)")
+_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|,\s*`?(?:" + _TOKEN_ALT + r")\b`?|or\s+`?(?:" + _TOKEN_ALT + r")\b`?)")
+
+
+def _status_lines(text: str) -> list:
+    matches = (_STATUS_LINE.fullmatch(line) for line in text.splitlines())
+    return [match for match in matches if match]
+
+
+def reply_status(text: str) -> str | None:
+    lines = _status_lines(text)
+    if not lines or _AMBIGUOUS_TAIL.match(lines[-1].group(2)):
+        return None
+    return lines[-1].group(1)
+
+
+def model_mismatches(export: dict, spec: str) -> list[str]:
+    provider, model, variant = parse_model(spec)
+    expected = {"providerID": provider, "id": model, "variant": variant}
+    raw = export.get("messages")
+    messages = [m for m in raw if isinstance(m, dict) and m.get("type") == "assistant"] if isinstance(raw, list) else []
+    if not messages:
+        return ["no assistant message"]
+    lines = []
+    for index, message in enumerate(messages):
+        actual = message.get("model") if isinstance(message.get("model"), dict) else {}
+        for field, want in expected.items():
+            if actual.get(field) != want:
+                lines.append(f"assistant message {index}: model.{field} is {actual.get(field)!r}, expected {want!r}")
+    return lines
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="opencode_implement")
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run")
+    for flag in ("--run-dir", "--worktree", "--task", "--brief", "--report", "--model"):
+        run.add_argument(flag, required=True)
+    run.add_argument("--allow-repo", action="append", default=[])
+    run.add_argument("--affects", action="append", default=[])
+    run.add_argument("--context-file")
+    run.add_argument("--session")
+    run.add_argument("--message-file")
+    for name in ("list", "cleanup"):
+        mode = sub.add_parser(name)
+        mode.add_argument("--run-dir", required=True)
+        mode.add_argument("--task")
+    return parser.parse_args(argv)
+
+
+def _record_session(progress: pathlib.Path, session: str, task: str) -> None:
+    line = f"OpenCode session: {session} (task {task})"
+    existing = progress.read_text() if progress.exists() else ""
+    if line not in existing.splitlines():
+        _append_line(progress, existing, line)
+
+
+def _append_line(progress: pathlib.Path, existing: str, line: str) -> None:
+    with progress.open("a") as handle:
+        handle.write(("\n" if existing and not existing.endswith("\n") else "") + line + "\n")
+
+
+def recorded_sessions(ledger: pathlib.Path, task: str | None = None) -> list[str]:
+    if not ledger.exists():
+        return []
+    lines = ledger.read_text().splitlines()
+    deleted = {m.group(1) for line in lines if (m := re.fullmatch(r"OpenCode session deleted: (\S+)", line))}
+    found: list[str] = []
+    for line in lines:
+        match = re.fullmatch(r"OpenCode session: (\S+) \(task (\S+)\)", line)
+        if match and (task is None or match.group(2) == task) and match.group(1) not in deleted \
+                and match.group(1) not in found:
+            found.append(match.group(1))
+    return found
+
+
+def _list_or_cleanup(args: argparse.Namespace) -> int:
+    run_dir = pathlib.Path(args.run_dir)
+    if not run_dir.is_absolute():
+        print(f"--run-dir must be absolute, got {args.run_dir!r}", file=sys.stderr)
+        return 2
+    if not run_dir.is_dir():
+        print(f"--run-dir does not exist: {args.run_dir!r}", file=sys.stderr)
+        return 2
+    progress = run_dir / "progress.md"
+    sessions = recorded_sessions(progress, args.task)
+    if args.command == "list":
+        for session in sessions:
+            print(session)
+        return 0
+    env = build_env(os.environ, run_dir / "opencode" / "config")
+    failed = False
+    for session in sessions:
+        try:
+            result = subprocess.run(["opencode", "session", "delete", session, "--standalone"],
+                                    cwd=run_dir, env=env, capture_output=True, text=True)
+        except OSError as exc:
+            failed = True
+            print(f"cannot delete {session}: {exc}", file=sys.stderr)
+            continue
+        if result.returncode != 0 and f"Session not found: {session}" not in result.stdout + result.stderr:
+            failed = True
+            print(f"cannot delete {session}: {result.stderr.strip()}", file=sys.stderr)
+            continue
+        try:
+            _append_line(progress, progress.read_text(), f"OpenCode session deleted: {session}")
+        except OSError as exc:
+            failed = True
+            print(f"cannot write the ledger for {session}: {exc}", file=sys.stderr)
+    return 4 if failed else 0
+
+
+def _print_error_events(stdout: str) -> None:
+    events = [line for line in stdout.splitlines() if "error" in str((_event(line) or {}).get("type", ""))]
+    if events:
+        print("\n".join(events), file=sys.stderr)
+
+
+def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
+                  progress: pathlib.Path) -> tuple[int, str | None, str, str]:
+    cmd = ["opencode", "run", "--standalone", "--auto", "--format", "json", "-m", args.model]
+    if args.session:
+        cmd += ["--session", args.session]
+    cmd.append(message)
+    lines: list[str] = []
+    session = None
+    with tempfile.TemporaryFile("w+") as err:
+        try:
+            proc = subprocess.Popen(cmd, cwd=args.worktree, env=env, stdout=subprocess.PIPE, stderr=err, text=True)
+        except OSError as exc:
+            return 4, None, "", f"cannot run opencode: {exc}"
+        with proc:
+            try:
+                for line in proc.stdout:
+                    lines.append(line)
+                    if session is None:
+                        session = session_id_from(line)
+                        if session:
+                            _record_session(progress, session, args.task)
+            except OSError as exc:
+                proc.kill()
+                proc.wait()
+                return 4, session, "".join(lines), f"cannot record the session: {exc}"
+            code = proc.wait()
+        err.seek(0)
+        return code, session, "".join(lines), err.read()
+
+
+def main(argv: list[str]) -> int:
+    try:
+        args = _parse_args(argv)
+    except SystemExit:
+        return 2
+    if args.task is not None and (not args.task or any(ch.isspace() for ch in args.task)):
+        print(f"--task must be non-empty and contain no whitespace, got {args.task!r}", file=sys.stderr)
+        return 2
+    if args.command != "run":
+        return _list_or_cleanup(args)
+    if bool(args.session) != bool(args.message_file):
+        print("--session and --message-file go together", file=sys.stderr)
+        return 2
+    try:
+        parse_model(args.model)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    worktree = pathlib.Path(args.worktree)
+    for flag, value in (("--worktree", args.worktree), ("--run-dir", args.run_dir)):
+        if not pathlib.Path(value).is_absolute():
+            print(f"{flag} must be absolute, got {value!r}", file=sys.stderr)
+            return 2
+    try:
+        allowed = repo_allowed(repo_name(worktree), args.allow_repo, args.affects)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 5
+    if not allowed:
+        print("repo is not in the allowlist and the affected repos", file=sys.stderr)
+        return 5
+    run_dir = pathlib.Path(args.run_dir)
+    try:
+        config = build_config(args.model, pathlib.Path(args.brief), pathlib.Path(args.report))
+        if args.session:
+            message = "Message from the run-plan controller:\n\n" + pathlib.Path(args.message_file).read_text()
+        else:
+            context = pathlib.Path(args.context_file).read_text() if args.context_file else ""
+            template = (SCRIPT_DIR.parent / "opencode-prompt.md").read_text()
+            message = render_prompt(template, args.task, pathlib.Path(args.brief),
+                                    pathlib.Path(args.report), worktree, context)
+    except (ValueError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    config_dir = run_dir / "opencode" / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "opencode.json").write_text(json.dumps(config, indent=2))
+    env = build_env(os.environ, config_dir)
+
+    code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
+    if code != 0 or not session:
+        if stderr.strip():
+            print(stderr, file=sys.stderr)
+        _print_error_events(stdout)
+        return 4
+    try:
+        export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
+                                cwd=worktree, env=env, capture_output=True, text=True)
+    except OSError as exc:
+        print(f"model check could not run: {exc}")
+        return 3
+    if export.returncode != 0:
+        print(f"model check could not run: {export.stderr.strip()}")
+        return 3
+    try:
+        data = json.loads(export.stdout)
+        if not isinstance(data, dict):
+            raise ValueError("export is not a JSON object")
+    except ValueError as exc:
+        print(f"model check failed: cannot read the session export: {exc}")
+        return 3
+    mismatches = model_mismatches(data, args.model)
+    if mismatches:
+        print("\n".join(mismatches))
+        return 3
+    count = sum(1 for m in data["messages"] if isinstance(m, dict) and m.get("type") == "assistant")
+    print(f"model check: {count} assistant messages")
+    reply = final_text(stdout)
+    if reply_status(reply) is None:
+        print(reply, file=sys.stderr)
+        _print_error_events(stdout)
+        return 4
+    print(reply)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

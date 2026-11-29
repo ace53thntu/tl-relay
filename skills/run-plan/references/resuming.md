@@ -3,16 +3,18 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 1. Check ownership on the first line. If it names another plan file, the ledger belongs to that plan. Leave it and start your own fresh.
 3. If the first line names your plan file, find each task's latest status line. Skip the finding records listed below.
    On resume, add each caller note the ledger header lacks, inserting it in the header and never at the end. Add the gate note only when the ledger records no plan gate of its own. That means the header lacks `Own plan gate: ran`. A note already present keeps its value, except `Keep workspace`. Set `Keep workspace` as the current invocation passes it: add it when passed, remove it when not.
-4. Act on that line per task:
+4. For an opencode-marked task that has a `Task <N>: opencode attempt 1 started` line, check for a fallback. That line means the workspace config enabled OpenCode. When it has no `Task <N>: complete` line and no `Task <N>: fallback to sonnet` line, fall back at once. Its other lines do not change this. Run `git -C <worktree> reset --hard <BASE>` with the sha on the task's `opencode attempt 1 started (BASE <sha>)` line. Then run `git -C <worktree> clean -fd`. Then run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`. If that cleanup exits 4, follow handling-reports.md: write `OpenCode cleanup failed: <ids from list>` and carry on. Write `Task <N>: fallback to sonnet — resumed mid-attempt`. Then dispatch Sonnet fresh, at review round 1 with the full cap. If the attempt-1 line has no BASE, stop and ask the operator, since there is nothing to reset to. After a `fallback to sonnet` line the Sonnet rows below apply. They count only `fix round <R>/2` and cap lines written after that fallback line. A task with no attempt line follows the normal rows. This applies only to opencode-marked tasks; plain Sonnet tasks keep today's counting with no fallback condition.
+5. Act on that line per task:
 
    | Task's latest status line | Meaning | Do |
    |---|---|---|
    | `Task <N>: complete …` | DONE | Never dispatch it again |
    | `Task <N>: fix round <R>/2 …` | Inside the fix loop; the review closing round <R> has run | Y above 0 after round 1: start fix round 2. Y above 0 after round 2: write the cap line, report to the operator and wait. Y at 0: write the completion line |
    | `Task <N>: stopped at the cap …` | Waiting on the operator's word | Never re-dispatch it; resume nothing |
+   | `Task <N>: fallback to sonnet …` with nothing after it | Sonnet is next | Dispatch Sonnet fresh, at review round 1 |
    | None, though the task has other lines | Review round 1 done at most | Resume at that review |
 
-5. With no task waiting at the cap, pick up at the first task that lacks a `Task <N>: complete` line.
+6. With no task waiting at the cap, pick up at the first task that lacks a `Task <N>: complete` line.
 
 - These are finding records. They never change a task's position:
 
@@ -21,8 +23,11 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
   Final: pre-existing: …
   minor (deferred)
   Ruling:
+  OpenCode cleanup failed:
   ```
 
+- `OpenCode session:` and `OpenCode session deleted:` lines are finding records: skipped when finding a task's status line.
+- On resume, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`. If the plan is complete or stopped, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
 - Any `Final: pre-existing:` line proves the final review ran. A second fix wave never starts.
 - The Finish report needs every `pre-existing:` line, so keep them all.
 - One line per finding: skip writing one when that task or the final review already lists it.

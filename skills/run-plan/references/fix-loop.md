@@ -18,6 +18,10 @@ A task gets at most 3 review rounds: review round 1, then up to 2 fix rounds, ea
 | Fix round 2, escalated | A fresh implementer on `model: opus`, overriding the template's model. This applies when the review after fix round 1 marks any finding from fix round 1's fix message NOT ADDRESSED. |
 | Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. The report file serves as its persistent memory. |
 
+An OpenCode task counts reviews per attempt, from the `Task <N>: opencode attempt <k> started (BASE <sha>)` line (k = 1, 2). Each attempt has one task review, one fix round at most, and one closing review. The fix round runs as `run --session <id> --message-file <findings file>`; the script prefixes the message itself. Log the fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Any open finding after the closing review, NOT ADDRESSED or new, fails the attempt. An OpenCode task never escalates to Opus.
+
+The cap above applies to an OpenCode task only after its `fallback to sonnet` line. Sonnet then starts at review round 1 with the full cap. The Sonnet rows above are unchanged.
+
 The escalation follows the escalation rule in `route-subagents`: Sonnet has failed the same task twice, so the task moves up.
 
 ## Procedure
@@ -54,6 +58,8 @@ The escalation follows the escalation rule in `route-subagents`: Sonnet has fail
 - Your session fixes nothing itself. Its context serves coordination, and your own fix would bypass review.
 - The cap: the review after fix round 2 still shows an open Critical, Important or `scope` finding, `pre-existing` aside.
 - At the cap you stop the whole plan. You park nothing and start no next task.
+- Before reporting at the cap, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
+- If that cleanup exits 4, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and write `OpenCode cleanup failed: <ids from list>`. Include those `OpenCode cleanup failed:` lines in the cap report to the operator.
 - After the cap line, report the open findings and the task's `pre-existing:` lines to the operator. Then wait.
 
 ## Ledger lines

@@ -15,10 +15,12 @@ The main session plans and adjudicates. Subagents type, and every dispatch names
 | Planner and controller | the main session | Reads the code, finds the mismatch, writes the plan and each task prompt |
 | Plan gate | `model: opus`, `effort: high` | Reads the plan before the first implementer |
 | Implementer | `model: sonnet`, `effort: medium` | Writes the code, one task per subagent |
+| OpenCode implementer | `.tl-relay/config.yaml` `implementers.opencode.model` | One `**Implementer:** opencode` task per `opencode_implement.py` run |
 | Code reviewer | `model: opus`, `effort: high`, per `review-change` | Reviews the diff; `review-change` owns rounds and findings |
 
 ## Model parameter
 
+- The tier-only rule covers Claude `model:` dispatches. The OpenCode model comes from the config key, as `provider/model#variant`.
 - `model:` takes `opus`, `sonnet`, `haiku` or `fable`. Name the tier, never a version.
 - Use `fable` only when the user names it in the request.
 - Set `effort` only where a row above sets it.
@@ -35,11 +37,14 @@ It applies when the deliverable is an HLD, HLA, LLD, spec, spike, tech-debt prop
 
 Before the first implementer, a fresh subagent reads the plan. It reports contradictions, missing steps, and steps that depend on something the plan never builds. The main session adjudicates each finding.
 
+The gate also checks each `**Implementer:** opencode` mark against the four rules and the `implementers.opencode.repos` list in write-plan. A task that fails a rule goes back to `sonnet`.
+
 ## Implementer readiness and escalation
 
 - A task is ready only when it names the files to touch, the change in each, and the command that proves it. A task short of that goes back to the planner.
 - Escalate one task to `model: opus` when its change turns on business logic across repositories, or when Sonnet has failed it twice.
 - Escalate that task, never the whole plan.
+- An OpenCode task gets at most two OpenCode attempts. Then `fallback to sonnet` runs with the full Sonnet cap, never Opus directly.
 
 ## Stuck debugging
 

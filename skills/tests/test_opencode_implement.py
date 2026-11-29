@@ -1,0 +1,767 @@
+import contextlib, importlib.util, io, json, os, pathlib, subprocess, tempfile, unittest
+from unittest import mock
+
+SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "opencode_implement.py"
+spec = importlib.util.spec_from_file_location("opencode_implement", SCRIPT)
+oi = importlib.util.module_from_spec(spec); spec.loader.exec_module(oi)
+MODEL = "opencode-go/deepseek-v4.1-flash#high"
+BRIEF, REPORT = pathlib.Path("/runs/p/task-2-brief.md"), pathlib.Path("/runs/p/task-2-report.md")
+
+
+def cfg():
+    return oi.build_config(MODEL, BRIEF, REPORT)
+
+
+class BuildersTest(unittest.TestCase):
+    def test_parse_model_splits_provider_model_variant(self):
+        self.assertEqual(oi.parse_model(MODEL), ("opencode-go", "deepseek-v4.1-flash", "high"))
+
+    def test_parse_model_rejects_missing_variant_or_provider(self):
+        for bad in ("opencode-go/deepseek-v4.1-flash", "deepseek-v4.1-flash#high", "opencode-go/#high", "",
+                    "opencode-go/deepseek-v4.1-flash#high#x", "opencode-go/deepseek-v4.1-flash#hi gh"):
+            with self.assertRaises(ValueError, msg=bad):
+                oi.parse_model(bad)
+
+    def test_config_pins_model_small_model_and_provider(self):
+        c = cfg()
+        self.assertEqual(c["model"], MODEL)
+        self.assertEqual(c["small_model"], "opencode-go/deepseek-v4.1-flash")
+        self.assertEqual(c["enabled_providers"], ["opencode-go"])
+
+    def test_config_turns_off_share_websearch_mcp_plugins(self):
+        c = cfg()
+        self.assertEqual(c["share"], "disabled")
+        self.assertIs(c["websearch"], False)
+        self.assertEqual(c["shell"], "/bin/bash")
+        self.assertNotIn("mcp", c)
+        self.assertNotIn("plugins", c)
+        self.assertNotIn("plugin", c)
+
+    def test_config_denies_secret_files_and_outside_tools(self):
+        p = cfg()["permission"]
+        for tool in ("read", "edit", "glob", "grep"):
+            for pattern in ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc",
+                            ".env", ".env.*", "*.pem", "*.key", ".npmrc"):
+                self.assertEqual(p[tool][pattern], "deny", (tool, pattern))
+        for tool in ("webfetch", "task", "skill", "question"):
+            self.assertEqual(p[tool], "deny", tool)
+
+    def linked(self, d):
+        real = os.path.realpath(d)
+        link = pathlib.Path(d) / "link"
+        link.symlink_to(real)
+        return real, link, link / "task-2-brief.md", link / "task-2-report.md"
+
+    def test_external_directory_allows_both_forms_of_brief_and_report_dirs(self):
+        with tempfile.TemporaryDirectory() as d:
+            real, link, brief, report = self.linked(d)
+            ext = oi.build_config(MODEL, brief, report)["permission"]["external_directory"]
+            self.assertEqual(ext, {"*": "deny", f"{link}/*": "allow", f"{real}/*": "allow"})
+            self.assertEqual(list(ext)[0], "*")
+            other = pathlib.Path(real) / "sub"
+            other.mkdir()
+            ext = oi.build_config(MODEL, brief, other / "r.md")["permission"]["external_directory"]
+            self.assertEqual(set(ext) - {"*"}, {f"{link}/*", f"{real}/*", f"{other}/*"})
+            self.assertEqual(list(ext)[0], "*")
+
+    def test_glob_and_grep_deny_run_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            real, link, brief, report = self.linked(d)
+            perm = oi.build_config(MODEL, brief, report)["permission"]
+            for tool in ("glob", "grep"):
+                for dir_key in (f"{link}/*", f"{real}/*"):
+                    self.assertEqual(perm[tool][dir_key], "deny", (tool, dir_key))
+
+    def test_read_denies_run_dir_and_allows_only_brief(self):
+        with tempfile.TemporaryDirectory() as d:
+            real, link, brief, report = self.linked(d)
+            read = oi.build_config(MODEL, brief, report)["permission"]["read"]
+            keys = list(read)
+            for dir_key in (f"{link}/*", f"{real}/*"):
+                self.assertEqual(read[dir_key], "deny")
+            for file_key in (str(brief), f"{real}/task-2-brief.md", str(report), f"{real}/task-2-report.md"):
+                self.assertEqual(read[file_key], "allow")
+                self.assertGreater(keys.index(file_key), keys.index(f"{link}/*"))
+                self.assertGreater(keys.index(file_key), keys.index(f"{real}/*"))
+            self.assertNotIn(str(link / "task-1-brief.md"), read)
+            self.assertLess(keys.index("**/.env"), keys.index(f"{link}/*"))
+
+    def test_edit_denies_run_dir_and_allows_only_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            real, link, brief, report = self.linked(d)
+            edit = oi.build_config(MODEL, brief, report)["permission"]["edit"]
+            keys = list(edit)
+            for dir_key in (f"{link}/*", f"{real}/*"):
+                self.assertEqual(edit[dir_key], "deny")
+            for file_key in (str(report), f"{real}/task-2-report.md"):
+                self.assertEqual(edit[file_key], "allow")
+                self.assertGreater(keys.index(file_key), keys.index(f"{link}/*"))
+                self.assertGreater(keys.index(file_key), keys.index(f"{real}/*"))
+            self.assertNotIn(str(brief), edit)
+            self.assertLess(keys.index("**/.env"), keys.index(f"{link}/*"))
+
+    def test_config_rejects_symlink_to_glob_named_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            star = pathlib.Path(os.path.realpath(d)) / "st*r"
+            try:
+                star.mkdir()
+            except OSError:
+                self.skipTest("filesystem refuses * in names")
+            link = pathlib.Path(d) / "link"
+            link.symlink_to(star)
+            with self.assertRaises(ValueError):
+                oi.build_config(MODEL, link / "b.md", REPORT)
+            with self.assertRaises(ValueError):
+                oi.build_config(MODEL, BRIEF, link / "r.md")
+
+    def test_config_rejects_relative_or_glob_paths(self):
+        rel = pathlib.Path("task-2-brief.md")
+        with self.assertRaises(ValueError):
+            oi.build_config(MODEL, rel, REPORT)
+        with self.assertRaises(ValueError):
+            oi.build_config(MODEL, BRIEF, pathlib.Path("r/x.md"))
+        for ch in "*?[]{}":
+            with self.assertRaises(ValueError, msg=ch):
+                oi.build_config(MODEL, pathlib.Path(f"/runs/a{ch}b/brief.md"), REPORT)
+            with self.assertRaises(ValueError, msg=ch):
+                oi.build_config(MODEL, BRIEF, pathlib.Path(f"/runs/p/rep{ch}.md"))
+
+    def test_config_bash_denies_network_and_env_dumps(self):
+        bash = cfg()["permission"]["bash"]
+        self.assertEqual(list(bash)[0], "*")
+        self.assertEqual(bash["*"], "allow")
+        for cmd in ("curl *", "wget *", "ssh *", "scp *", "nc *", "git push*", "gh *", "env*", "printenv*",
+                    "cat *.env*", "source *.env*"):
+            self.assertEqual(bash[cmd], "deny", cmd)
+
+    def test_env_keeps_only_path_home_tmpdir_plus_opencode_flags(self):
+        base = {"PATH": "/bin", "HOME": "/h", "TMPDIR": "/t", "SECRET_TOKEN": "x", "OPENCODE_API_KEY": "y"}
+        self.assertEqual(oi.build_env(base, pathlib.Path("/cfg")), {
+            "PATH": "/bin", "HOME": "/h", "TMPDIR": "/t",
+            "OPENCODE_CONFIG_DIR": "/cfg",
+            "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_FREE_MODELS": "1",
+            "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1",
+            "OPENCODE_DISABLE_MODELS_FETCH": "1",
+        })
+
+    def test_env_omits_absent_base_keys(self):
+        self.assertNotIn("TMPDIR", oi.build_env({"PATH": "/bin", "HOME": "/h"}, pathlib.Path("/cfg")))
+
+
+REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
+
+
+def clean_git_env():
+    return {k: v for k, v in os.environ.items() if k not in REPO_GIT_VARS}
+
+
+class RepoTest(unittest.TestCase):
+    def test_repo_name_ignores_git_dir_in_environment(self):
+        mine, other = self.repo("https://example.com/o/mine.git"), self.repo("https://example.com/o/other.git")
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(other / ".git")}):
+            self.assertEqual(oi.repo_name(mine), "mine")
+
+    def repo(self, url):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
+        subprocess.run(["git", "init", "-q", str(d)], check=True, env=clean_git_env())
+        if url:
+            subprocess.run(["git", "-C", str(d), "remote", "add", "origin", url], check=True, env=clean_git_env())
+        return d
+
+    def test_repo_name_from_https_and_scp_urls(self):
+        self.assertEqual(oi.repo_name(self.repo("https://example.com/owner/tl-relay.git")), "tl-relay")
+        self.assertEqual(oi.repo_name(self.repo("git@example.com:owner/tl-relay.git")), "tl-relay")
+        self.assertEqual(oi.repo_name(self.repo("https://example.com/owner/tl-relay")), "tl-relay")
+
+    def test_repo_name_ignores_url_rewrite_rules(self):
+        d = self.repo("https://example.com/o/real.git")
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.https://evil/x/other.git.insteadOf",
+               "GIT_CONFIG_VALUE_0": "https://example.com/o/real.git"}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(oi.repo_name(d), "real")
+
+    def test_repo_name_uses_first_of_several_origin_urls(self):
+        d = self.repo("https://example.com/o/first.git")
+        subprocess.run(["git", "-C", str(d), "remote", "set-url", "--add", "origin", "https://example.com/o/mirror.git"],
+                       check=True, env=clean_git_env())
+        self.assertEqual(oi.repo_name(d), "first")
+
+    def multi(self, urls):
+        d = self.repo(None)
+        for url in urls:
+            subprocess.run(["git", "-C", str(d), "config", "--add", "remote.origin.url", url],
+                           check=True, env=clean_git_env())
+        return d
+
+    def test_repo_name_empty_value_resets_url_list(self):
+        self.assertEqual(oi.repo_name(self.multi(["https://e.com/o/stale.git", "", "https://e.com/o/real.git"])), "real")
+        self.assertEqual(oi.repo_name(self.multi(["", "https://e.com/o/real.git"])), "real")
+
+    def test_repo_name_without_empty_value_uses_first(self):
+        self.assertEqual(oi.repo_name(self.multi(["https://e.com/o/a.git", "https://e.com/o/b.git"])), "a")
+
+    def test_repo_name_trailing_empty_value_raises(self):
+        with self.assertRaises(ValueError):
+            oi.repo_name(self.multi(["https://e.com/o/real.git", ""]))
+
+    def test_repo_name_without_origin_raises(self):
+        with self.assertRaises(ValueError):
+            oi.repo_name(self.repo(None))
+
+    def test_allowed_needs_exact_allowlist_and_affects(self):
+        self.assertTrue(oi.repo_allowed("tl-relay", ["tl-relay"], ["tl-relay"]))
+        self.assertFalse(oi.repo_allowed("tl-relay", ["tl-relay"], ["other"]))
+        self.assertFalse(oi.repo_allowed("tl-relay", [], ["tl-relay"]))
+        self.assertFalse(oi.repo_allowed("tl-relay-fork", ["tl-relay"], ["tl-relay-fork"]))
+
+
+STUB = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+here = pathlib.Path(__file__).resolve().parent
+fake = json.loads((here / "fake.json").read_text())
+argv = sys.argv[1:]
+with (here / "calls.jsonl").open("a") as log:
+    log.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "env": sorted(os.environ),
+                          "stdin_prompt": argv[-1] if argv else None}) + "\\n")
+if argv[:2] == ["session", "export"]:
+    if fake.get("export_exit"):
+        print("export boom", file=sys.stderr)
+        sys.exit(fake["export_exit"])
+    print(json.dumps(fake["export"]))
+else:
+    for line in fake["run_stdout"]:
+        print(line)
+    sys.exit(fake["exit_code"])
+"""
+
+
+class StubCase(unittest.TestCase):
+    def setUp(self):
+        root = pathlib.Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(root)])
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        stub = self.bin / "opencode"
+        stub.write_text(STUB)
+        stub.chmod(0o755)
+        patcher = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:/usr/bin:/bin"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.worktree = root / "wt"
+        self.run_dir = root / "run"
+        self.run_dir.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.worktree)], check=True, env=clean_git_env())
+        subprocess.run(["git", "-C", str(self.worktree), "remote", "add", "origin",
+                        "https://example.com/o/tl-relay.git"], check=True, env=clean_git_env())
+        self.fake()
+
+    def fake(self, reply=None, variant="high", exit_code=0, export=None):
+        lines = [json.dumps({"type": "step_start", "sessionID": "ses_1"})]
+        for text in ([] if reply is None else [reply] if isinstance(reply, str) else reply):
+            lines.append(json.dumps({"type": "text", "sessionID": "ses_1", "part": {"text": text}}))
+        if export is None:
+            model = {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": variant}
+            export = {"messages": [{"type": "user"}, {"type": "assistant", "model": model}]}
+        (self.bin / "fake.json").write_text(json.dumps(
+            {"run_stdout": lines, "export": export, "exit_code": exit_code}))
+
+    def run_main(self, **overrides):
+        opts = {"task": "2", "allow": ["tl-relay"], "affects": ["tl-relay"], "model": MODEL,
+                "brief": self.run_dir / "task-2-brief.md", "report": self.run_dir / "task-2-report.md",
+                "session": None, "message_file": None, "context_file": None}
+        opts.update(overrides)
+        argv = ["run", "--run-dir", str(self.run_dir), "--worktree", str(self.worktree),
+                "--task", opts["task"], "--brief", str(opts["brief"]), "--report", str(opts["report"]),
+                "--model", opts["model"]]
+        for repo in opts["allow"]:
+            argv += ["--allow-repo", repo]
+        for repo in opts["affects"]:
+            argv += ["--affects", repo]
+        if opts["context_file"]:
+            argv += ["--context-file", str(opts["context_file"])]
+        if opts["session"]:
+            argv += ["--session", opts["session"]]
+        if opts["message_file"]:
+            argv += ["--message-file", str(opts["message_file"])]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = oi.main(argv)
+        self.err = err.getvalue()
+        return code, out.getvalue()
+
+    def all_calls(self):
+        log = self.bin / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def calls(self):
+        return [c for c in self.all_calls() if c["argv"][:1] == ["run"]]
+
+
+class RunTest(StubCase):
+    def test_happy_run_prints_reply_and_records_session(self):
+        self.fake(reply="**Status:** DONE\nabc1234 add x\n3/3 passing\nreport: r.md")
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** DONE", out)
+        self.assertIn("model check: 1 assistant messages", out)
+        self.assertIn("OpenCode session: ses_1 (task 2)", (self.run_dir / "progress.md").read_text())
+
+    def test_call_uses_standalone_auto_json_model_and_worktree_cwd(self):
+        self.fake(reply="**Status:** DONE"); self.run_main()
+        call = self.calls()[0]
+        self.assertEqual(call["argv"][:7], ["run", "--standalone", "--auto", "--format", "json", "-m", MODEL])
+        self.assertEqual(call["cwd"], str(self.worktree))
+
+    def test_child_env_is_scrubbed(self):
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.dict(os.environ, {"SECRET_TOKEN": "x"}):
+            self.run_main()
+        self.assertNotIn("SECRET_TOKEN", self.calls()[0]["env"])
+
+    def test_config_file_written_under_run_dir(self):
+        self.fake(reply="**Status:** DONE"); self.run_main()
+        cfg = json.loads((self.run_dir / "opencode" / "config" / "opencode.json").read_text())
+        self.assertEqual(cfg["model"], MODEL)
+
+    def test_model_mismatch_exits_3(self):
+        self.fake(reply="**Status:** DONE", variant="low")
+        self.assertEqual(self.run_main()[0], 3)
+
+    def test_export_without_assistant_messages_exits_3(self):
+        self.fake(reply="**Status:** DONE", export={"messages": [{"type": "user"}]})
+        self.assertEqual(self.run_main()[0], 3)
+
+    def test_assistant_without_variant_exits_3(self):
+        self.fake(reply="**Status:** DONE", export={"messages": [
+            {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"}}]})
+        self.assertEqual(self.run_main()[0], 3)
+
+    def test_later_blocked_event_reports_blocked_not_done(self):
+        self.fake(reply=["**Status:** DONE", "**Status:** BLOCKED — suite not DONE"])
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** BLOCKED", out)
+
+    def test_later_ambiguous_status_event_exits_4(self):
+        self.fake(reply=["**Status:** DONE", "**Status:** DONE | BLOCKED"])
+        self.assertEqual(self.run_main()[0], 4)
+
+    def test_status_event_then_plain_event_reports_done_with_both_texts(self):
+        self.fake(reply=["**Status:** DONE", "Report written."])
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** DONE", out)
+        self.assertIn("Report written.", out)
+
+    def test_reply_without_status_exits_4(self):
+        self.fake(reply="I could not finish")
+        self.assertEqual(self.run_main()[0], 4)
+
+    def test_opencode_failure_after_session_line_exits_4_and_records_session(self):
+        self.fake(reply="", exit_code=1)
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertIn("OpenCode session: ses_1 (task 2)", (self.run_dir / "progress.md").read_text())
+
+    def test_repo_not_allowed_exits_5_before_any_call(self):
+        self.assertEqual(self.run_main(allow=["other"])[0], 5)
+        self.assertEqual(self.calls(), [])
+
+    def test_empty_allowlist_exits_5(self):
+        self.assertEqual(self.run_main(allow=[])[0], 5)
+
+    def test_worktree_without_origin_exits_5(self):
+        subprocess.run(["git", "-C", str(self.worktree), "remote", "remove", "origin"], check=True, env=clean_git_env())
+        self.assertEqual(self.run_main()[0], 5)
+
+    def test_bad_model_exits_2_before_any_call(self):
+        self.assertEqual(self.run_main(model="opencode-go/deepseek-v4.1-flash")[0], 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_relative_brief_exits_2_before_any_call(self):
+        self.assertEqual(self.run_main(brief=pathlib.Path("brief.md"))[0], 2)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_session_without_message_file_exits_2(self):
+        self.assertEqual(self.run_main(session="ses_9")[0], 2)
+
+    def test_resume_sends_the_message_file_not_the_template(self):
+        msg = self.run_dir / "fix.md"; msg.write_text("Fix finding F1")
+        self.fake(reply="**Status:** DONE"); self.run_main(session="ses_9", message_file=msg)
+        argv = self.calls()[0]["argv"]
+        self.assertEqual(argv[argv.index("--session") + 1], "ses_9")
+        self.assertEqual(argv[-1], "Message from the run-plan controller:\n\nFix finding F1")
+
+    def test_resume_message_starting_with_dash_is_kept_intact(self):
+        msg = self.run_dir / "fix.md"; msg.write_text("- F1 broken")
+        self.fake(reply="**Status:** DONE"); self.run_main(session="ses_9", message_file=msg)
+        self.assertEqual(self.calls()[0]["argv"][-1], "Message from the run-plan controller:\n\n- F1 broken")
+
+    def test_session_line_starts_on_its_own_line_after_unterminated_ledger(self):
+        (self.run_dir / "progress.md").write_text("Task 1: complete")
+        self.fake(reply="**Status:** DONE"); self.run_main()
+        self.assertEqual((self.run_dir / "progress.md").read_text(),
+                         "Task 1: complete\nOpenCode session: ses_1 (task 2)\n")
+
+    def test_missing_opencode_binary_exits_4_without_traceback(self):
+        real = subprocess.Popen
+        def popen(cmd, *a, **k):
+            if cmd[0] == "opencode":
+                raise FileNotFoundError("opencode")
+            return real(cmd, *a, **k)
+        with mock.patch.object(oi.subprocess, "Popen", popen):
+            code, _ = self.run_main()
+        self.assertEqual(code, 4)
+        self.assertNotIn("Traceback", self.err)
+        self.assertIn("opencode", self.err)
+
+    def test_ledger_write_failure_kills_and_waits_for_child_then_exits_4(self):
+        real, procs = subprocess.Popen, []
+        def spy(*a, **k):
+            proc = real(*a, **k)
+            if a[0][0] != "opencode":
+                return proc
+            proc.kill = mock.Mock(wraps=proc.kill)
+            proc.wait = mock.Mock(wraps=proc.wait)
+            procs.append(proc)
+            return proc
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.subprocess, "Popen", spy), \
+                mock.patch.object(oi, "_record_session", side_effect=OSError("disk full")):
+            code, _ = self.run_main()
+        self.assertEqual(code, 4)
+        procs[0].kill.assert_called_once()
+        procs[0].wait.assert_called()
+        self.assertIn("disk full", self.err)
+
+    def test_relative_run_dir_exits_2_and_writes_nothing(self):
+        self.fake(reply="**Status:** DONE")
+        argv = ["run", "--run-dir", "rel-run", "--worktree", str(self.worktree), "--task", "2",
+                "--brief", str(self.run_dir / "b.md"), "--report", str(self.run_dir / "r.md"), "--model", MODEL,
+                "--allow-repo", "tl-relay", "--affects", "tl-relay"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(oi.main(argv), 2)
+        self.assertEqual(self.all_calls(), [])
+        self.assertFalse(pathlib.Path("rel-run").exists())
+
+    def test_exit_zero_without_status_prints_error_events_to_stderr(self):
+        self.fake(reply="I stopped")
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stdout"].append(json.dumps({"type": "error", "error": {"message": "quota gone"}}))
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertIn("quota gone", self.err)
+
+    def test_failure_without_error_events_prints_no_blank_line(self):
+        self.fake(reply="", exit_code=1)
+        self.run_main()
+        self.assertEqual(self.err, "")
+
+    def test_missing_binary_at_export_exits_3_on_stdout(self):
+        real = subprocess.run
+        def fail_export(cmd, *a, **k):
+            if cmd[:3] == ["opencode", "session", "export"]:
+                raise FileNotFoundError("opencode")
+            return real(cmd, *a, **k)
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.subprocess, "run", fail_export):
+            code, out = self.run_main()
+        self.assertEqual(code, 3)
+        self.assertIn("model check could not run", out)
+
+    def test_export_with_null_messages_exits_3(self):
+        self.fake(reply="**Status:** DONE", export={"messages": None})
+        self.assertEqual(self.run_main()[0], 3)
+        self.assertEqual(oi.model_mismatches({"messages": None}, MODEL), ["no assistant message"])
+
+    def test_export_nonzero_exit_prints_stderr_and_exits_3(self):
+        self.fake(reply="**Status:** DONE")
+        data = json.loads((self.bin / "fake.json").read_text()); data["export_exit"] = 1
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        code, out = self.run_main()
+        self.assertEqual(code, 3)
+        self.assertIn("export boom", out + self.err)
+
+    def test_failure_prints_error_events_from_stdout(self):
+        self.fake(reply="", exit_code=1)
+        data = json.loads((self.bin / "fake.json").read_text())
+        data["run_stdout"].append(json.dumps({"type": "error", "error": {"message": "quota gone"}}))
+        (self.bin / "fake.json").write_text(json.dumps(data))
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertIn("quota gone", self.err)
+
+    def test_relative_worktree_exits_2(self):
+        self.fake(reply="**Status:** DONE")
+        argv = ["run", "--run-dir", str(self.run_dir), "--worktree", "wt", "--task", "2",
+                "--brief", str(self.run_dir / "b.md"), "--report", str(self.run_dir / "r.md"), "--model", MODEL,
+                "--allow-repo", "tl-relay", "--affects", "tl-relay"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(oi.main(argv), 2)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_resumed_session_already_in_ledger_is_not_appended_twice(self):
+        msg = self.run_dir / "fix.md"; msg.write_text("Fix finding F1")
+        self.fake(reply="**Status:** DONE")
+        self.run_main(); self.run_main(session="ses_1", message_file=msg)
+        self.assertEqual((self.run_dir / "progress.md").read_text().count("OpenCode session: ses_1"), 1)
+
+    def test_first_run_renders_the_template_with_context(self):
+        ctx = self.run_dir / "ctx.md"; ctx.write_text("use tabs")
+        self.fake(reply="**Status:** DONE"); self.run_main(context_file=ctx)
+        prompt = self.calls()[0]["argv"][-1]
+        self.assertIn("Task 2 is yours to implement.", prompt)
+        self.assertIn("use tabs", prompt)
+        self.assertIn(str(self.run_dir / "task-2-brief.md"), prompt)
+        self.assertNotIn("[TASK]", prompt)
+
+    def test_idle_message_is_not_a_mismatch(self):
+        export = {"messages": [{"type": "idle", "outcome": "succeeded"},
+                               {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "high"}}]}
+        self.assertEqual(oi.model_mismatches(export, MODEL), [])
+
+
+class ParsersTest(unittest.TestCase):
+    def test_session_id_from_json_line_or_none(self):
+        self.assertEqual(oi.session_id_from('{"type":"step_start","sessionID":"ses_1"}'), "ses_1")
+        for bad in ("not json", "[1]", '{"type":"text"}', ""):
+            self.assertIsNone(oi.session_id_from(bad), bad)
+
+    def test_final_text_is_the_last_text_event(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "first"}}, {"type": "tool_use"},
+            {"type": "text", "part": {"text": "last"}}))
+        self.assertEqual(oi.final_text(out), "last")
+        self.assertEqual(oi.final_text("noise"), "")
+
+    def test_reply_status_accepts_only_known_tokens(self):
+        self.assertEqual(oi.reply_status("**Status:** DONE_WITH_CONCERNS\nx"), "DONE_WITH_CONCERNS")
+        self.assertEqual(oi.reply_status("**Status:** BLOCKED"), "BLOCKED")
+        self.assertIsNone(oi.reply_status("**Status:** FINE"))
+        self.assertIsNone(oi.reply_status("no status"))
+
+    def test_reply_status_accepts_bullet_backticks_and_period(self):
+        for text in ("- **Status:** DONE", "* **Status:** DONE", "`**Status:** DONE`", "**Status:** DONE.",
+                     "- `**Status:** DONE.`"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_accepts_text_after_token_and_backticked_token(self):
+        for text, want in (("**Status:** BLOCKED — no DB", "BLOCKED"),
+                           ("**Status:** DONE_WITH_CONCERNS: unsure", "DONE_WITH_CONCERNS"),
+                           ("**Status:** `DONE`", "DONE"), ("- **Status:** `NEEDS_CONTEXT` q", "NEEDS_CONTEXT")):
+            self.assertEqual(oi.reply_status(text), want, text)
+        self.assertIsNone(oi.reply_status("**Status:** DONEISH"))
+
+    def test_final_text_prefers_latest_text_event_with_status(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "**Status:** DONE"}},
+            {"type": "text", "part": {"text": "Report written."}}))
+        self.assertEqual(oi.reply_status(oi.final_text(out)), "DONE")
+
+    def test_reply_status_rejects_echoed_menu_and_trailing_text(self):
+        self.assertIsNone(oi.reply_status("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT"))
+        self.assertIsNone(oi.reply_status("**Status:** DONE |"))
+        self.assertEqual(oi.reply_status("intro\n**Status:** NEEDS_CONTEXT  \nq"), "NEEDS_CONTEXT")
+
+    def test_reply_status_rejects_second_status_token_on_the_line(self):
+        for text in ("**Status:** DONE or BLOCKED", "**Status:** DONE, DONE_WITH_CONCERNS, BLOCKED, NEEDS_CONTEXT",
+                     "**Status:** DONE / BLOCKED",
+                     "- `**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`, one token chosen"):
+            self.assertIsNone(oi.reply_status(text), text)
+        self.assertEqual(oi.reply_status("**Status:** BLOCKED — no DB"), "BLOCKED")
+
+    def test_reply_status_prose_after_token_may_name_another_token(self):
+        for text, want in (("**Status:** BLOCKED until the Task 2 migration is DONE", "BLOCKED"),
+                           ("**Status:** DONE_WITH_CONCERNS: not DONE yet", "DONE_WITH_CONCERNS"),
+                           ("**Status:** `DONE`", "DONE"),
+                           ("**Status:** DONE\n**Status:** BLOCKED — x", "BLOCKED")):
+            self.assertEqual(oi.reply_status(text), want, text)
+
+    def test_reply_status_backticked_second_token_is_ambiguous(self):
+        for text in ("**Status:** `DONE` or `BLOCKED`", "**Status:** DONE, `BLOCKED`",
+                     "**Status:** `DONE`, `BLOCKED`", "**Status:** DONE or `BLOCKED`"):
+            self.assertIsNone(oi.reply_status(text), text)
+        self.assertEqual(oi.reply_status("**Status:** `DONE`"), "DONE")
+        self.assertEqual(oi.reply_status("**Status:** BLOCKED until the Task 2 migration is DONE"), "BLOCKED")
+
+    def test_reply_status_menu_and_separators_are_ambiguous(self):
+        for text in ("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT", "**Status:** DONE / BLOCKED",
+                     "**Status:** DONE, BLOCKED", "**Status:** DONE or BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+
+    def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
+            "**Status:** DONE", "**Status:** DONE | BLOCKED"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+
+    def test_final_text_status_in_prose_of_last_event_is_not_skipped(self):
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
+            "**Status:** DONE", "**Status:** BLOCKED — suite not DONE"))
+        self.assertEqual(oi.reply_status(oi.final_text(out)), "BLOCKED")
+
+    def test_final_text_keeps_trailing_prose_after_the_status_event(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "intro"}},
+            {"type": "text", "part": {"text": "**Status:** DONE"}},
+            {"type": "text", "part": {"text": "Report written."}}))
+        text = oi.final_text(out)
+        self.assertIn("Report written.", text)
+        self.assertIn("**Status:** DONE", text)
+        self.assertNotIn("intro", text)
+        self.assertEqual(oi.reply_status(text), "DONE")
+
+    def test_final_text_later_status_wins(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "**Status:** DONE"}},
+            {"type": "text", "part": {"text": "**Status:** BLOCKED"}},
+            {"type": "text", "part": {"text": "tail"}}))
+        self.assertEqual(oi.reply_status(oi.final_text(out)), "BLOCKED")
+
+    def test_repo_name_keeps_git_config_env(self):
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "x.y", "GIT_CONFIG_VALUE_0": "z"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(oi.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="https://example.com/o/r.git\n")
+            self.assertEqual(oi.repo_name(pathlib.Path("/w")), "r")
+        passed = run.call_args.kwargs["env"]
+        for key in env:
+            self.assertEqual(passed[key], env[key])
+
+    def test_repo_name_strips_repo_location_env(self):
+        with mock.patch.dict(os.environ, {v: "/x" for v in REPO_GIT_VARS}), mock.patch.object(oi.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="https://example.com/o/r.git\n")
+            oi.repo_name(pathlib.Path("/w"))
+        for key in REPO_GIT_VARS:
+            self.assertNotIn(key, run.call_args.kwargs["env"])
+
+    def test_render_prompt_empty_context_says_none(self):
+        text = oi.render_prompt("## Context\n\n[CONTEXT]\n\n## Next", "3", pathlib.Path("/r/b.md"),
+                                pathlib.Path("/r/r.md"), pathlib.Path("/w"), "")
+        self.assertIn("## Context\n\nNone for this task.\n\n## Next", text)
+
+    def test_render_prompt_fills_every_placeholder(self):
+        text = oi.render_prompt("[TASK] [BRIEF_FILE] [REPORT_FILE] [DIRECTORY] [CONTEXT]", "3",
+                                pathlib.Path("/r/b.md"), pathlib.Path("/r/r.md"), pathlib.Path("/w"), "ctx")
+        self.assertEqual(text, "3 /r/b.md /r/r.md /w ctx")
+
+
+class CleanupTest(StubCase):
+    LEDGER = ("# SDD ledger\n\nOpenCode session: ses_1 (task 1)\nOpenCode session: ses_2 (task 2)\n"
+              "OpenCode session deleted: ses_1\n")
+    TWO = "OpenCode session: ses_1 (task 1)\nOpenCode session: ses_2 (task 2)\n"
+
+    def ledger(self, text):
+        (self.run_dir / "progress.md").write_text(text)
+        return self.run_dir / "progress.md"
+
+    def cleanup(self, *extra):
+        return oi.main(["cleanup", "--run-dir", str(self.run_dir), *extra])
+
+    def test_recorded_minus_deleted(self):
+        self.assertEqual(oi.recorded_sessions(self.ledger(self.LEDGER)), ["ses_2"])
+
+    def test_recorded_for_one_task(self):
+        self.assertEqual(oi.recorded_sessions(self.ledger(self.TWO), "2"), ["ses_2"])
+
+    def test_recorded_has_no_duplicates_and_empty_when_missing(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)\nOpenCode session: ses_1 (task 1)\n")
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+        self.assertEqual(oi.recorded_sessions(self.run_dir / "none.md"), [])
+
+    def test_list_prints_undeleted_ids(self):
+        self.ledger(self.LEDGER)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(oi.main(["list", "--run-dir", str(self.run_dir)]), 0)
+        self.assertEqual(out.getvalue(), "ses_2\n")
+
+    def test_relative_run_dir_is_a_usage_error(self):
+        for mode in ("list", "cleanup"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(oi.main([mode, "--run-dir", "run"]), 2)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_cleanup_deletes_each_once_and_marks_ledger(self):
+        ledger = self.ledger(self.TWO)
+        self.assertEqual(self.cleanup(), 0)
+        self.assertEqual([c["argv"] for c in self.all_calls()],
+                         [["session", "delete", "ses_1", "--standalone"],
+                          ["session", "delete", "ses_2", "--standalone"]])
+        self.assertEqual(oi.recorded_sessions(ledger), [])
+
+    def test_cleanup_runs_in_run_dir_with_pinned_env(self):
+        self.ledger(self.TWO)
+        self.cleanup()
+        call = self.all_calls()[0]
+        self.assertEqual(call["cwd"], str(self.run_dir))
+        self.assertIn("OPENCODE_CONFIG_DIR", call["env"])
+
+    def test_cleanup_for_one_task_leaves_the_others(self):
+        ledger = self.ledger(self.TWO)
+        self.cleanup("--task", "2")
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+
+    def test_cleanup_twice_deletes_nothing_the_second_time(self):
+        self.ledger("OpenCode session: ses_1 (task 1)\n")
+        self.cleanup()
+        self.cleanup()
+        self.assertEqual(len(self.all_calls()), 1)
+
+    def test_failed_delete_exits_4_and_stays_recorded(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)\n")
+        self.fake(exit_code=1)
+        self.assertEqual(self.cleanup(), 4)
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+
+    def test_one_failed_delete_does_not_stop_the_rest(self):
+        ledger = self.ledger(self.TWO)
+        self.fake(exit_code=1)
+        self.assertEqual(self.cleanup(), 4)
+        self.assertEqual(len(self.all_calls()), 2)
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1", "ses_2"])
+
+    def test_missing_binary_exits_4(self):
+        self.ledger("OpenCode session: ses_1 (task 1)\n")
+        with mock.patch.dict(os.environ, {"PATH": str(self.run_dir)}):
+            self.assertEqual(self.cleanup(), 4)
+
+    def test_deleted_line_follows_a_ledger_without_trailing_newline(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)")
+        self.cleanup()
+        self.assertEqual(ledger.read_text(),
+                         "OpenCode session: ses_1 (task 1)\nOpenCode session deleted: ses_1\n")
+
+    def test_session_not_found_counts_as_deleted(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)\n")
+        (self.bin / "fake.json").write_text(json.dumps(
+            {"run_stdout": ["Session not found: ses_1"], "export": {}, "exit_code": 1}))
+        self.assertEqual(self.cleanup(), 0)
+        self.assertEqual(oi.recorded_sessions(ledger), [])
+
+    def test_ledger_write_failure_exits_4_and_is_not_a_delete_failure(self):
+        self.ledger("OpenCode session: ses_1 (task 1)\n")
+        with mock.patch.object(oi, "_append_line", side_effect=OSError("disk full")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.cleanup(), 4)
+        self.assertIn("ledger", err.getvalue())
+        self.assertNotIn("cannot delete", err.getvalue())
+
+    def test_task_with_whitespace_exits_2(self):
+        self.ledger(self.TWO)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.cleanup("--task", "1 2"), 2)
+            self.assertEqual(self.run_main(task="1 2")[0], 2)
+            self.assertEqual(self.cleanup("--task", ""), 2)
+            self.assertEqual(self.run_main(task="")[0], 2)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_missing_run_dir_exits_2(self):
+        for mode in ("list", "cleanup"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(oi.main([mode, "--run-dir", str(self.run_dir / "typo")]), 2)
+
+    def test_no_ledger_is_a_clean_noop(self):
+        self.assertEqual(self.cleanup(), 0)
+        self.assertEqual(self.all_calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

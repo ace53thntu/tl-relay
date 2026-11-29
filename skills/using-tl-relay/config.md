@@ -46,3 +46,16 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
   - adding hub `index.md` entries;
   - reading `_templates/`;
   - running the hub `lint.sh`.
+
+## OpenCode implementer
+
+- `implementers.opencode.model` names the model as `provider/model#variant`, for example `opencode-go/deepseek-v4.1-flash#high`.
+- `implementers.opencode.repos` lists repo names. A repo matches exactly on the last segment of its `origin` URL, with `.git` stripped.
+- A task runs on OpenCode only when its repo is in `repos` and in the plan's `affects:`.
+- Once the `implementers.opencode` block exists, `model` is required. An empty `repos` sends every task to Sonnet.
+- When the keys are unset, every task runs on Sonnet.
+- tl-relay needs OpenCode v2. A live run passed on 2.4.2.
+- The script passes only PATH, HOME and TMPDIR to OpenCode. OpenCode auth must live under the default data dir. Commits must not need the SSH agent or GPG signing.
+- Turn off both OpenCode console privacy settings. tl-relay cannot check them:
+  - "Allow free endpoints that train on request data"
+  - "Allow paid endpoints that train on request data"
