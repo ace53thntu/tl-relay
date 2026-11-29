@@ -239,7 +239,6 @@ class SnapshotTest(unittest.TestCase):
                 self.assertFalse(os.path.exists(
                     os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "bomb.xlsx")))
 
-
     def test_a_package_with_a_duplicate_name_is_refused_and_nothing_is_recorded(self):
         import warnings
         import zipfile

@@ -152,7 +152,6 @@ class DigestTest(unittest.TestCase):
         self.assert_names_member(
             "member 'xl/worksheets/sheet1.xml' cannot be unpacked (only stored and deflated members are read)")
 
-
     def write_entries(self, path, entries):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
