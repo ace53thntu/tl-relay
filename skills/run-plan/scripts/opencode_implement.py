@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
+import argparse
+import json
 import os
 import pathlib
 import re
 import subprocess
+import sys
+import tempfile
 from typing import Mapping, Sequence
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
@@ -100,3 +104,171 @@ def repo_name(worktree: pathlib.Path) -> str:
 
 def repo_allowed(name: str, allowed: Sequence[str], affects: Sequence[str]) -> bool:
     return name in allowed and name in affects
+
+
+STATUS_TOKENS = ("DONE", "DONE_WITH_CONCERNS", "BLOCKED", "NEEDS_CONTEXT")
+
+
+def render_prompt(template: str, task: str, brief: pathlib.Path, report: pathlib.Path,
+                  worktree: pathlib.Path, context: str) -> str:
+    for key, value in (("[TASK]", task), ("[BRIEF_FILE]", str(brief)), ("[REPORT_FILE]", str(report)),
+                       ("[DIRECTORY]", str(worktree)), ("[CONTEXT]", context)):
+        template = template.replace(key, value)
+    return template
+
+
+def _event(line: str) -> dict | None:
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
+
+
+def session_id_from(line: str) -> str | None:
+    event = _event(line)
+    session = event.get("sessionID") if event else None
+    return session if isinstance(session, str) and session else None
+
+
+def final_text(stdout: str) -> str:
+    text = ""
+    for line in stdout.splitlines():
+        event = _event(line)
+        if event and event.get("type") == "text" and isinstance(event.get("part"), dict):
+            text = str(event["part"].get("text", ""))
+    return text
+
+
+def reply_status(text: str) -> str | None:
+    match = re.search(r"\*\*Status:\*\*\s*(\w+)", text)
+    return match.group(1) if match and match.group(1) in STATUS_TOKENS else None
+
+
+def model_mismatches(export: dict, spec: str) -> list[str]:
+    provider, model, variant = parse_model(spec)
+    expected = {"providerID": provider, "id": model, "variant": variant}
+    messages = [m for m in export.get("messages", []) if isinstance(m, dict) and m.get("type") == "assistant"]
+    if not messages:
+        return ["no assistant message"]
+    lines = []
+    for index, message in enumerate(messages):
+        actual = message.get("model") if isinstance(message.get("model"), dict) else {}
+        for field, want in expected.items():
+            if actual.get(field) != want:
+                lines.append(f"assistant message {index}: model.{field} is {actual.get(field)!r}, expected {want!r}")
+    return lines
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="opencode_implement")
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run")
+    for flag in ("--run-dir", "--worktree", "--task", "--brief", "--report", "--model"):
+        run.add_argument(flag, required=True)
+    run.add_argument("--allow-repo", action="append", default=[])
+    run.add_argument("--affects", action="append", default=[])
+    run.add_argument("--context-file")
+    run.add_argument("--session")
+    run.add_argument("--message-file")
+    return parser.parse_args(argv)
+
+
+def _record_session(progress: pathlib.Path, session: str, task: str) -> None:
+    line = f"OpenCode session: {session} (task {task})"
+    if progress.exists() and line in progress.read_text().splitlines():
+        return
+    with progress.open("a") as handle:
+        handle.write(line + "\n")
+
+
+def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
+                  progress: pathlib.Path) -> tuple[int, str | None, str, str]:
+    cmd = ["opencode", "run", "--standalone", "--auto", "--format", "json", "-m", args.model]
+    if args.session:
+        cmd += ["--session", args.session]
+    cmd.append(message)
+    lines: list[str] = []
+    session = None
+    with tempfile.TemporaryFile("w+") as err:
+        proc = subprocess.Popen(cmd, cwd=args.worktree, env=env, stdout=subprocess.PIPE, stderr=err, text=True)
+        for line in proc.stdout:
+            lines.append(line)
+            if session is None:
+                session = session_id_from(line)
+                if session:
+                    _record_session(progress, session, args.task)
+        code = proc.wait()
+        err.seek(0)
+        return code, session, "".join(lines), err.read()
+
+
+def main(argv: list[str]) -> int:
+    try:
+        args = _parse_args(argv)
+    except SystemExit:
+        return 2
+    if bool(args.session) != bool(args.message_file):
+        print("--session and --message-file go together", file=sys.stderr)
+        return 2
+    try:
+        parse_model(args.model)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    worktree = pathlib.Path(args.worktree)
+    try:
+        allowed = repo_allowed(repo_name(worktree), args.allow_repo, args.affects)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 5
+    if not allowed:
+        print("repo is not in the allowlist and the affected repos", file=sys.stderr)
+        return 5
+    run_dir = pathlib.Path(args.run_dir)
+    try:
+        config = build_config(args.model, pathlib.Path(args.brief), pathlib.Path(args.report))
+        if args.session:
+            message = pathlib.Path(args.message_file).read_text()
+        else:
+            context = pathlib.Path(args.context_file).read_text() if args.context_file else ""
+            template = (SCRIPT_DIR.parent / "opencode-prompt.md").read_text()
+            message = render_prompt(template, args.task, pathlib.Path(args.brief),
+                                    pathlib.Path(args.report), worktree, context)
+    except (ValueError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    config_dir = run_dir / "opencode" / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "opencode.json").write_text(json.dumps(config, indent=2))
+    env = build_env(os.environ, config_dir)
+
+    code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
+    if code != 0 or not session:
+        print(stderr, file=sys.stderr)
+        return 4
+    export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
+                            cwd=worktree, env=env, capture_output=True, text=True)
+    try:
+        data = json.loads(export.stdout)
+        if export.returncode != 0 or not isinstance(data, dict):
+            raise ValueError(export.stderr.strip() or "export is not a JSON object")
+    except ValueError as exc:
+        print(f"model check failed: cannot read the session export: {exc}")
+        return 3
+    mismatches = model_mismatches(data, args.model)
+    if mismatches:
+        print("\n".join(mismatches))
+        return 3
+    count = sum(1 for m in data.get("messages", []) if isinstance(m, dict) and m.get("type") == "assistant")
+    print(f"model check: {count} assistant messages")
+    reply = final_text(stdout)
+    if reply_status(reply) is None:
+        print(reply, file=sys.stderr)
+        return 4
+    print(reply)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,4 +1,5 @@
-import importlib.util, os, pathlib, subprocess, tempfile, unittest
+import contextlib, importlib.util, io, json, os, pathlib, subprocess, tempfile, unittest
+from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "opencode_implement.py"
 spec = importlib.util.spec_from_file_location("opencode_implement", SCRIPT)
@@ -162,6 +163,207 @@ class RepoTest(unittest.TestCase):
         self.assertFalse(oi.repo_allowed("tl-relay", ["tl-relay"], ["other"]))
         self.assertFalse(oi.repo_allowed("tl-relay", [], ["tl-relay"]))
         self.assertFalse(oi.repo_allowed("tl-relay-fork", ["tl-relay"], ["tl-relay-fork"]))
+
+
+STUB = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+here = pathlib.Path(__file__).resolve().parent
+fake = json.loads((here / "fake.json").read_text())
+argv = sys.argv[1:]
+with (here / "calls.jsonl").open("a") as log:
+    log.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "env": sorted(os.environ),
+                          "stdin_prompt": argv[-1] if argv else None}) + "\\n")
+if argv[:2] == ["session", "export"]:
+    print(json.dumps(fake["export"]))
+else:
+    for line in fake["run_stdout"]:
+        print(line)
+    sys.exit(fake["exit_code"])
+"""
+
+
+class StubCase(unittest.TestCase):
+    def setUp(self):
+        root = pathlib.Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(root)])
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        stub = self.bin / "opencode"
+        stub.write_text(STUB)
+        stub.chmod(0o755)
+        patcher = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:/usr/bin:/bin"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.worktree = root / "wt"
+        self.run_dir = root / "run"
+        self.run_dir.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.worktree)], check=True)
+        subprocess.run(["git", "-C", str(self.worktree), "remote", "add", "origin",
+                        "https://example.com/o/tl-relay.git"], check=True)
+        self.fake()
+
+    def fake(self, reply=None, variant="high", exit_code=0, export=None):
+        lines = [json.dumps({"type": "step_start", "sessionID": "ses_1"})]
+        if reply is not None:
+            lines.append(json.dumps({"type": "text", "sessionID": "ses_1", "part": {"text": reply}}))
+        if export is None:
+            model = {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": variant}
+            export = {"messages": [{"type": "user"}, {"type": "assistant", "model": model}]}
+        (self.bin / "fake.json").write_text(json.dumps(
+            {"run_stdout": lines, "export": export, "exit_code": exit_code}))
+
+    def run_main(self, **overrides):
+        opts = {"task": "2", "allow": ["tl-relay"], "affects": ["tl-relay"], "model": MODEL,
+                "brief": self.run_dir / "task-2-brief.md", "report": self.run_dir / "task-2-report.md",
+                "session": None, "message_file": None, "context_file": None}
+        opts.update(overrides)
+        argv = ["run", "--run-dir", str(self.run_dir), "--worktree", str(self.worktree),
+                "--task", opts["task"], "--brief", str(opts["brief"]), "--report", str(opts["report"]),
+                "--model", opts["model"]]
+        for repo in opts["allow"]:
+            argv += ["--allow-repo", repo]
+        for repo in opts["affects"]:
+            argv += ["--affects", repo]
+        if opts["context_file"]:
+            argv += ["--context-file", str(opts["context_file"])]
+        if opts["session"]:
+            argv += ["--session", opts["session"]]
+        if opts["message_file"]:
+            argv += ["--message-file", str(opts["message_file"])]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = oi.main(argv)
+        return code, out.getvalue()
+
+    def all_calls(self):
+        log = self.bin / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def calls(self):
+        return [c for c in self.all_calls() if c["argv"][:1] == ["run"]]
+
+
+class RunTest(StubCase):
+    def test_happy_run_prints_reply_and_records_session(self):
+        self.fake(reply="**Status:** DONE\nabc1234 add x\n3/3 passing\nreport: r.md")
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** DONE", out)
+        self.assertIn("model check: 1 assistant messages", out)
+        self.assertIn("OpenCode session: ses_1 (task 2)", (self.run_dir / "progress.md").read_text())
+
+    def test_call_uses_standalone_auto_json_model_and_worktree_cwd(self):
+        self.fake(reply="**Status:** DONE"); self.run_main()
+        call = self.calls()[0]
+        self.assertEqual(call["argv"][:7], ["run", "--standalone", "--auto", "--format", "json", "-m", MODEL])
+        self.assertEqual(call["cwd"], str(self.worktree))
+
+    def test_child_env_is_scrubbed(self):
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.dict(os.environ, {"SECRET_TOKEN": "x"}):
+            self.run_main()
+        self.assertNotIn("SECRET_TOKEN", self.calls()[0]["env"])
+
+    def test_config_file_written_under_run_dir(self):
+        self.fake(reply="**Status:** DONE"); self.run_main()
+        cfg = json.loads((self.run_dir / "opencode" / "config" / "opencode.json").read_text())
+        self.assertEqual(cfg["model"], MODEL)
+
+    def test_model_mismatch_exits_3(self):
+        self.fake(reply="**Status:** DONE", variant="low")
+        self.assertEqual(self.run_main()[0], 3)
+
+    def test_export_without_assistant_messages_exits_3(self):
+        self.fake(reply="**Status:** DONE", export={"messages": [{"type": "user"}]})
+        self.assertEqual(self.run_main()[0], 3)
+
+    def test_assistant_without_variant_exits_3(self):
+        self.fake(reply="**Status:** DONE", export={"messages": [
+            {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"}}]})
+        self.assertEqual(self.run_main()[0], 3)
+
+    def test_reply_without_status_exits_4(self):
+        self.fake(reply="I could not finish")
+        self.assertEqual(self.run_main()[0], 4)
+
+    def test_opencode_failure_after_session_line_exits_4_and_records_session(self):
+        self.fake(reply="", exit_code=1)
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertIn("OpenCode session: ses_1 (task 2)", (self.run_dir / "progress.md").read_text())
+
+    def test_repo_not_allowed_exits_5_before_any_call(self):
+        self.assertEqual(self.run_main(allow=["other"])[0], 5)
+        self.assertEqual(self.calls(), [])
+
+    def test_empty_allowlist_exits_5(self):
+        self.assertEqual(self.run_main(allow=[])[0], 5)
+
+    def test_worktree_without_origin_exits_5(self):
+        subprocess.run(["git", "-C", str(self.worktree), "remote", "remove", "origin"], check=True)
+        self.assertEqual(self.run_main()[0], 5)
+
+    def test_bad_model_exits_2_before_any_call(self):
+        self.assertEqual(self.run_main(model="opencode-go/deepseek-v4.1-flash")[0], 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_relative_brief_exits_2_before_any_call(self):
+        self.assertEqual(self.run_main(brief=pathlib.Path("brief.md"))[0], 2)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_session_without_message_file_exits_2(self):
+        self.assertEqual(self.run_main(session="ses_9")[0], 2)
+
+    def test_resume_sends_the_message_file_not_the_template(self):
+        msg = self.run_dir / "fix.md"; msg.write_text("Fix finding F1")
+        self.fake(reply="**Status:** DONE"); self.run_main(session="ses_9", message_file=msg)
+        argv = self.calls()[0]["argv"]
+        self.assertEqual(argv[argv.index("--session") + 1], "ses_9")
+        self.assertEqual(argv[-1], "Fix finding F1")
+
+    def test_resumed_session_already_in_ledger_is_not_appended_twice(self):
+        msg = self.run_dir / "fix.md"; msg.write_text("Fix finding F1")
+        self.fake(reply="**Status:** DONE")
+        self.run_main(); self.run_main(session="ses_1", message_file=msg)
+        self.assertEqual((self.run_dir / "progress.md").read_text().count("OpenCode session: ses_1"), 1)
+
+    def test_first_run_renders_the_template_with_context(self):
+        ctx = self.run_dir / "ctx.md"; ctx.write_text("use tabs")
+        self.fake(reply="**Status:** DONE"); self.run_main(context_file=ctx)
+        prompt = self.calls()[0]["argv"][-1]
+        self.assertIn("Task 2 is yours to implement.", prompt)
+        self.assertIn("use tabs", prompt)
+        self.assertIn(str(self.run_dir / "task-2-brief.md"), prompt)
+        self.assertNotIn("[TASK]", prompt)
+
+    def test_idle_message_is_not_a_mismatch(self):
+        export = {"messages": [{"type": "idle", "outcome": "succeeded"},
+                               {"type": "assistant", "model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "high"}}]}
+        self.assertEqual(oi.model_mismatches(export, MODEL), [])
+
+
+class ParsersTest(unittest.TestCase):
+    def test_session_id_from_json_line_or_none(self):
+        self.assertEqual(oi.session_id_from('{"type":"step_start","sessionID":"ses_1"}'), "ses_1")
+        for bad in ("not json", "[1]", '{"type":"text"}', ""):
+            self.assertIsNone(oi.session_id_from(bad), bad)
+
+    def test_final_text_is_the_last_text_event(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "first"}}, {"type": "tool_use"},
+            {"type": "text", "part": {"text": "last"}}))
+        self.assertEqual(oi.final_text(out), "last")
+        self.assertEqual(oi.final_text("noise"), "")
+
+    def test_reply_status_accepts_only_known_tokens(self):
+        self.assertEqual(oi.reply_status("**Status:** DONE_WITH_CONCERNS\nx"), "DONE_WITH_CONCERNS")
+        self.assertEqual(oi.reply_status("**Status:** BLOCKED"), "BLOCKED")
+        self.assertIsNone(oi.reply_status("**Status:** FINE"))
+        self.assertIsNone(oi.reply_status("no status"))
+
+    def test_render_prompt_fills_every_placeholder(self):
+        text = oi.render_prompt("[TASK] [BRIEF_FILE] [REPORT_FILE] [DIRECTORY] [CONTEXT]", "3",
+                                pathlib.Path("/r/b.md"), pathlib.Path("/r/r.md"), pathlib.Path("/w"), "ctx")
+        self.assertEqual(text, "3 /r/b.md /r/r.md /w ctx")
 
 
 if __name__ == "__main__":
