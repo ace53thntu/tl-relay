@@ -96,7 +96,9 @@ def repo_name(worktree: pathlib.Path) -> str:
     env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
     result = subprocess.run(["git", "-C", str(worktree), "config", "--get-all", "remote.origin.url"],
                             capture_output=True, text=True, env=env)
-    url = next(iter(result.stdout.splitlines()), "").strip()
+    values = [line.strip() for line in result.stdout.splitlines()]
+    last_reset = max((i for i, value in enumerate(values) if not value), default=-1)
+    url = next(iter(values[last_reset + 1:]), "")
     if result.returncode != 0 or not url:
         raise ValueError(f"no origin remote in {worktree}")
     name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")

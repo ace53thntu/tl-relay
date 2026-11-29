@@ -188,6 +188,24 @@ class RepoTest(unittest.TestCase):
                        check=True, env=clean_git_env())
         self.assertEqual(oi.repo_name(d), "first")
 
+    def multi(self, urls):
+        d = self.repo(None)
+        for url in urls:
+            subprocess.run(["git", "-C", str(d), "config", "--add", "remote.origin.url", url],
+                           check=True, env=clean_git_env())
+        return d
+
+    def test_repo_name_empty_value_resets_url_list(self):
+        self.assertEqual(oi.repo_name(self.multi(["https://e.com/o/stale.git", "", "https://e.com/o/real.git"])), "real")
+        self.assertEqual(oi.repo_name(self.multi(["", "https://e.com/o/real.git"])), "real")
+
+    def test_repo_name_without_empty_value_uses_first(self):
+        self.assertEqual(oi.repo_name(self.multi(["https://e.com/o/a.git", "https://e.com/o/b.git"])), "a")
+
+    def test_repo_name_trailing_empty_value_raises(self):
+        with self.assertRaises(ValueError):
+            oi.repo_name(self.multi(["https://e.com/o/real.git", ""]))
+
     def test_repo_name_without_origin_raises(self):
         with self.assertRaises(ValueError):
             oi.repo_name(self.repo(None))
