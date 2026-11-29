@@ -9,6 +9,7 @@ SECRET_PATTERNS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc",
                    ".env", ".env.*", "*.pem", "*.key", ".npmrc")
 DENIED_BASH = ("curl *", "wget *", "ssh *", "scp *", "nc *", "git push*", "gh *", "env*", "printenv*",
                "cat *.env*", "source *.env*")
+GLOB_CHARS = "*?[]{}"
 ENV_KEEP = ("PATH", "HOME", "TMPDIR")
 ENV_FLAGS = {
     "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
@@ -29,9 +30,27 @@ def parse_model(spec: str) -> tuple[str, str, str]:
     return provider, model, variant
 
 
+def _forms(path: pathlib.Path) -> list[str]:
+    return list(dict.fromkeys((os.path.abspath(path), os.path.realpath(path))))
+
+
+def _check_path(path: pathlib.Path) -> None:
+    text = str(path)
+    if not path.is_absolute() or any(ch in text for ch in GLOB_CHARS):
+        raise ValueError(f"path must be absolute and free of {GLOB_CHARS!r}, got {text!r}")
+
+
 def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
     provider, model, _ = parse_model(spec)
+    _check_path(brief)
+    _check_path(report)
+    dir_forms = list(dict.fromkeys(f for p in (brief, report) for f in _forms(p.parent)))
     secrets = {pattern: "deny" for pattern in SECRET_PATTERNS}
+    run_dir_denies = {f"{form}/*": "deny" for form in dir_forms}
+
+    def only(allowed: pathlib.Path) -> dict:
+        return {**secrets, **run_dir_denies, **{form: "allow" for form in _forms(allowed)}}
+
     return {
         "$schema": "https://opencode.ai/config.json",
         "model": spec,
@@ -41,15 +60,15 @@ def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
         "websearch": False,
         "shell": "/bin/bash",
         "permission": {
-            "read": dict(secrets),
-            "edit": dict(secrets),
+            "read": only(brief),
+            "edit": only(report),
             "glob": dict(secrets),
             "grep": dict(secrets),
             "webfetch": "deny",
             "task": "deny",
             "skill": "deny",
             "question": "deny",
-            "external_directory": {"*": "deny", **{f"{os.path.realpath(d)}/*": "allow" for d in (brief.parent, report.parent)}},
+            "external_directory": {"*": "deny", **{f"{form}/*": "allow" for form in dir_forms}},
             "bash": {"*": "allow", **{cmd: "deny" for cmd in DENIED_BASH}},
         },
     }

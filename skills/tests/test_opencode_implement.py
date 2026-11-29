@@ -45,20 +45,63 @@ class BuildersTest(unittest.TestCase):
         for tool in ("webfetch", "task", "skill", "question"):
             self.assertEqual(p[tool], "deny", tool)
 
-    def test_external_directory_allows_only_brief_and_report(self):
+    def linked(self, d):
+        real = os.path.realpath(d)
+        link = pathlib.Path(d) / "link"
+        link.symlink_to(real)
+        return real, link, link / "task-2-brief.md", link / "task-2-report.md"
+
+    def test_external_directory_allows_both_forms_of_brief_and_report_dirs(self):
         with tempfile.TemporaryDirectory() as d:
-            real = os.path.realpath(d)
-            link = pathlib.Path(d) / "link"
-            link.symlink_to(real)
-            brief, report = link / "task-2-brief.md", link / "task-2-report.md"
+            real, link, brief, report = self.linked(d)
             ext = oi.build_config(MODEL, brief, report)["permission"]["external_directory"]
-            self.assertEqual(ext, {"*": "deny", f"{real}/*": "allow"})
+            self.assertEqual(ext, {"*": "deny", f"{link}/*": "allow", f"{real}/*": "allow"})
             self.assertEqual(list(ext)[0], "*")
             other = pathlib.Path(real) / "sub"
             other.mkdir()
             ext = oi.build_config(MODEL, brief, other / "r.md")["permission"]["external_directory"]
-            self.assertEqual(ext, {"*": "deny", f"{real}/*": "allow", f"{os.path.realpath(other)}/*": "allow"})
+            self.assertEqual(set(ext) - {"*"}, {f"{link}/*", f"{real}/*", f"{other}/*"})
             self.assertEqual(list(ext)[0], "*")
+
+    def test_read_denies_run_dir_and_allows_only_brief(self):
+        with tempfile.TemporaryDirectory() as d:
+            real, link, brief, report = self.linked(d)
+            read = oi.build_config(MODEL, brief, report)["permission"]["read"]
+            keys = list(read)
+            for dir_key in (f"{link}/*", f"{real}/*"):
+                self.assertEqual(read[dir_key], "deny")
+            for file_key in (str(brief), f"{real}/task-2-brief.md"):
+                self.assertEqual(read[file_key], "allow")
+                self.assertGreater(keys.index(file_key), keys.index(f"{link}/*"))
+                self.assertGreater(keys.index(file_key), keys.index(f"{real}/*"))
+            self.assertNotIn(str(report), read)
+            self.assertLess(keys.index("**/.env"), keys.index(f"{link}/*"))
+
+    def test_edit_denies_run_dir_and_allows_only_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            real, link, brief, report = self.linked(d)
+            edit = oi.build_config(MODEL, brief, report)["permission"]["edit"]
+            keys = list(edit)
+            for dir_key in (f"{link}/*", f"{real}/*"):
+                self.assertEqual(edit[dir_key], "deny")
+            for file_key in (str(report), f"{real}/task-2-report.md"):
+                self.assertEqual(edit[file_key], "allow")
+                self.assertGreater(keys.index(file_key), keys.index(f"{link}/*"))
+                self.assertGreater(keys.index(file_key), keys.index(f"{real}/*"))
+            self.assertNotIn(str(brief), edit)
+            self.assertLess(keys.index("**/.env"), keys.index(f"{link}/*"))
+
+    def test_config_rejects_relative_or_glob_paths(self):
+        rel = pathlib.Path("task-2-brief.md")
+        with self.assertRaises(ValueError):
+            oi.build_config(MODEL, rel, REPORT)
+        with self.assertRaises(ValueError):
+            oi.build_config(MODEL, BRIEF, pathlib.Path("r/x.md"))
+        for ch in "*?[]{}":
+            with self.assertRaises(ValueError, msg=ch):
+                oi.build_config(MODEL, pathlib.Path(f"/runs/a{ch}b/brief.md"), REPORT)
+            with self.assertRaises(ValueError, msg=ch):
+                oi.build_config(MODEL, BRIEF, pathlib.Path(f"/runs/p/rep{ch}.md"))
 
     def test_config_bash_denies_network_and_env_dumps(self):
         bash = cfg()["permission"]["bash"]
