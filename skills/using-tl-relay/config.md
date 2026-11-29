@@ -54,7 +54,8 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 - A task runs on OpenCode only when its repo is in `repos` and in the plan's `affects:`.
 - Once the `implementers.opencode` block exists, `model` is required. An empty `repos` sends every task to Sonnet.
 - When the keys are unset, every task runs on Sonnet.
-- tl-relay needs OpenCode v2. Its tests and a live run passed on 2.4.2.
+- tl-relay needs OpenCode v2. A live run passed on 2.4.2.
+- The script passes only PATH, HOME and TMPDIR to OpenCode. OpenCode auth must live under the default data dir. Commits must not need the SSH agent or GPG signing.
 - Turn off both OpenCode console privacy settings. tl-relay cannot check them:
   - "Allow free endpoints that train on request data"
   - "Allow paid endpoints that train on request data"

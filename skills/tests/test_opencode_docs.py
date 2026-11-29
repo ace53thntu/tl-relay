@@ -156,7 +156,7 @@ class RunPlanRulesTest(unittest.TestCase):
         f = self.read("run-plan/references/final-review.md")
         self.assertIn("Collect every `OpenCode cleanup failed:` ledger line", f)
         self.assertLess(f.index("First run `python3"), f.index("Collect every `OpenCode cleanup failed:`"))
-        self.assertLess(f.index("Collect every `OpenCode cleanup failed:`"), f.index("Otherwise run `rm -rf <workspace>`"))
+        self.assertLess(f.index("Collect every `OpenCode cleanup failed:`"), f.index("When cleanup did not exit 4, run `rm -rf <workspace>`"))
         cap_row = next(l for l in f.splitlines() if l.startswith("| Findings still open"))
         self.assertIn("`OpenCode cleanup failed:` lines", cap_row)
 

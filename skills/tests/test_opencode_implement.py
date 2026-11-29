@@ -64,6 +64,14 @@ class BuildersTest(unittest.TestCase):
             self.assertEqual(set(ext) - {"*"}, {f"{link}/*", f"{real}/*", f"{other}/*"})
             self.assertEqual(list(ext)[0], "*")
 
+    def test_glob_and_grep_deny_run_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            real, link, brief, report = self.linked(d)
+            perm = oi.build_config(MODEL, brief, report)["permission"]
+            for tool in ("glob", "grep"):
+                for dir_key in (f"{link}/*", f"{real}/*"):
+                    self.assertEqual(perm[tool][dir_key], "deny", (tool, dir_key))
+
     def test_read_denies_run_dir_and_allows_only_brief(self):
         with tempfile.TemporaryDirectory() as d:
             real, link, brief, report = self.linked(d)
@@ -140,13 +148,22 @@ class BuildersTest(unittest.TestCase):
         self.assertNotIn("TMPDIR", oi.build_env({"PATH": "/bin", "HOME": "/h"}, pathlib.Path("/cfg")))
 
 
+def clean_git_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 class RepoTest(unittest.TestCase):
+    def test_repo_name_ignores_git_dir_in_environment(self):
+        mine, other = self.repo("https://example.com/o/mine.git"), self.repo("https://example.com/o/other.git")
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(other / ".git")}):
+            self.assertEqual(oi.repo_name(mine), "mine")
+
     def repo(self, url):
         d = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
-        subprocess.run(["git", "init", "-q", str(d)], check=True)
+        subprocess.run(["git", "init", "-q", str(d)], check=True, env=clean_git_env())
         if url:
-            subprocess.run(["git", "-C", str(d), "remote", "add", "origin", url], check=True)
+            subprocess.run(["git", "-C", str(d), "remote", "add", "origin", url], check=True, env=clean_git_env())
         return d
 
     def test_repo_name_from_https_and_scp_urls(self):
@@ -200,9 +217,9 @@ class StubCase(unittest.TestCase):
         self.worktree = root / "wt"
         self.run_dir = root / "run"
         self.run_dir.mkdir()
-        subprocess.run(["git", "init", "-q", str(self.worktree)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.worktree)], check=True, env=clean_git_env())
         subprocess.run(["git", "-C", str(self.worktree), "remote", "add", "origin",
-                        "https://example.com/o/tl-relay.git"], check=True)
+                        "https://example.com/o/tl-relay.git"], check=True, env=clean_git_env())
         self.fake()
 
     def fake(self, reply=None, variant="high", exit_code=0, export=None):
@@ -476,9 +493,22 @@ class ParsersTest(unittest.TestCase):
                      "- `**Status:** DONE.`"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_accepts_text_after_token_and_backticked_token(self):
+        for text, want in (("**Status:** BLOCKED — no DB", "BLOCKED"),
+                           ("**Status:** DONE_WITH_CONCERNS: unsure", "DONE_WITH_CONCERNS"),
+                           ("**Status:** `DONE`", "DONE"), ("- **Status:** `NEEDS_CONTEXT` q", "NEEDS_CONTEXT")):
+            self.assertEqual(oi.reply_status(text), want, text)
+        self.assertIsNone(oi.reply_status("**Status:** DONEISH"))
+
+    def test_final_text_prefers_latest_text_event_with_status(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "text", "part": {"text": "**Status:** DONE"}},
+            {"type": "text", "part": {"text": "Report written."}}))
+        self.assertEqual(oi.reply_status(oi.final_text(out)), "DONE")
+
     def test_reply_status_rejects_echoed_menu_and_trailing_text(self):
         self.assertIsNone(oi.reply_status("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT"))
-        self.assertIsNone(oi.reply_status("**Status:** DONE and more"))
+        self.assertIsNone(oi.reply_status("**Status:** DONE |"))
         self.assertEqual(oi.reply_status("intro\n**Status:** NEEDS_CONTEXT  \nq"), "NEEDS_CONTEXT")
 
     def test_render_prompt_fills_every_placeholder(self):

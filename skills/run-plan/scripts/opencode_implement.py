@@ -71,8 +71,8 @@ def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
         "permission": {
             "read": only(brief, report),
             "edit": only(report),
-            "glob": dict(secrets),
-            "grep": dict(secrets),
+            "glob": {**secrets, **run_dir_denies},
+            "grep": {**secrets, **run_dir_denies},
             "webfetch": "deny",
             "task": "deny",
             "skill": "deny",
@@ -91,8 +91,9 @@ def build_env(base: Mapping[str, str], config_dir: pathlib.Path) -> dict[str, st
 
 
 def repo_name(worktree: pathlib.Path) -> str:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     result = subprocess.run(["git", "-C", str(worktree), "remote", "get-url", "origin"],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, env=env)
     url = result.stdout.strip()
     if result.returncode != 0 or not url:
         raise ValueError(f"no origin remote in {worktree}")
@@ -132,18 +133,24 @@ def session_id_from(line: str) -> str | None:
 
 
 def final_text(stdout: str) -> str:
-    text = ""
+    texts = []
     for line in stdout.splitlines():
         event = _event(line)
         if event and event.get("type") == "text" and isinstance(event.get("part"), dict):
-            text = str(event["part"].get("text", ""))
-    return text
+            texts.append(str(event["part"].get("text", "")))
+    for text in reversed(texts):
+        if reply_status(text):
+            return text
+    return texts[-1] if texts else ""
+
+
+_STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + "|".join(sorted(STATUS_TOKENS, key=len, reverse=True)) + r")\b(.*)")
 
 
 def reply_status(text: str) -> str | None:
     for line in text.splitlines():
-        match = re.fullmatch(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*(\w+)[.`]*\s*", line)
-        if match and match.group(1) in STATUS_TOKENS:
+        match = _STATUS_LINE.fullmatch(line)
+        if match and not match.group(2).lstrip("`. ").startswith("|"):
             return match.group(1)
     return None
 
