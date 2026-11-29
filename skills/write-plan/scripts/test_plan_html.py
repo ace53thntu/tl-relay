@@ -139,12 +139,6 @@ class BoundsTest(unittest.TestCase):
         self.assertNotIn("### Task 2", prompts["1"])
         self.assertEqual(prompts["1"].count("### Task 1"), 1)
 
-    def test_constraints_stop_at_a_rule(self):
-        with tempfile.TemporaryDirectory() as d:
-            plan = pathlib.Path(d) / "p.md"
-            plan.write_text("# T\n\n## Global Constraints\n\n- c\n\n---\n\nafter rule\n\n## Task 1: a\n")
-            self.assertNotIn("after rule", plan_html.task_prompts(plan)["1"].split("## Task 1")[0])
-
     def test_subheading_inside_a_task_keeps_one_card_holding_the_step(self):
         md = "# T\n\n## Task 1: a\n\n### Notes\n\n- [ ] **Step 1: go**\n"
         page = plan_html.render_page(md)
@@ -188,3 +182,40 @@ class MissingBriefTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(page.count('<button class="copy-prompt"'), 0)
         self.assertEqual(len(err.strip().splitlines()), 1)
+
+
+class RoundTwoTest(unittest.TestCase):
+    def prompts_of(self, md):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(md)
+            return plan_html.task_prompts(plan)
+
+    def test_deep_heading_inside_a_card_keeps_later_steps_in_it(self):
+        md = ("# T\n\n## Task 1: a\n\n- [ ] **Step 1: one**\n\n##### detail\n\n"
+              "- [ ] **Step 2: two**\n")
+        page = plan_html.render_page(md)
+        card = page[page.index('<section class="task-card">'):]
+        self.assertEqual(card.split("</section>")[0].count('class="step-card"'), 2)
+
+    def test_constraints_keep_their_subsections_but_stop_at_the_first_task(self):
+        md = ("# T\n\n## Global Constraints\n\n- top\n\n### Paths\n\nsub text\n\n"
+              "### Task 1: a\n\nx\n\n### Task 2: b\n\ny\n")
+        prompts = self.prompts_of(md)
+        for p in prompts.values():
+            self.assertIn("sub text", p.split("### Task")[0])
+        self.assertNotIn("### Task 2", prompts["1"])
+
+    def test_constraints_do_not_stop_at_a_rule(self):
+        md = "# T\n\n## Global Constraints\n\n- top\n\n---\n\nafter rule\n\n## Task 1: a\n"
+        self.assertIn("after rule", self.prompts_of(md)["1"].split("## Task 1")[0])
+
+    def test_deeper_task_with_an_unrelated_id_gets_its_own_card_and_prompt(self):
+        md = "# T\n\n## Plan\n\n### Task 1: a\n\nx\n\n#### Task 2: b\n\ny\n"
+        self.assertEqual(sorted(self.prompts_of(md)), ["1", "2"])
+        page = plan_html.render_page(md, prompts=self.prompts_of(md))
+        self.assertEqual(page.count('<section class="task-card">'), 2)
+
+    def test_deeper_task_with_a_sub_id_stays_in_the_card(self):
+        md = "# T\n\n## Plan\n\n### Task 1: a\n\n#### Task 1.1: b\n\n#### Task 1A: c\n"
+        self.assertEqual(list(self.prompts_of(md)), ["1"])

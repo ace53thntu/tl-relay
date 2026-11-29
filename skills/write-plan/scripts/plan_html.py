@@ -36,17 +36,24 @@ def task_id(heading: str) -> str | None:
     return m.group(1) if m and any(c.isdigit() for c in m.group(1)) else None
 
 
+def _is_sub_id(tid: str, parent: str) -> bool:
+    return tid.startswith(parent) and re.match(r"[A-Za-z.]", tid[len(parent):]) is not None
+
+
 def _card_heads(blocks: list[Block]) -> dict[int, str]:
     heads: dict[int, str] = {}
     card_level: int | None = None
+    card_id = ""
     for b in blocks:
         if b.kind != "heading":
             continue
-        if card_level is not None and b.level > card_level:
-            continue
         tid = task_id(b.text)
+        if card_level is not None and b.level > card_level:
+            if tid is None or _is_sub_id(tid, card_id):
+                continue
         card_level = b.level if tid is not None else None
         if tid is not None:
+            card_id = tid
             heads[b.line] = tid
     return heads
 
@@ -152,7 +159,8 @@ def _body(
                 close()
                 card_level = b.level
             elif in_task and b.level > card_level:
-                close(step_only=b.level <= 4)
+                if b.level <= 4:
+                    close(step_only=True)
             else:
                 close()
             ident = _slug(b.text, used) if b.level in (2, 3) or is_task else None
@@ -199,8 +207,13 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     constraints = ""
     for i, b in enumerate(blocks):
         if b.kind == "heading" and b.text.strip().lower() == "global constraints":
+            heads = _card_heads(blocks)
             end = next(
-                (n.line for n in blocks[i + 1:] if n.kind in ("heading", "rule")),
+                (
+                    n.line
+                    for n in blocks[i + 1:]
+                    if n.kind == "heading" and (n.level <= b.level or n.line in heads)
+                ),
                 len(lines) + 1,
             )
             constraints = "\n".join(lines[b.line:end - 1]).strip("\n")
