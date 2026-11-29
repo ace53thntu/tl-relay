@@ -234,9 +234,21 @@ Self-review catches both.
 
 Save path: `<runtime>/plans/YYYY-MM-DD-<slug>.md`, with `<runtime>` per [config.md](../using-tl-relay/config.md). The `CLAUDE.md` section "Skill output targets" overrides it. Where the user names another location, use theirs.
 
-After self-review, write `<plan>.extras.json` beside the plan, with a `flow` of 3 to 7 labelled steps. When `operator_language` is set and not `en`, add `lang`. Then translate every unit that `python3 <skill dir>/scripts/plan_html.py PLAN.md --list-prose` prints, keyed by its hash. Never translate code, commands, paths, identifiers or table cells. Render the page with `python3 <skill dir>/scripts/plan_html.py PLAN.md`, and render again after every plan revision, such as gate fixes. Publish the page as an Artifact only when the person asks. First check it in a browser at desktop and phone width, in light and dark themes.
+After self-review, write the extras file beside the plan: the saved path with `.md` replaced by `.extras.json`. `<skill dir>` is this skill's base directory as the session reports it. The page is written beside the plan too, with `.md` replaced by `.html`. That path is `<html path>`.
 
-When the invoking skill states that the caller gates the plan itself, skip the review message and the REQUIRED line below. Instead, return the saved plan path to the caller. The caller decides when `run-plan` starts. You save and self-review a plan the caller revises.
+```json
+{"lang": "vi", "flow": [{"en": "Parse", "vi": "Phân tích"}], "translations": {"<hash>": "…"}}
+```
+
+`flow` holds 3 to 7 steps. Each step needs an `en` label, plus a `<lang>` label when `lang` is set. Omit `lang` and `translations` unless the next paragraph applies.
+
+`operator_language` comes from the workspace config. When it is set and not `en` in any case, set `"lang"` to it and translate the flow labels. Run `python3 <skill dir>/scripts/plan_html.py <saved path> --list-prose`, then translate every unit it prints. Put each translation in `"translations"`, keyed by its hash. Never translate code, commands, paths, identifiers or table cells.
+
+Render with `python3 <skill dir>/scripts/plan_html.py <saved path>`. When it exits 2, fix the reported error and render again before the hand-off. Render again after every plan revision, such as gate fixes. Before that render, run `--list-prose` again and translate the new hashes.
+
+Publish the page as an Artifact only when the person asks. First check it in a browser at desktop and phone width, in light and dark themes.
+
+When the invoking skill states that the caller gates the plan itself, skip the review message and the REQUIRED line below. Instead, return the saved plan path to the caller. The caller decides when `run-plan` starts. You save and self-review a plan the caller revises. You also render the page and name its path. The caller re-renders it after a revision.
 
 Otherwise, hand off after saving and self-review: post the link to your human partner with this message: "Ready for your review: `<saved path>` (page: `<html path>`). Does the plan capture what you want?" Implementation waits until they approve it.
 

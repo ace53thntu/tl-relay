@@ -244,7 +244,13 @@ class PlanHtmlDocsTest(unittest.TestCase):
     def test_write_plan_renders_the_html_companion(self):
         t = (SKILLS / "write-plan/SKILL.md").read_text()
         save = t[t.index("## Save and hand-off"):]
-        for needle in ("scripts/plan_html.py", "--list-prose", ".extras.json", "operator_language",
-                       "flow", "after every plan revision", "(page: `<html path>`)",
-                       "return the saved plan path to the caller"):
+        nxt = save.find("\n## ", 3)
+        if nxt != -1:
+            save = save[:nxt]
+        for needle in ("scripts/plan_html.py", "--list-prose", "`<skill dir>`",
+                       "`.md` replaced by `.extras.json`", "`.md` replaced by `.html`",
+                       '"translations"', '"lang"', '"flow"', "workspace config",
+                       "exits 2", "after every plan revision", "(page: `<html path>`)",
+                       "return the saved plan path to the caller",
+                       "The caller re-renders it after a revision"):
             self.assertIn(needle, save)
