@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 import zlib
 from unittest import mock
@@ -150,6 +151,33 @@ class DigestTest(unittest.TestCase):
             z.writestr("xl/worksheets/sheet1.xml", b"<s/>")
         self.assert_names_member(
             "member 'xl/worksheets/sheet1.xml' cannot be unpacked (only stored and deflated members are read)")
+
+    def write_entries(self, path, entries):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.write_members(path, entries)
+
+    def test_a_duplicate_member_name_is_refused(self):
+        cases = [
+            ([("x", b"1"), ("x", b"2")], "member 'x' appears 2 times"),
+            ([("xl/worksheets/sheet1.xml", b"<s/>"), ("docProps/core.xml", b"a"), ("docProps/core.xml", b"b")],
+             "member 'docProps/core.xml' appears 2 times"),
+            ([("b.xml", b"1"), ("b.xml", b"2"), ("a.xml", b"1"), ("a.xml", b"2"), ("a.xml", b"3")],
+             "member 'a.xml' appears 3 times"),
+        ]
+        for entries, message in cases:
+            with self.subTest(message=message):
+                self.write_entries(self.a, entries)
+                with self.assertRaises(zipfile.BadZipFile) as cm:
+                    dg.content_sha256(self.a)
+                self.assertEqual(str(cm.exception), message)
+
+    def test_a_duplicate_name_is_refused_before_the_unpack_limit(self):
+        self.write_entries(self.a, [("x", b"\0" * 9000), ("x", b"\0" * 9000)])
+        with mock.patch.object(dg, "MAX_UNPACKED", 4096):
+            with self.assertRaises(zipfile.BadZipFile) as cm:
+                dg.content_sha256(self.a)
+        self.assertEqual(str(cm.exception), "member 'x' appears 2 times")
 
 
 if __name__ == "__main__":

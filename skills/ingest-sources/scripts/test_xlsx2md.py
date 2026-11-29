@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 from unittest import mock
 from xml.sax.saxutils import escape
@@ -734,6 +735,37 @@ class Xlsx2MdTest(unittest.TestCase):
             self.assertEqual(self.stop_text(run), "xlsx2md: b.xlsx: missing part 'xl/worksheets/sheet1.xml'")
         self.assertFalse(os.path.exists(out))
         self.assertFalse(os.path.exists(jsonl))
+
+    def package_with_duplicate(self, name):
+        path = self.package()
+        with zipfile.ZipFile(path) as z:
+            files = [(n, z.read(n)) for n in z.namelist()]
+        if name not in dict(files):
+            files.append((name, b"<x/>"))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with zipfile.ZipFile(path, "w") as z:
+                for n, data in files + [(name, dict(files)[name])]:
+                    z.writestr(n, data)
+        return path
+
+    def test_a_duplicate_member_name_stops_every_entry_point(self):
+        import gen_register as g
+        path = self.package_with_duplicate("xl/worksheets/sheet1.xml")
+        out, jsonl = os.path.join(self.tmp.name, "b.md"), os.path.join(self.tmp.name, "b.jsonl")
+        runs = (lambda: x.main([path, "--out", out]),
+                lambda: x.main([path, "--list"]),
+                lambda: x.read_sheet(path),
+                lambda: g.main([path, "--mint", "S", "--jsonl", jsonl]))
+        for run in runs:
+            self.assertEqual(self.stop_text(run), "xlsx2md: b.xlsx: member 'xl/worksheets/sheet1.xml' appears 2 times")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+
+    def test_a_duplicate_of_an_unread_part_still_stops(self):
+        path = self.package_with_duplicate("docProps/app.xml")
+        self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
+                         "xlsx2md: b.xlsx: member 'docProps/app.xml' appears 2 times")
 
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Convert one worksheet of an .xlsx workbook to a Markdown table, standard library only."""
 import argparse
+import collections
 import contextlib
 import datetime
 import hashlib
@@ -129,6 +130,10 @@ def open_package(path):
     name = os.path.basename(path)
     try:
         with zipfile.ZipFile(path) as z:
+            counts = collections.Counter(z.namelist())
+            for member in sorted(counts):
+                if counts[member] > 1:
+                    raise PackageError(f"member {member!r} appears {counts[member]} times")
             yield z
     except zipfile.BadZipFile:
         raise SystemExit(f"xlsx2md: {name} is not an xlsx (zip) file")
