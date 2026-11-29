@@ -386,8 +386,10 @@ def main(argv: list[str]) -> int:
     print(f"model check: {count} assistant messages")
     reply = final_text(stdout)
     if reply_status(reply) is None:
-        print(reply, file=sys.stderr)
+        if reply.strip():
+            print(reply, file=sys.stderr)
         _print_error_events(stdout)
+        print("opencode reply has no unambiguous **Status:** line", file=sys.stderr)
         return 4
     print(reply)
     return 0

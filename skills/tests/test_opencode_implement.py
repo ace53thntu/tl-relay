@@ -359,6 +359,21 @@ class RunTest(StubCase):
         self.fake(reply="I could not finish")
         self.assertEqual(self.run_main()[0], 4)
 
+    def test_reply_without_status_names_the_reason(self):
+        self.fake(reply="I could not finish")
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "I could not finish\nopencode reply has no unambiguous **Status:** line\n")
+
+    def test_empty_reply_prints_only_the_reason(self):
+        self.fake(reply="")
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertEqual(self.err, "opencode reply has no unambiguous **Status:** line\n")
+
+    def test_ambiguous_status_names_the_reason(self):
+        self.fake(reply="**Status:** DONE | BLOCKED")
+        self.assertEqual(self.run_main()[0], 4)
+        self.assertTrue(self.err.endswith("opencode reply has no unambiguous **Status:** line\n"))
+
     def test_opencode_failure_after_session_line_exits_4_and_records_session(self):
         self.fake(reply="", exit_code=1)
         self.assertEqual(self.run_main()[0], 4)
