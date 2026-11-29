@@ -389,6 +389,8 @@ def main(argv: list[str]) -> int:
         if reply.strip():
             print(reply, file=sys.stderr)
         print("opencode reply has no unambiguous **Status:** line", file=sys.stderr)
+        if stderr.strip():
+            print(stderr.strip(), file=sys.stderr)
         _print_error_events(stdout)
         return 4
     print(reply)
