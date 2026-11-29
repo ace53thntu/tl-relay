@@ -73,7 +73,9 @@ def read_sheet(path, sheet=None):
         values, col = {}, -1
         for c in row.findall(M + "c"):
             col = col_index(c.get("r")) if c.get("r") else col + 1
-            values[col] = cell_value(c, strings)
+            value = cell_value(c, strings)
+            if value != "":
+                values[col] = value
         cells = [values.get(i, "") for i in range(max(values) + 1)] if values else []
         rows.append(cells)
         by_number[number] = cells

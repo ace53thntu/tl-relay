@@ -184,6 +184,28 @@ class Xlsx2MdTest(unittest.TestCase):
             '<mergeCells count="1"><mergeCell ref="B2:B3"/></mergeCells>')
         self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-01"]])
 
+    def test_a_styled_empty_cell_does_not_widen_its_row(self):
+        rows = self.read_raw(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>No.</t></is></c><c r="B1" t="inlineStr"><is><t>Story</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Notes</t></is></c><c r="E1" s="3"/></row>'
+            '<row r="2"><c r="A2"><v>1</v></c><c r="B2" s="3"/><c r="C2" t="inlineStr"><is><t> </t></is></c>'
+            '<c r="D2" s="3"/></row>'
+            '<row r="3"><c r="A3"><v>2</v></c><c r="C3" s="3"/></row>')
+        self.assertEqual(rows, [["No.", "Story", "Notes"], ["1", "", " "], ["2", "", ""]])
+
+    def test_a_cell_without_r_counts_past_a_styled_empty_cell(self):
+        rows = self.read_raw(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>No.</t></is></c><c s="3"/><c><v>3</v></c></row>')
+        self.assertEqual(rows, [["No.", "", "3"]])
+
+    def test_a_styled_empty_cell_under_an_empty_merge_does_not_widen(self):
+        rows = self.read_raw(
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>No.</t></is></c><c r="B1" t="inlineStr"><is><t>Story</t></is></c></row>'
+            '<row r="2"><c r="A2"><v>1</v></c><c r="C2" s="3"/></row>'
+            '<row r="3"><c r="A3"><v>2</v></c><c r="C3" s="3"/></row>',
+            '<mergeCells count="1"><mergeCell ref="C2:C3"/></mergeCells>')
+        self.assertEqual(rows, [["No.", "Story"], ["1", ""], ["2", ""]])
+
     def test_gen_register_keeps_rows_under_a_merged_story(self):
         import gen_register as g
         cols = {"number": "No.", "title": "Title", "impact": "Change impact", "scenario": "Scenario", "rule": "Rule and message"}
@@ -210,7 +232,7 @@ class Xlsx2MdTest(unittest.TestCase):
         name, rows = x.read_sheet(os.path.join(raw, "stories-part1.xlsx"))
         self.assertEqual((name, len(rows)), ("User stories (2)", 230))
         self.assertEqual(rows[0][:5], ["No.", "Title", "Change impact", "Scenario", "Rule and message"])
-        self.assertEqual(rows[0][5:], [""])
+        self.assertEqual(rows[0][5:], [])
         name, rows = x.read_sheet(os.path.join(raw, "stories-s5.xlsx"), "User stories")
         self.assertEqual((name, len(rows), rows[0][4]), ("User stories", 218, "Criterion"))
 
