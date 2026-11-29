@@ -44,6 +44,11 @@ class MintTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             g.build(MINT_ROWS, COLS, mint="S", id_col="Criterion", story_col="Old ID")
 
+    def test_reports_sheet_rows_from_numbers(self):
+        _, criteria, skipped = g.build(MINT_ROWS, COLS, mint="S", numbers=[1, 2, 4, 5, 7, 10])
+        self.assertEqual([c["sheet_row"] for c in criteria], [2, 4, 5, 7])
+        self.assertEqual(skipped, [10])
+
 
 class IdColumnTest(unittest.TestCase):
     def test_groups_by_story_column_and_skips_rows_without_a_criterion(self):
@@ -135,6 +140,10 @@ class RepeatTest(unittest.TestCase):
     def test_id_column_rejects_a_repeated_id(self):
         self.assert_rejects(self.ID_ERR, self.DUP_ID, id_col="Criterion", story_col="Old ID")
 
+    def test_id_column_names_real_rows_in_a_repeat_error(self):
+        self.assert_rejects("gen_register: id 'US-01-AC1a' at sheet row 9 repeats sheet row 3", self.DUP_ID,
+                            id_col="Criterion", story_col="Old ID", numbers=[2, 3, 5, 8, 9])
+
     def test_id_column_drops_bold_marks_from_an_id(self):
         rows = ID_ROWS + [["4", "US-01", "A", "Low", "**US-01-AC3a**", "x3", "y3"]]
         _, criteria, _ = g.build(rows, COLS, id_col="Criterion", story_col="Old ID")
@@ -160,7 +169,7 @@ class RepeatTest(unittest.TestCase):
             jsonl, page = os.path.join(tmp, "r.jsonl"), os.path.join(tmp, "r.md")
             argv = ["x.xlsx", *mode, "--jsonl", jsonl, "--page", page, "--page-title", "T",
                     "--page-description", "D", "--source-rel", "s.xlsx", "--generated-at", "2026-11-27"]
-            with mock.patch.object(g, "read_sheet", return_value=("Sheet1", rows)):
+            with mock.patch.object(g, "read_sheet", return_value=("Sheet1", rows, list(range(1, len(rows) + 1)))):
                 with self.assertRaises(SystemExit) as cm:
                     g.main(argv)
             self.assertEqual(cm.exception.code, text)
@@ -179,7 +188,7 @@ class RealWorkbookTest(unittest.TestCase):
     raw = os.environ.get("INGEST_LIVE_DIR", "")
 
     def test_eight_september_revision(self):
-        _, rows = read_sheet(os.path.join(self.raw, "stories-part1.xlsx"))
+        _, rows, _ = read_sheet(os.path.join(self.raw, "stories-part1.xlsx"))
         blocks, criteria, _ = g.build(rows, COLS, mint="S")
         self.assertEqual((len(blocks), len(criteria)), (62, 229))
         self.assertNotIn("S-24", [b["story"] for b in blocks])
@@ -188,7 +197,7 @@ class RealWorkbookTest(unittest.TestCase):
             self.assertIn(cell_md(c["scenario"]), page)
 
     def test_thirty_one_august_revision(self):
-        _, rows = read_sheet(os.path.join(self.raw, "stories-s5.xlsx"), "User stories")
+        _, rows, _ = read_sheet(os.path.join(self.raw, "stories-s5.xlsx"), "User stories")
         blocks, criteria, skipped = g.build(rows, COLS, id_col="Criterion", story_col="Old ID")
         self.assertEqual((len(criteria), len(skipped)), (214, 3))
 

@@ -67,7 +67,7 @@ def read_sheet(path, sheet=None):
         name, part = match[0]
         strings = shared_strings(z)
         root = ET.fromstring(z.read(part))
-    rows, by_number, number = [], {}, 0
+    rows, numbers, by_number, number = [], [], {}, 0
     for row in root.iter(M + "row"):
         number = int(row.get("r")) if row.get("r") else number + 1
         values, col = {}, -1
@@ -78,6 +78,7 @@ def read_sheet(path, sheet=None):
                 values[col] = value
         cells = [values.get(i, "") for i in range(max(values) + 1)] if values else []
         rows.append(cells)
+        numbers.append(number)
         by_number[number] = cells
     for merge in root.iter(M + "mergeCell"):
         first, _, last = merge.get("ref").partition(":")
@@ -93,7 +94,7 @@ def read_sheet(path, sheet=None):
                     cells.extend([""] * (left + 1 - len(cells)))
                     cells[left] = value
     width = max((len(r) for r in rows), default=0)
-    return name, [r + [""] * (width - len(r)) for r in rows]
+    return name, [r + [""] * (width - len(r)) for r in rows], numbers
 
 
 def cell_md(text):
@@ -121,7 +122,7 @@ def main(argv=None):
         with zipfile.ZipFile(a.xlsx) as z:
             print("\n".join(n for n, _ in sheet_parts(z)))
         return 0
-    name, rows = read_sheet(a.xlsx, a.sheet)
+    name, rows, _ = read_sheet(a.xlsx, a.sheet)
     with open(a.xlsx, "rb") as fh:
         digest = hashlib.sha256(fh.read()).hexdigest()
     base = os.path.basename(a.xlsx)

@@ -40,7 +40,7 @@ def mint_number(cell, n):
     return value
 
 
-def build(rows, cols, mint=None, id_col=None, story_col=None):
+def build(rows, cols, mint=None, id_col=None, story_col=None, numbers=None):
     if mint is not None:
         check_mint(mint)
     if bool(mint) == bool(id_col):
@@ -57,7 +57,8 @@ def build(rows, cols, mint=None, id_col=None, story_col=None):
     si = idx(story_col) if id_col else None
     blocks, order, criteria, skipped = {}, [], [], []
     minted, seen_ids = {}, {}
-    for n, r in enumerate(rows[1:], start=2):
+    pairs = enumerate(rows[1:], start=2) if numbers is None else zip(numbers[1:], rows[1:])
+    for n, r in pairs:
         number = r[c["number"]].strip()
         key = number if mint else id_cell(r[si])
         if not key:
@@ -134,10 +135,10 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.mint is not None:
         check_mint(a.mint)
-    name, rows = read_sheet(a.xlsx, a.sheet)
+    name, rows, numbers = read_sheet(a.xlsx, a.sheet)
     cols = {"number": a.number_col, "title": a.title_col, "impact": a.impact_col,
             "scenario": a.scenario_col, "rule": a.rule_col}
-    blocks, criteria, skipped = build(rows, cols, mint=a.mint, id_col=a.id_col, story_col=a.story_col)
+    blocks, criteria, skipped = build(rows, cols, mint=a.mint, id_col=a.id_col, story_col=a.story_col, numbers=numbers)
     write_jsonl(a.jsonl, criteria)
     if a.page:
         missing = [f for f in ("page_title", "page_description", "source_rel", "generated_at") if not getattr(a, f)]
