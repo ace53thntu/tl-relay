@@ -179,6 +179,29 @@ class DigestTest(unittest.TestCase):
                 dg.content_sha256(self.a)
         self.assertEqual(str(cm.exception), "member 'x' appears 2 times")
 
+    def test_a_package_past_the_member_limit_is_refused(self):
+        self.write_members(self.a, [("d/", b""), ("docProps/core.xml", b""), ("a", b""), ("b", b"")])
+        with mock.patch.object(dg, "MAX_MEMBERS", 3):
+            with self.assertRaises(zipfile.BadZipFile) as cm:
+                dg.content_sha256(self.a)
+        self.assertEqual(str(cm.exception), "package has 4 members, past the limit of 3")
+
+    def test_a_package_at_the_member_limit_keeps_its_digest(self):
+        self.write_members(self.a, [(f"m{i}", b"") for i in range(3)])
+        expected = dg.content_sha256(self.a)
+        with mock.patch.object(dg, "MAX_MEMBERS", 3):
+            self.assertEqual(dg.content_sha256(self.a), expected)
+
+    def test_the_member_limit_is_checked_before_duplicate_names(self):
+        self.write_entries(self.a, [("x", b"1"), ("x", b"2"), ("y", b""), ("z", b"")])
+        with mock.patch.object(dg, "MAX_MEMBERS", 3):
+            with self.assertRaises(zipfile.BadZipFile) as cm:
+                dg.content_sha256(self.a)
+        self.assertEqual(str(cm.exception), "package has 4 members, past the limit of 3")
+
+    def test_the_real_member_limit_is_100000(self):
+        self.assertEqual(dg.MAX_MEMBERS, 100_000)
+
 
 if __name__ == "__main__":
     unittest.main()

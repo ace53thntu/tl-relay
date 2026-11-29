@@ -259,6 +259,22 @@ class SnapshotTest(unittest.TestCase):
                 self.assertFalse(os.path.exists(
                     os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "twice.xlsx")))
 
+    def test_a_package_past_the_member_limit_is_refused_and_nothing_is_recorded(self):
+        import zipfile
+        p = os.path.join(self.tmp.name, "many.xlsx")
+        with zipfile.ZipFile(p, "w") as z:
+            for i in range(4):
+                z.writestr(f"m{i}", b"")
+        before = st.load(st.index_path(self.root, "demo"))
+        for extra in ((), ("--check",)):
+            with self.subTest(extra=extra), mock.patch.object(sn.dg, "MAX_MEMBERS", 3):
+                code, _ = self.run_cli(p, extra=extra)
+                self.assertEqual(code, 1)
+                self.assertEqual(self.last_stderr, "snapshot: package has 4 members, past the limit of 3\n")
+                self.assertEqual(st.load(st.index_path(self.root, "demo")), before)
+                self.assertFalse(os.path.exists(
+                    os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "many.xlsx")))
+
 
 if __name__ == "__main__":
     unittest.main()
