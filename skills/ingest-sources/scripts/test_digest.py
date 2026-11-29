@@ -125,7 +125,9 @@ class DigestTest(unittest.TestCase):
     def test_a_volatile_member_is_not_counted(self):
         self.write_members(self.a, [("docProps/core.xml", b"\0" * 9000), ("xl/worksheets/sheet1.xml", b"<s/>")])
         with mock.patch.object(dg, "MAX_UNPACKED", 4096):
-            dg.content_sha256(self.a)
+            digest = dg.content_sha256(self.a)
+        self.assertEqual(digest, hashlib.sha256(
+            b"xl/worksheets/sheet1.xml\0" + hashlib.sha256(b"<s/>").digest()).hexdigest())
 
     def test_the_real_limit_is_256_mib(self):
         self.assertEqual(dg.MAX_UNPACKED, 256 * 1024 * 1024)
@@ -140,6 +142,10 @@ class DigestTest(unittest.TestCase):
             self.assert_names_member("member 'xl/worksheets/sheet1.xml' cannot be unpacked (Bad CRC-32")
 
     def test_a_bzip2_member_is_not_unpacked(self):
+        try:
+            __import__("bz2")
+        except ImportError:
+            self.skipTest("bz2 is not available")
         with zipfile.ZipFile(self.a, "w", zipfile.ZIP_BZIP2) as z:
             z.writestr("xl/worksheets/sheet1.xml", b"<s/>")
         self.assert_names_member(

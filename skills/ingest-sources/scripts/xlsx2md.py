@@ -97,7 +97,7 @@ MAX_PART_BYTES = 256 * 1024 * 1024
 
 
 def read_bounded(z, part):
-    chunks, size = [], 0
+    buf = bytearray()
     try:
         if z.getinfo(part).compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             raise NotImplementedError("only stored and deflated members are read")
@@ -106,13 +106,12 @@ def read_bounded(z, part):
                 chunk = fh.read(1 << 20)
                 if not chunk:
                     break
-                size += len(chunk)
-                if size > MAX_PART_BYTES:
+                if len(buf) + len(chunk) > MAX_PART_BYTES:
                     raise PackageError(f"part {part!r} unpacks past {MAX_PART_BYTES / 1048576:g} MiB")
-                chunks.append(chunk)
+                buf += chunk
     except UNPACK_ERRORS as e:
         raise PackageError(f"part {part!r} cannot be unpacked ({e})")
-    return b"".join(chunks)
+    return buf
 
 
 def read_part(z, part):

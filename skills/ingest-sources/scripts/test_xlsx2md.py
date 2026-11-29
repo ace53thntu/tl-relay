@@ -622,6 +622,17 @@ class Xlsx2MdTest(unittest.TestCase):
             self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
                              "xlsx2md: b.xlsx: part 'xl/worksheets/sheet1.xml' unpacks past 0.00390625 MiB")
 
+    def test_stops_on_a_deflated_part_past_the_limit(self):
+        path = self.package(parts={"xl/worksheets/sheet1.xml": f'<worksheet {NS}><sheetData/>' + " " * 5000 + "</worksheet>"})
+        with zipfile.ZipFile(path) as z:
+            files = {n: z.read(n) for n in z.namelist()}
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for n, data in files.items():
+                z.writestr(n, data)
+        with mock.patch.object(x, "MAX_PART_BYTES", 4096):
+            self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
+                             "xlsx2md: b.xlsx: part 'xl/worksheets/sheet1.xml' unpacks past 0.00390625 MiB")
+
     def test_a_part_at_the_limit_reads(self):
         body = f'<worksheet {NS}><sheetData/></worksheet>'
         path = self.package(parts={"xl/worksheets/sheet1.xml": body + " " * (4096 - len(body))})
@@ -636,6 +647,10 @@ class Xlsx2MdTest(unittest.TestCase):
             self.assertEqual(self.read_raw(cell, parts={"xl/styles.xml": styles}), [["46355"]])
 
     def test_stops_on_a_bzip2_part(self):
+        try:
+            __import__("bz2")
+        except ImportError:
+            self.skipTest("bz2 is not available")
         path = self.package()
         with zipfile.ZipFile(path) as z:
             files = {n: z.read(n) for n in z.namelist()}
