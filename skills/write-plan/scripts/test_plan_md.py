@@ -69,6 +69,13 @@ class InlineTest(unittest.TestCase):
     def test_unsafe_link_scheme_renders_label_only(self):
         self.assertEqual(render_inline("[x](javascript:alert(1))"), "x")
 
+    def test_link_url_holding_a_code_span_renders_label_only(self):
+        for url in ('`a"onmouseover=alert(1)//`', "`javascript:alert(1)`"):
+            out = render_inline(f"[x]({url})")
+            self.assertNotIn("<a ", out)
+            self.assertNotIn("href=", out)
+            self.assertNotIn("onmouseover=", out)
+
     def test_safe_link_targets_stay_links(self):
         for url in ("https://a.b/c?d=1&e=2", "http://a", "#top", "../x.md", "x.md"):
             self.assertIn("<a href=", render_inline(f"[l]({url})"))

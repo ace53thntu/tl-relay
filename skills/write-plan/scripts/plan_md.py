@@ -174,7 +174,7 @@ def render_inline(text: str) -> str:
 
     def link(match: re.Match) -> str:
         url = html.unescape(match.group(2))
-        if not _safe_url(url):
+        if "\x00" in url or not _safe_url(url):
             return match.group(1)
         return f'<a href="{html.escape(url, quote=True)}">{match.group(1)}</a>'
 
