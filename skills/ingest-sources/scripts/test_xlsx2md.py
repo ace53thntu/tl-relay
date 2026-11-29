@@ -15,6 +15,9 @@ import xlsx2md as x
 NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 RNS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+STRICT = (("http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main"),
+          ("http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+           "http://purl.oclc.org/ooxml/officeDocument/relationships"))
 
 
 def make_xlsx(path, sheets):
@@ -72,6 +75,16 @@ class Xlsx2MdTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def strict_twin(self, path):
+        twin = os.path.join(self.tmp.name, "strict.xlsx")
+        with zipfile.ZipFile(path) as src, zipfile.ZipFile(twin, "w") as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                for transitional, strict in STRICT:
+                    data = data.replace(transitional.encode(), strict.encode())
+                dst.writestr(name, data)
+        return twin
 
     def test_reads_a_named_sheet_with_gaps_newlines_pipes_and_rich_runs(self):
         name, rows, _ = x.read_sheet(self.path, "User stories")
@@ -560,6 +573,34 @@ class Xlsx2MdTest(unittest.TestCase):
     def test_a_workbook_without_sheets_lists_no_sheets(self):
         path = self.package(parts={"xl/workbook.xml": f'<?xml version="1.0"?><workbook {NS} {RNS}/>'})
         self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: no sheet named None; sheets are []")
+
+    def test_reads_a_strict_workbook_like_its_transitional_twin(self):
+        styles = (f'<?xml version="1.0"?><styleSheet {NS}>'
+                  '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>')
+        rows = self.read_raw('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="b"><v>1</v></c></row>'
+                             '<row r="2"><c r="A2" s="1"><v>46355</v></c></row>'
+                             '<row r="4"><c r="B4" t="inlineStr"><is><t>x</t></is></c></row>',
+                             '<mergeCells count="1"><mergeCell ref="A2:A4"/></mergeCells>',
+                             parts={"xl/styles.xml": styles})
+        self.assertEqual(rows, [["No.", "TRUE"], ["2026-11-29", ""], ["2026-11-29", "x"]])
+        path = os.path.join(self.tmp.name, "i.xlsx")
+        self.assertEqual(x.read_sheet(self.strict_twin(path)), x.read_sheet(path))
+
+    def test_lists_and_reads_every_sheet_of_a_strict_workbook(self):
+        twin = self.strict_twin(self.path)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            x.main([twin, "--list"])
+        self.assertEqual(out.getvalue(), "Summary\nUser stories\n")
+        self.assertEqual(x.read_sheet(twin, "User stories"), x.read_sheet(self.path, "User stories"))
+
+    def test_a_strict_workbook_stops_like_its_transitional_twin(self):
+        with self.assertRaises(SystemExit) as plain:
+            self.read_raw('<row r="1"><c r="A1" t="s"><v>9</v></c></row>')
+        twin = self.strict_twin(os.path.join(self.tmp.name, "i.xlsx"))
+        with self.assertRaises(SystemExit) as strict:
+            x.read_sheet(twin)
+        self.assertEqual(str(strict.exception), str(plain.exception))
 
     def test_list_names_a_broken_package(self):
         self.assertEqual(self.stop_text(lambda: x.main([self.package(raw=b"hello"), "--list"])),

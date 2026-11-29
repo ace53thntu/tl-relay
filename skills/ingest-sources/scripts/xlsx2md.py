@@ -19,6 +19,24 @@ except ImportError:
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 P = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+STRICT_PREFIXES = (("{http://purl.oclc.org/ooxml/spreadsheetml/main}", M),
+                   ("{http://purl.oclc.org/ooxml/officeDocument/relationships}", R))
+
+
+def to_transitional(root):
+    def swap(name):
+        for strict, transitional in STRICT_PREFIXES:
+            if name.startswith(strict):
+                return transitional + name[len(strict):]
+        return name
+
+    for el in root.iter():
+        el.tag = swap(el.tag)
+        for key in list(el.attrib):
+            new = swap(key)
+            if new != key:
+                el.attrib[new] = el.attrib.pop(key)
+    return root
 
 
 def col_index(ref):
@@ -81,7 +99,7 @@ def read_part(z, part):
     except UNPACK_ERRORS as e:
         raise PackageError(f"part {part!r} cannot be unpacked ({e})")
     try:
-        return ET.fromstring(data)
+        return to_transitional(ET.fromstring(data))
     except (ET.ParseError, LookupError, ValueError) as e:
         raise PackageError(f"part {part!r} is not readable XML ({e})")
 
@@ -136,7 +154,7 @@ def date_shapes(z):
     if "xl/styles.xml" not in z.namelist():
         return []
     try:
-        root = ET.fromstring(z.read("xl/styles.xml"))
+        root = to_transitional(ET.fromstring(z.read("xl/styles.xml")))
     except (ET.ParseError, LookupError, ValueError) + UNPACK_ERRORS:
         return []
     custom = {}
