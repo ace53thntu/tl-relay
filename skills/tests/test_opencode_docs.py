@@ -250,7 +250,9 @@ class PlanHtmlDocsTest(unittest.TestCase):
         for needle in ("scripts/plan_html.py", "--list-prose", "`<skill dir>`",
                        "`.md` replaced by `.extras.json`", "`.md` replaced by `.html`",
                        '"translations"', '"lang"', '"flow"', "workspace config",
-                       "exits 2", "after every plan revision", "(page: `<html path>`)",
+                       "When it exits non-zero", "operator_language", "translate the new hashes",
+                       "Render it again on every revision pass.", "`en-*`", "`pt-BR`",
+                       '{"flow": [{"en": "Parse"}, {"en": "Render"}]}', "(page: `<html path>`)",
                        "return the saved plan path to the caller",
-                       "The caller re-renders it after a revision"):
+                       ):
             self.assertIn(needle, save)
