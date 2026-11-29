@@ -28,6 +28,7 @@ document.addEventListener("click", function (event) {
   var buttons = document.querySelectorAll("[data-set-lang]");
   function apply(code) {
     root.setAttribute("data-lang", code);
+    root.setAttribute("lang", code);
     Array.prototype.forEach.call(buttons, function (b) {
       b.setAttribute("aria-pressed", String(b.getAttribute("data-set-lang") === code));
     });

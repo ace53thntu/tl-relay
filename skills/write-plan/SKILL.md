@@ -237,7 +237,7 @@ Save path: `<runtime>/plans/YYYY-MM-DD-<slug>.md`, with `<runtime>` per [config.
 After self-review, write the extras file beside the plan: the saved path with `.md` replaced by `.extras.json`. `<skill dir>` is this skill's base directory as the session reports it. The page is written beside the plan too, with `.md` replaced by `.html`. That path is `<html path>`.
 
 ```json
-{"flow": [{"en": "Parse"}, {"en": "Render"}]}
+{"flow": [{"en": "Parse"}, {"en": "Render"}, {"en": "Publish"}]}
 ```
 
 `flow` holds 3 to 7 steps. Each step needs an `en` label. When `lang` is set, each step also needs a `<lang>` label.
@@ -245,7 +245,7 @@ After self-review, write the extras file beside the plan: the saved path with `.
 `operator_language` comes from the workspace config. A value of `en` or `en-*`, in any case, means no translation: write the shape above. Otherwise set `"lang"` to the value, in hyphen form such as `pt-BR`, not `pt_BR`. Then translate the flow labels:
 
 ```json
-{"lang": "<lang>", "flow": [{"en": "Parse", "<lang>": "…"}], "translations": {"<hash>": "…"}}
+{"lang": "<lang>", "flow": [{"en": "Parse", "<lang>": "…"}, {"en": "Render", "<lang>": "…"}, {"en": "Publish", "<lang>": "…"}], "translations": {"<hash>": "…"}}
 ```
 
 Run `python3 <skill dir>/scripts/plan_html.py <saved path> --list-prose`, then translate every unit it prints. Put each translation in `"translations"`, keyed by its hash. Never translate code, commands, paths, identifiers or table cells.

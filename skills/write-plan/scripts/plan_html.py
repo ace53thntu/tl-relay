@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from plan_md import Block, parse_blocks, prose_hash, render_inline, split_frontmatter
+from plan_md import FENCE, HEADING, ITEM, RULE, Block, parse_blocks, prose_hash, render_inline, split_frontmatter
 
 ASSETS = pathlib.Path(__file__).parent / "assets"
 TASK_HEADING = re.compile(r"^Task[ \t]+([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)")
@@ -109,13 +109,26 @@ def _code(block: Block) -> str:
     )
 
 
+def _is_wrap_line(line: str) -> bool:
+    text = line.strip()
+    return bool(
+        line.startswith((" ", "\t")) and text and not text.startswith(("|", ">"))
+        and not (FENCE.match(text) or HEADING.match(text) or RULE.match(text) or ITEM.match(text))
+    )
+
+
 def _split_item(item: str) -> tuple[str, str]:
     first, _, rest = item.partition("\n")
     if not rest.strip():
         return first, ""
-    lines = [ln for ln in rest.split("\n") if ln.strip()]
+    rest_lines = rest.split("\n")
+    while rest_lines and _is_wrap_line(rest_lines[0]):
+        first += " " + rest_lines.pop(0).strip()
+    lines = [ln for ln in rest_lines if ln.strip()]
+    if not lines:
+        return first, ""
     indent = min(len(ln) - len(ln.lstrip()) for ln in lines)
-    return first, "\n".join(ln[indent:] if ln.strip() else "" for ln in rest.split("\n"))
+    return first, "\n".join(ln[indent:] if ln.strip() else "" for ln in rest_lines)
 
 
 def _item_body(item: str) -> str:
@@ -123,10 +136,24 @@ def _item_body(item: str) -> str:
     return _prose(first) + _blocks(parse_blocks(rest)) if rest else _prose(first)
 
 
+def _item_numbers(block: Block) -> list[int | None]:
+    numbers: list[int | None] = []
+    for line in block.text.split("\n"):
+        if ITEM.match(line):
+            m = re.match(r"(\d+)\.", line)
+            numbers.append(int(m.group(1)) if m else None)
+    return numbers
+
+
+def _list_html(items: tuple[str, ...], number: int | None) -> str:
+    tag = "ul" if number is None else "ol"
+    start = f' start="{int(number)}"' if number not in (None, 1) else ""
+    inner = "".join(f"<li>{_item_body(i)}</li>" for i in items)
+    return f"<{tag}{start}>{inner}</{tag}>"
+
+
 def _list(block: Block) -> str:
-    tag = "ol" if re.match(r"\d+\.", block.text) else "ul"
-    inner = "".join(f"<li>{_item_body(i)}</li>" for i in block.items)
-    return f"<{tag}>{inner}</{tag}>"
+    return _list_html(block.items, _item_numbers(block)[0])
 
 
 def _table(block: Block) -> str:
@@ -163,7 +190,7 @@ def _blocks(blocks: list[Block]) -> str:
 
 
 def _is_step(block: Block) -> bool:
-    return block.kind == "list" and len(block.items) == 1 and bool(STEP_ITEM.match(block.items[0]))
+    return block.kind == "list" and any(STEP_ITEM.match(i) for i in block.items)
 
 
 def _body(
@@ -210,14 +237,33 @@ def _body(
                     f'<template class="prompt">{html.escape(prompts[tid])}</template>'
                 )
         elif in_task and _is_step(b):
+            numbers = _item_numbers(b)
+            plain: list[int] = []
+
+            def flush() -> None:
+                if plain:
+                    out.append(
+                        _list_html(tuple(b.items[k] for k in plain), numbers[plain[0]])
+                    )
+                    plain.clear()
+
+            for k, item in enumerate(b.items):
+                if not STEP_ITEM.match(item):
+                    plain.append(k)
+                    continue
+                flush()
+                close(step_only=True)
+                first, rest = _split_item(item)
+                first = CHECKBOX.sub("", first)
+                out.append(
+                    f'<div class="step-card"><p class="step-title">{_prose(first)}</p>'
+                    + (_blocks(parse_blocks(rest)) if rest else "")
+                )
+                in_step = True
+            flush()
+        elif in_task and b.kind == "rule":
             close(step_only=True)
-            first, rest = _split_item(b.items[0])
-            first = CHECKBOX.sub("", first)
-            out.append(
-                f'<div class="step-card"><p class="step-title">{_prose(first)}</p>'
-                + (_blocks(parse_blocks(rest)) if rest else "")
-            )
-            in_step = True
+            out.append(_block(b))
         else:
             out.append(_block(b))
     close()
@@ -280,7 +326,7 @@ def _flow(steps: list) -> str:
             en = f'<span data-lang="en">{en}</span>' + _wrap(
                 en, render_inline(other) if isinstance(other, str) else None
             )
-        boxes.append(f'<div class="flow-step">{en}</div>')
+        boxes.append(f'<div class="flow-item"><div class="flow-step">{en}</div></div>')
     return f'<div class="flow">{"".join(boxes)}</div>' if boxes else ""
 
 

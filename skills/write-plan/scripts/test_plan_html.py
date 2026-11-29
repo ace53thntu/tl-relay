@@ -329,3 +329,61 @@ class ExtrasFixRoundTest(unittest.TestCase):
             code, err, wrote = self.run_main(text)
             self.assertEqual((code, wrote), (2, False))
             self.assertIn("translations", err)
+
+
+def _task(body):
+    return "# T\n\n**Goal:** g\n\n## Tasks\n\n### Task 1: A\n\n" + body
+
+
+class FixWavePageTest(unittest.TestCase):
+    def test_wrapped_item_line_joins_the_first_line(self):
+        md = _task("- **Do a\n  thing** now\n")
+        page = plan_html.render_page(md)
+        self.assertIn("<li><strong>Do a thing</strong> now</li>", page)
+        self.assertIn("**Do a thing** now", [t for _, t in plan_html.prose_units(md)])
+
+    def test_nested_list_under_an_item_is_not_joined(self):
+        page = plan_html.render_page(_task("- top\n  - child\n"))
+        self.assertIn("<li>top<ul><li>child</li></ul></li>", page)
+
+    def test_consecutive_step_lines_each_open_a_card(self):
+        page = plan_html.render_page(
+            _task("- [ ] **Step 1: a**\n- [ ] **Step 2: b**\n  - note\n- [ ] **Step 3: c**\n")
+        )
+        self.assertEqual(page.count('class="step-card"'), 3)
+        self.assertIn("<ul><li>note</li></ul></div>", page)
+
+    def test_ordered_list_after_a_fence_keeps_its_number(self):
+        page = plan_html.render_page(_task("1. a\n\n```\nx\n```\n\n2. b\n\n7. c\n"))
+        self.assertIn('<ol start="2"><li>b</li></ol>', page)
+        self.assertIn("<ol><li>a</li></ol>", page)
+
+    def test_rule_between_tasks_sits_outside_the_step_card(self):
+        page = plan_html.render_page(_task("- [ ] **Step 1: a**\n\n---\n\n### Task 2: B\n"))
+        self.assertIn("</div><hr>", page)
+
+    def test_flow_arrow_is_not_inside_a_box(self):
+        page = plan_html.render_page(
+            "# T\n\n**Goal:** g\n\n## Tasks\n", extras={"flow": [{"en": "A"}, {"en": "B"}]}
+        )
+        self.assertIn('<div class="flow-item"><div class="flow-step">A</div></div>', page)
+        self.assertNotIn(".flow-step + .flow-step::before", page)
+
+
+class FixWaveAssetsTest(unittest.TestCase):
+    def setUp(self):
+        self.css = (plan_html.ASSETS / "page.css").read_text()
+        self.js = (plan_html.ASSETS / "page.js").read_text()
+
+    def test_inline_code_wraps_but_pre_code_does_not(self):
+        self.assertRegex(self.css, r"(?m)^code \{[^}]*overflow-wrap: anywhere")
+        self.assertRegex(self.css, r"\.code pre code \{[^}]*overflow-wrap: normal")
+
+    def test_table_wrap_shows_a_scroll_cue(self):
+        self.assertRegex(self.css, r"\.table-wrap \{[^}]*linear-gradient")
+
+    def test_toc_hides_the_not_translated_mark(self):
+        self.assertIn("nav#toc .untranslated::after { content: none; }", self.css)
+
+    def test_apply_sets_the_root_lang(self):
+        self.assertIn('root.setAttribute("lang", code);', self.js)

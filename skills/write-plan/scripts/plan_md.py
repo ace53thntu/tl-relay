@@ -11,8 +11,8 @@ FENCE = re.compile(r"^(`{3,}|~{3,})\s*(.*)$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 RULE = re.compile(r"^---+\s*$")
 ITEM = re.compile(r"^(?:[-*]|\d+\.)\s+(.*)$")
-CODE_SPAN = re.compile(r"`[^`]+`")
-BOLD = re.compile(r"\*\*(.+?)\*\*")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
+BOLD = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
 CELL_TOKEN = re.compile(r"\\\||`[^`]*`|\||[^\\|`]+|.")
 LINK = re.compile(r"\[([^\]]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)")
 
@@ -169,7 +169,10 @@ def render_inline(text: str) -> str:
     spans: list[str] = []
 
     def stash(match: re.Match) -> str:
-        spans.append(f"<code>{match.group(0)[1:-1]}</code>")
+        code = match.group(2)
+        if len(code) > 2 and code[0] == code[-1] == " " and code.strip():
+            code = code[1:-1]
+        spans.append(f"<code>{code}</code>")
         return f"\x00{len(spans) - 1}\x00"
 
     def link(match: re.Match) -> str:

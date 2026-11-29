@@ -252,7 +252,7 @@ class PlanHtmlDocsTest(unittest.TestCase):
                        '"translations"', '"lang"', '"flow"', "workspace config",
                        "When it exits non-zero", "operator_language", "translate the new hashes",
                        "Render it again on every revision pass.", "`en-*`", "`pt-BR`",
-                       '{"flow": [{"en": "Parse"}, {"en": "Render"}]}', "(page: `<html path>`)",
+                       '{"flow": [{"en": "Parse"}, {"en": "Render"}, {"en": "Publish"}]}', "(page: `<html path>`)",
                        "return the saved plan path to the caller",
                        ):
             self.assertIn(needle, save)

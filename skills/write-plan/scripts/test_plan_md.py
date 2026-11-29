@@ -92,5 +92,14 @@ class InlineTest(unittest.TestCase):
         self.assertRegex(prose_hash("Hello"), r"^[0-9a-f]{12}$")
 
 
+class FixWaveInlineTest(unittest.TestCase):
+    def test_double_backtick_span_holds_single_backticks_and_stays_literal(self):
+        self.assertEqual(render_inline("``a `b` c``"), "<code>a `b` c</code>")
+        self.assertEqual(render_inline("`` **x** [a](b) ``"), "<code>**x** [a](b)</code>")
+
+    def test_bold_spans_a_line_break(self):
+        self.assertEqual(render_inline("**a\nb**"), "<strong>a\nb</strong>")
+
+
 if __name__ == "__main__":
     unittest.main()
