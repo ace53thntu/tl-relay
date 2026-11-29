@@ -18,6 +18,7 @@ if lzma:
 # decrypt-and-save over one arriving file differ here and nowhere else.
 VOLATILE = ("docProps/core.xml",)
 MAX_UNPACKED = 256 * 1024 * 1024
+MAX_MEMBERS = 100_000
 
 
 def file_sha256(path):
@@ -34,6 +35,9 @@ def content_sha256(path):
     h = hashlib.sha256()
     total = 0
     with zipfile.ZipFile(path) as z:
+        n = len(z.infolist())
+        if n > MAX_MEMBERS:
+            raise zipfile.BadZipFile(f"package has {n} members, past the limit of {MAX_MEMBERS}")
         counts = collections.Counter(z.namelist())
         for name in sorted(counts):
             if counts[name] > 1:
