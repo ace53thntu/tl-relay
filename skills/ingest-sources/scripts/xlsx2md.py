@@ -197,9 +197,16 @@ def render_date(d, shape):
     return " ".join(parts)
 
 
+def date_only(shape):
+    return shape is not None and shape[0] and not shape[1]
+
+
 def date_text(text, shape, epoch):
     try:
-        d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
+        if date_only(shape):
+            d = epoch + datetime.timedelta(milliseconds=round(float(text) * 86400000))
+        else:
+            d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
     except (ValueError, OverflowError):
         return text
     return render_date(d, shape)
@@ -223,15 +230,17 @@ def iso_date_text(text, shape, epoch):
         else:
             d = datetime.datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0),
                                   int(second or 0))
-        if fraction:
+        unrounded = d
+        if fraction and not date_only(shape):
             d += datetime.timedelta(seconds=round(float("0." + fraction)))
     except (ValueError, OverflowError):
         return text
     if shape is not None:
-        return render_date(d, shape)
+        return render_date(unrounded if date_only(shape) else d, shape)
     if time_only:
         return render_date(d, (False, True, d.second != 0))
-    return render_date(d, (True, d.time() != datetime.time(0), d.second != 0))
+    shows_time = d.time() != datetime.time(0) or d.date() != unrounded.date()
+    return render_date(d, (True, shows_time, d.second != 0))
 
 
 def sheet_parts(z):

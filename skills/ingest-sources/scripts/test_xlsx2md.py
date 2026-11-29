@@ -507,6 +507,24 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertEqual(iso, serial)
         self.assertEqual(strict, serial)
 
+    def test_a_serial_just_before_midnight_keeps_its_date_when_only_the_date_shows(self):
+        cases = [(0, "46355.99999995", "2026-11-29"), (1, "46355.99999995", "2026-11-30 00:00"),
+                 (2, "46355.99999995", "00:00"), (0, "46355.99999999999", "2026-11-30"),
+                 (1, "46355.604166666664", "2026-11-29 14:30")]
+        for s, value, expected in cases:
+            with self.subTest(s=s, value=value):
+                self.assertEqual(self.read_dated(f'<c r="A1" s="{s}"><v>{value}</v></c>', [14, 22, 20]), [expected])
+
+    def test_an_iso_value_just_before_midnight_keeps_its_date_when_only_the_date_shows(self):
+        cases = [(0, "2026-11-29T23:59:59.6", "2026-11-30 00:00"), (0, "2026-11-29T00:00:00.4", "2026-11-29"),
+                 (1, "2026-11-29T23:59:59.6", "2026-11-29"), (2, "2026-11-29T23:59:59.6", "2026-11-30 00:00"),
+                 (1, "9999-12-31T23:59:59.6", "9999-12-31"),
+                 (0, "23:59:59.6", "00:00"), (1, "23:59:59.6", "1899-12-30"),
+                 (0, "2026-11-29T00:00:00", "2026-11-29"), (0, "2026-11-29T14:30:00.4", "2026-11-29 14:30")]
+        for s, text, expected in cases:
+            with self.subTest(s=s, text=text):
+                self.assertEqual(self.read_dated(f'<c r="A1" s="{s}" t="d"><v>{text}</v></c>', [0, 14, 22]), [expected])
+
     def package(self, drop=(), parts=None, raw=None):
         path = os.path.join(self.tmp.name, "b.xlsx")
         if raw is not None:
