@@ -1,3 +1,6 @@
+import contextlib
+import io
+import json
 import os
 import re
 import sys
@@ -71,7 +74,7 @@ class Xlsx2MdTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_reads_a_named_sheet_with_gaps_newlines_pipes_and_rich_runs(self):
-        name, rows = x.read_sheet(self.path, "User stories")
+        name, rows, _ = x.read_sheet(self.path, "User stories")
         self.assertEqual(name, "User stories")
         self.assertEqual(rows, [["No.", "Scenario", "Rule"], ["1", "Given a\nWhen b", "a | b"], ["2", "rich text", ""]])
 
@@ -119,6 +122,7 @@ class Xlsx2MdTest(unittest.TestCase):
             for n, data in parts.items():
                 z.writestr(n, data)
         self.assertEqual(x.read_sheet(path)[1], [["No.", "Story"], ["1", "US-01"], ["2", "US-01"]])
+        self.assertEqual(x.read_sheet(path)[2], [1, 2, 3])
 
     def test_a_horizontal_merge_fills_only_its_first_column(self):
         rows = self.read([["A"], ["x"]], ["A2:C2"])
@@ -226,14 +230,38 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertEqual([(c["id"], c["story"]) for c in criteria], [("US-01-AC1a", "US-01")])
         self.assertEqual(skipped, [2])
 
+    def test_returns_the_sheet_row_number_of_each_row(self):
+        path = os.path.join(self.tmp.name, "n.xlsx")
+        make_xlsx(path, [("S", [None, ["No.", "Story"], ["1", "US-01"], None, None, ["2", "US-02"]])])
+        _, rows, numbers = x.read_sheet(path)
+        self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
+        self.assertEqual(numbers, [2, 3, 6])
+
+    def test_gen_register_reports_the_real_sheet_row(self):
+        import gen_register as g
+        path = os.path.join(self.tmp.name, "g.xlsx")
+        jsonl = os.path.join(self.tmp.name, "g.jsonl")
+        make_xlsx(path, [("S", [None,
+                                ["No.", "Old ID", "Title", "Change impact", "Criterion", "Scenario", "Rule and message"],
+                                ["1", "US-01", "A", "Low", "US-01-AC1a", "x", "y"],
+                                None,
+                                ["2", "US-01", "A", "Low", "US-01-AC2a", "x2", "y2"],
+                                ["3", "US-05", "B", "Low", "", "", ""]])])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            g.main([path, "--id-col", "Criterion", "--story-col", "Old ID", "--jsonl", jsonl])
+        with open(jsonl, encoding="utf-8") as fh:
+            self.assertEqual([json.loads(line)["sheet_row"] for line in fh], [3, 5])
+        self.assertEqual(json.loads(out.getvalue())["skipped_rows"], [6])
+
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
         raw = os.environ["INGEST_LIVE_DIR"]
-        name, rows = x.read_sheet(os.path.join(raw, "stories-part1.xlsx"))
+        name, rows, _ = x.read_sheet(os.path.join(raw, "stories-part1.xlsx"))
         self.assertEqual((name, len(rows)), ("User stories (2)", 230))
         self.assertEqual(rows[0][:5], ["No.", "Title", "Change impact", "Scenario", "Rule and message"])
         self.assertEqual(rows[0][5:], [])
-        name, rows = x.read_sheet(os.path.join(raw, "stories-s5.xlsx"), "User stories")
+        name, rows, _ = x.read_sheet(os.path.join(raw, "stories-s5.xlsx"), "User stories")
         self.assertEqual((name, len(rows), rows[0][4]), ("User stories", 218, "Criterion"))
 
 
