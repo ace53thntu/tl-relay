@@ -224,19 +224,40 @@ def render_date(d, shape):
     return " ".join(parts)
 
 
+EPOCH_1900 = datetime.datetime(1899, 12, 30)
+
+
+def render_serial_date(d, shape, epoch):
+    if epoch != EPOCH_1900 or not shape[0]:
+        return render_date(d, shape)
+    day = (d - epoch).days
+    if day >= 61:
+        return render_date(d, shape)
+    if day == 0:
+        date = "1900-01-00"
+    elif day == 60:
+        date = "1900-02-29"
+    else:
+        date = render_date(datetime.datetime(1899, 12, 31) + datetime.timedelta(days=day), (True, False, False))
+    time = render_date(d, (False,) + tuple(shape[1:]))
+    return f"{date} {time}" if time else date
+
+
 def date_only(shape):
     return shape is not None and shape[0] and not shape[1]
 
 
 def date_text(text, shape, epoch):
     try:
+        if epoch == EPOCH_1900 and shape is not None and shape[0] and float(text) < 0:
+            return text
         if date_only(shape):
             d = epoch + datetime.timedelta(milliseconds=round(float(text) * 86400000))
         else:
             d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
     except (ValueError, OverflowError):
         return text
-    return render_date(d, shape)
+    return render_serial_date(d, shape, epoch) if shape is not None else render_date(d, shape)
 
 
 ISO_DATE = re.compile(r"(?:([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)?"
@@ -263,7 +284,7 @@ def iso_date_text(text, shape, epoch):
     except (ValueError, OverflowError):
         return text
     if shape is not None:
-        return render_date(unrounded if date_only(shape) else d, shape)
+        return render_serial_date(unrounded if date_only(shape) else d, shape, epoch if time_only else None)
     if time_only:
         return render_date(d, (False, True, d.second != 0))
     shows_time = d.time() != datetime.time(0) or d.date() != unrounded.date()
