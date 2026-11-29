@@ -140,7 +140,7 @@ class Xlsx2MdTest(unittest.TestCase):
         rows = self.read([["No.", "Story"], ["1", "US-01"], ["2", "US-02"]], ["XFD1:XFD2"])
         self.assertEqual(rows, [["No.", "Story"], ["1", "US-01"], ["2", "US-02"]])
 
-    def read_raw(self, rows_xml, merges_xml=""):
+    def read_raw(self, rows_xml, merges_xml="", strings=True):
         path = os.path.join(self.tmp.name, "i.xlsx")
         make_xlsx(path, [("S", [["No."]])])
         with zipfile.ZipFile(path) as z:
@@ -150,7 +150,8 @@ class Xlsx2MdTest(unittest.TestCase):
         ).encode()
         with zipfile.ZipFile(path, "w") as z:
             for n, data in parts.items():
-                z.writestr(n, data)
+                if strings or n != "xl/sharedStrings.xml":
+                    z.writestr(n, data)
         return x.read_sheet(path)[1]
 
     def test_reads_plain_rich_and_empty_inline_strings(self):
@@ -253,6 +254,54 @@ class Xlsx2MdTest(unittest.TestCase):
         with open(jsonl, encoding="utf-8") as fh:
             self.assertEqual([json.loads(line)["sheet_row"] for line in fh], [3, 5])
         self.assertEqual(json.loads(out.getvalue())["skipped_rows"], [6])
+
+    def assert_stops(self, text, rows_xml, strings=True):
+        with self.assertRaises(SystemExit) as cm:
+            self.read_raw(rows_xml, strings=strings)
+        self.assertEqual(cm.exception.code, text)
+
+    def test_stops_on_a_shared_string_index_past_the_end(self):
+        self.assert_stops("xlsx2md: sheet 'S' cell B1 points at shared string 1, but the workbook holds 1",
+                          '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>')
+
+    def test_stops_on_a_negative_shared_string_index(self):
+        self.assert_stops("xlsx2md: sheet 'S' cell C3 points at shared string -1, but the workbook holds 1",
+                          '<row r="3"><c r="C3" t="s"><v>-1</v></c></row>')
+
+    def test_stops_when_the_workbook_has_no_shared_strings(self):
+        self.assert_stops("xlsx2md: sheet 'S' cell A1 points at shared string 0, but the workbook holds 0",
+                          '<row r="1"><c r="A1" t="s"><v>0</v></c></row>', strings=False)
+
+    def test_stops_on_a_shared_string_index_that_is_not_a_number(self):
+        self.assert_stops("xlsx2md: sheet 'S' cell A2 holds 'x1', which is not a shared string index",
+                          '<row r="2"><c r="A2" t="s"><v>x1</v></c></row>')
+
+    def test_names_the_placed_cell_when_cell_and_row_lack_r(self):
+        self.assert_stops("xlsx2md: sheet 'S' cell B5 points at shared string 5, but the workbook holds 1",
+                          '<row r="4"><c t="s"><v>0</v></c></row><row><c t="s"><v>0</v></c><c t="s"><v>5</v></c></row>')
+
+    def test_names_a_column_past_z(self):
+        self.assert_stops("xlsx2md: sheet 'S' cell AA7 points at shared string 9, but the workbook holds 1",
+                          '<row r="7"><c r="AA7" t="s"><v>9</v></c></row>')
+
+    def test_a_shared_string_cell_without_a_value_reads_empty(self):
+        rows = self.read_raw('<row r="1"><c r="A1" t="s"/><c r="B1" t="s"><v></v></c><c r="C1" t="s"><v>0</v></c></row>')
+        self.assertEqual(rows, [["", "", "No."]])
+
+    def test_a_bad_reference_writes_no_output(self):
+        import gen_register as g
+        path = os.path.join(self.tmp.name, "i.xlsx")
+        out, jsonl = os.path.join(self.tmp.name, "i.md"), os.path.join(self.tmp.name, "i.jsonl")
+        text = "xlsx2md: sheet 'S' cell A1 points at shared string 3, but the workbook holds 1"
+        with self.assertRaises(SystemExit):
+            self.read_raw('<row r="1"><c r="A1" t="s"><v>3</v></c></row>')
+        for run in (lambda: x.main([path, "--out", out]),
+                    lambda: g.main([path, "--mint", "S", "--jsonl", jsonl])):
+            with self.assertRaises(SystemExit) as cm:
+                run()
+            self.assertEqual(cm.exception.code, text)
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
 
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
