@@ -509,8 +509,12 @@ class Xlsx2MdTest(unittest.TestCase):
 
     def test_stops_on_a_compressed_part_that_cannot_be_unpacked(self):
         part = "xl/worksheets/sheet1.xml"
-        for method in (zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2):
+        for method, module in ((zipfile.ZIP_DEFLATED, "zlib"), (zipfile.ZIP_BZIP2, "bz2"), (zipfile.ZIP_LZMA, "lzma")):
             with self.subTest(method=method):
+                try:
+                    __import__(module)
+                except ImportError:
+                    self.skipTest(f"{module} is not available")
                 path = self.package()
                 with zipfile.ZipFile(path) as z:
                     files = {n: z.read(n) for n in z.namelist()}

@@ -4,13 +4,17 @@ import argparse
 import contextlib
 import datetime
 import hashlib
-import lzma
 import os
 import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+
+try:
+    import lzma
+except ImportError:
+    lzma = None
 
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -61,8 +65,8 @@ def si_text(si):
     return "".join(parts)
 
 
-UNPACK_ERRORS = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, OSError, EOFError, RuntimeError,
-                 NotImplementedError)
+UNPACK_ERRORS = ((zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError)
+                 + ((lzma.LZMAError,) if lzma else ()))
 
 
 class PackageError(Exception):
