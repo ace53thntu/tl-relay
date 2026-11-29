@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Convert one worksheet of an .xlsx workbook to a Markdown table, standard library only."""
 import argparse
+import contextlib
 import datetime
 import hashlib
 import os
@@ -8,6 +9,12 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
+
+try:
+    import lzma
+except ImportError:
+    lzma = None
 
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -58,10 +65,43 @@ def si_text(si):
     return "".join(parts)
 
 
+UNPACK_ERRORS = ((zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError)
+                 + ((lzma.LZMAError,) if lzma else ()))
+
+
+class PackageError(Exception):
+    pass
+
+
+def read_part(z, part):
+    if part not in z.namelist():
+        raise PackageError(f"missing part {part!r}")
+    try:
+        data = z.read(part)
+    except UNPACK_ERRORS as e:
+        raise PackageError(f"part {part!r} cannot be unpacked ({e})")
+    try:
+        return ET.fromstring(data)
+    except (ET.ParseError, LookupError, ValueError) as e:
+        raise PackageError(f"part {part!r} is not readable XML ({e})")
+
+
+@contextlib.contextmanager
+def open_package(path):
+    name = os.path.basename(path)
+    try:
+        with zipfile.ZipFile(path) as z:
+            yield z
+    except zipfile.BadZipFile:
+        raise SystemExit(f"xlsx2md: {name} is not an xlsx (zip) file")
+    except PackageError as e:
+        raise SystemExit(f"xlsx2md: {name}: {e}")
+
+
 def shared_strings(z):
     if "xl/sharedStrings.xml" not in z.namelist():
         return []
-    return [si_text(si) for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall(M + "si")]
+    return [si_text(si) for si in read_part(z, "xl/sharedStrings.xml").findall(M + "si")]
 
 
 BUILTIN_DATE_SHAPES = {
@@ -96,7 +136,7 @@ def date_shapes(z):
         return []
     try:
         root = ET.fromstring(z.read("xl/styles.xml"))
-    except (ET.ParseError, LookupError, ValueError):
+    except (ET.ParseError, LookupError, ValueError) + UNPACK_ERRORS:
         return []
     custom = {}
     numfmts = root.find(M + "numFmts")
@@ -120,7 +160,7 @@ def date_shapes(z):
 
 
 def workbook_epoch(z):
-    pr = ET.fromstring(z.read("xl/workbook.xml")).find(M + "workbookPr")
+    pr = read_part(z, "xl/workbook.xml").find(M + "workbookPr")
     if pr is not None and pr.get("date1904") in ("1", "true"):
         return datetime.datetime(1904, 1, 1)
     return datetime.datetime(1899, 12, 30)
@@ -141,12 +181,17 @@ def date_text(text, shape, epoch):
 
 
 def sheet_parts(z):
-    wb = ET.fromstring(z.read("xl/workbook.xml"))
-    rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
-    target = {r.get("Id"): r.get("Target").lstrip("/") for r in rels.findall(P + "Relationship")}
+    wb = read_part(z, "xl/workbook.xml")
+    rels = read_part(z, "xl/_rels/workbook.xml.rels")
+    target = {r.get("Id"): r.get("Target").lstrip("/") for r in rels.findall(P + "Relationship")
+              if r.get("Target") is not None}
+    sheets = wb.find(M + "sheets")
     out = []
-    for s in wb.find(M + "sheets").findall(M + "sheet"):
-        t = target[s.get(R + "id")]
+    for s in sheets.findall(M + "sheet") if sheets is not None else []:
+        rid = s.get(R + "id")
+        if rid not in target:
+            raise PackageError(f"sheet {s.get('name')!r} has no relationship {rid!r}")
+        t = target[rid]
         out.append((s.get("name"), t if t.startswith("xl/") else "xl/" + t))
     return out
 
@@ -176,7 +221,7 @@ def cell_value(c, strings, shapes=(), epoch=datetime.datetime(1899, 12, 30)):
 
 
 def read_sheet(path, sheet=None):
-    with zipfile.ZipFile(path) as z:
+    with open_package(path) as z:
         parts = sheet_parts(z)
         match = parts[:1] if sheet is None else [p for p in parts if p[0] == sheet]
         if not match:
@@ -185,7 +230,7 @@ def read_sheet(path, sheet=None):
         strings = shared_strings(z)
         shapes = date_shapes(z)
         epoch = workbook_epoch(z)
-        root = ET.fromstring(z.read(part))
+        root = read_part(z, part)
     rows, numbers, by_number, number = [], [], {}, 0
     for row in root.iter(M + "row"):
         if row.get("r") and not is_row_number(row.get("r")):
@@ -247,7 +292,7 @@ def main(argv=None):
     p.add_argument("--out")
     a = p.parse_args(argv)
     if a.list:
-        with zipfile.ZipFile(a.xlsx) as z:
+        with open_package(a.xlsx) as z:
             print("\n".join(n for n, _ in sheet_parts(z)))
         return 0
     name, rows, _ = read_sheet(a.xlsx, a.sheet)

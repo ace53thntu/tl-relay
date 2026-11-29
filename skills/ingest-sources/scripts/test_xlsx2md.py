@@ -444,6 +444,130 @@ class Xlsx2MdTest(unittest.TestCase):
         rows = self.read_raw('<row r="1"><c r="A1" s="1"><v>46355</v></c></row>')
         self.assertEqual(rows, [["46355"]])
 
+    def package(self, drop=(), parts=None, raw=None):
+        path = os.path.join(self.tmp.name, "b.xlsx")
+        if raw is not None:
+            with open(path, "wb") as fh:
+                fh.write(raw)
+            return path
+        make_xlsx(path, [("S", [["No."]])])
+        with zipfile.ZipFile(path) as z:
+            files = {n: z.read(n) for n in z.namelist() if n not in drop}
+        files.update({n: t.encode() for n, t in (parts or {}).items()})
+        with zipfile.ZipFile(path, "w") as z:
+            for n, data in files.items():
+                z.writestr(n, data)
+        return path
+
+    def stop_text(self, run):
+        with self.assertRaises(SystemExit) as cm:
+            run()
+        return cm.exception.code
+
+    def test_a_styles_part_that_cannot_be_unpacked_reads_as_no_styles(self):
+        styles = f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="14"/></cellXfs></styleSheet>'
+        cell = '<row r="1"><c r="A1" s="0"><v>46355</v></c></row>'
+        self.assertEqual(self.read_raw(cell, parts={"xl/styles.xml": styles}), [["2026-11-29"]])
+        path = os.path.join(self.tmp.name, "i.xlsx")
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        self.assertEqual(raw.count(b"cellXfs"), 2)
+        with open(path, "wb") as fh:
+            fh.write(raw.replace(b"cellXfs", b"cellXfS", 1))
+        self.assertEqual(x.read_sheet(path)[1], [["46355"]])
+
+    def test_stops_on_a_file_that_is_not_a_zip(self):
+        path = self.package(raw=b"hello")
+        self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: b.xlsx is not an xlsx (zip) file")
+
+    def test_stops_on_a_missing_part(self):
+        for part in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml"):
+            with self.subTest(part=part):
+                path = self.package(drop=(part,))
+                self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), f"xlsx2md: b.xlsx: missing part {part!r}")
+
+    def test_stops_on_an_unreadable_part(self):
+        for part in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml", "xl/worksheets/sheet1.xml"):
+            for bad in ("<not xml", '<?xml version="1.0" encoding="utf-32"?><a/>',
+                        '<?xml version="1.0" encoding="bogus"?><a/>'):
+                with self.subTest(part=part, bad=bad):
+                    path = self.package(parts={part: bad})
+                    text = self.stop_text(lambda: x.read_sheet(path))
+                    self.assertTrue(text.startswith(f"xlsx2md: b.xlsx: part {part!r} is not readable XML ("), text)
+                    self.assertTrue(text.endswith(")"), text)
+
+    def test_stops_on_a_part_that_cannot_be_unpacked(self):
+        path = self.package()
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        self.assertEqual(raw.count(b"sheetData"), 2)
+        with open(path, "wb") as fh:
+            fh.write(raw.replace(b"sheetData", b"sheetDatA", 1))
+        text = self.stop_text(lambda: x.read_sheet(path))
+        self.assertTrue(text.startswith("xlsx2md: b.xlsx: part 'xl/worksheets/sheet1.xml' cannot be unpacked ("), text)
+        self.assertTrue(text.endswith(")"), text)
+
+    def test_stops_on_a_compressed_part_that_cannot_be_unpacked(self):
+        part = "xl/worksheets/sheet1.xml"
+        for method, module in ((zipfile.ZIP_DEFLATED, "zlib"), (zipfile.ZIP_BZIP2, "bz2"), (zipfile.ZIP_LZMA, "lzma")):
+            with self.subTest(method=method):
+                try:
+                    __import__(module)
+                except ImportError:
+                    self.skipTest(f"{module} is not available")
+                path = self.package()
+                with zipfile.ZipFile(path) as z:
+                    files = {n: z.read(n) for n in z.namelist()}
+                with zipfile.ZipFile(path, "w") as z:
+                    for n, data in files.items():
+                        z.writestr(n, data, compress_type=method if n == part else zipfile.ZIP_STORED)
+                with zipfile.ZipFile(path) as z:
+                    info = z.getinfo(part)
+                with open(path, "rb") as fh:
+                    raw = bytearray(fh.read())
+                start = info.header_offset + 30 + len(part) + int.from_bytes(raw[info.header_offset + 28:info.header_offset + 30], "little")
+                for i in range(start, start + 8):
+                    raw[i] ^= 0xFF
+                with open(path, "wb") as fh:
+                    fh.write(raw)
+                text = self.stop_text(lambda: x.read_sheet(path))
+                self.assertTrue(text.startswith(f"xlsx2md: b.xlsx: part {part!r} cannot be unpacked ("), text)
+                self.assertTrue(text.endswith(")"), text)
+
+    def test_stops_on_a_sheet_without_a_relationship(self):
+        workbook = (f'<?xml version="1.0"?><workbook {NS} {RNS}>'
+                    '<sheets><sheet name="S" sheetId="1" r:id="rId9"/></sheets></workbook>')
+        path = self.package(parts={"xl/workbook.xml": workbook})
+        self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
+                         "xlsx2md: b.xlsx: sheet 'S' has no relationship 'rId9'")
+
+    def test_a_workbook_without_sheets_lists_no_sheets(self):
+        path = self.package(parts={"xl/workbook.xml": f'<?xml version="1.0"?><workbook {NS} {RNS}/>'})
+        self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: no sheet named None; sheets are []")
+
+    def test_list_names_a_broken_package(self):
+        self.assertEqual(self.stop_text(lambda: x.main([self.package(raw=b"hello"), "--list"])),
+                         "xlsx2md: b.xlsx is not an xlsx (zip) file")
+        path = self.package(drop=("xl/_rels/workbook.xml.rels",))
+        self.assertEqual(self.stop_text(lambda: x.main([path, "--list"])),
+                         "xlsx2md: b.xlsx: missing part 'xl/_rels/workbook.xml.rels'")
+
+    def test_a_broken_package_writes_no_output(self):
+        import gen_register as g
+        path = self.package(raw=b"hello")
+        out, jsonl = os.path.join(self.tmp.name, "b.md"), os.path.join(self.tmp.name, "b.jsonl")
+        runs = (lambda: x.main([path, "--out", out]),
+                lambda: g.main([path, "--mint", "S", "--jsonl", jsonl]))
+        for run in runs:
+            self.assertEqual(self.stop_text(run), "xlsx2md: b.xlsx is not an xlsx (zip) file")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+        self.package(drop=("xl/worksheets/sheet1.xml",))
+        for run in runs:
+            self.assertEqual(self.stop_text(run), "xlsx2md: b.xlsx: missing part 'xl/worksheets/sheet1.xml'")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
         raw = os.environ["INGEST_LIVE_DIR"]
