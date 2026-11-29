@@ -309,13 +309,13 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertEqual(cm.exception.code, text)
 
     def test_stops_on_a_malformed_cell_ref(self):
-        for r in ("a1", "1A", "A", "AB12x", "A01", "A0", "XFE1", "A1048577", "AAAA1"):
+        for r in ("a1", "1A", "A", "AB12x", "A01", "A0", "XFE1", "A1048577", "AAAA1", "A" + "1" * 5000):
             with self.subTest(r=r):
                 self.assert_ref_stops(f"xlsx2md: sheet 'S' cell ref {r!r} is not a cell reference",
                                       f'<row r="1"><c r="{r}"><v>1</v></c></row>')
 
     def test_stops_on_a_malformed_row_ref(self):
-        for r in ("x", "1.0", "0", "-3", "01", "1048577"):
+        for r in ("x", "1.0", "0", "-3", "01", "1048577", "1" * 5000):
             with self.subTest(r=r):
                 self.assert_ref_stops(f"xlsx2md: sheet 'S' row ref {r!r} is not a row number",
                                       f'<row r="{r}"><c><v>1</v></c></row>')

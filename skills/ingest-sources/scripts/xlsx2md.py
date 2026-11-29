@@ -20,8 +20,8 @@ def col_index(ref):
     return n - 1
 
 
-CELL_REF = re.compile(r"([A-Z]{1,3})([1-9][0-9]*)")
-ROW_NUMBER = re.compile(r"[1-9][0-9]*")
+CELL_REF = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6})")
+ROW_NUMBER = re.compile(r"[1-9][0-9]{0,6}")
 
 
 def is_cell_ref(ref):
