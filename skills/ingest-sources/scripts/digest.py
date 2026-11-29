@@ -16,6 +16,7 @@ if lzma:
 # An Office package stamps the save moment into this part, so two runs of the same
 # decrypt-and-save over one arriving file differ here and nowhere else.
 VOLATILE = ("docProps/core.xml",)
+MAX_UNPACKED = 256 * 1024 * 1024
 
 
 def file_sha256(path):
@@ -30,15 +31,26 @@ def content_sha256(path):
     if not zipfile.is_zipfile(path):
         return file_sha256(path)
     h = hashlib.sha256()
+    total = 0
     with zipfile.ZipFile(path) as z:
         for name in sorted(z.namelist()):
             if name in VOLATILE:
                 continue
+            member = hashlib.sha256()
             try:
-                data = z.read(name)
+                if z.getinfo(name).compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise NotImplementedError("only stored and deflated members are read")
+                with z.open(name) as fh:
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        total += len(chunk)
+                        if total > MAX_UNPACKED:
+                            break
+                        member.update(chunk)
             except UNPACK_ERRORS as e:
                 raise zipfile.BadZipFile(f"member {name!r} cannot be unpacked ({e})")
+            if total > MAX_UNPACKED:
+                raise zipfile.BadZipFile(f"package unpacks past {MAX_UNPACKED / 1048576:g} MiB at member {name!r}")
             h.update(name.encode("utf-8"))
             h.update(b"\0")
-            h.update(hashlib.sha256(data).digest())
+            h.update(member.digest())
     return h.hexdigest()

@@ -71,11 +71,11 @@ class DigestTest(unittest.TestCase):
         if name:
             corrupt_member(path, name)
 
-    def assert_names_member(self, text):
+    def assert_names_member(self, text, ends=")"):
         with self.assertRaises(zipfile.BadZipFile) as cm:
             dg.content_sha256(self.a)
         self.assertTrue(str(cm.exception).startswith(text), str(cm.exception))
-        self.assertTrue(str(cm.exception).endswith(")"), str(cm.exception))
+        self.assertTrue(str(cm.exception).endswith(ends), str(cm.exception))
 
     def test_a_corrupt_deflate_member_names_the_member(self):
         self.write_deflated(self.a)
@@ -92,13 +92,58 @@ class DigestTest(unittest.TestCase):
         errors = (zlib.error("z"), OSError("o"), EOFError("e"), RuntimeError("r"), NotImplementedError("n"))
         for err in errors + ((dg.lzma.LZMAError("l"),) if dg.lzma else ()):
             with self.subTest(err=type(err).__name__):
-                with mock.patch.object(zipfile.ZipFile, "read", side_effect=err):
+                with mock.patch.object(zipfile.ZipFile, "open", side_effect=err):
                     self.assert_names_member("member 'xl/worksheets/sheet1.xml' cannot be unpacked (")
 
     def test_a_corrupt_volatile_member_is_skipped(self):
         self.write_deflated(self.a, name="docProps/core.xml")
         self.write_deflated(self.b, name=None)
         self.assertEqual(dg.content_sha256(self.a), dg.content_sha256(self.b))
+
+    def write_members(self, path, members):
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data in members:
+                z.writestr(name, data)
+
+    def test_a_package_past_the_limit_names_the_member(self):
+        self.write_members(self.a, [("xl/worksheets/sheet1.xml", b"\0" * 4097)])
+        with mock.patch.object(dg, "MAX_UNPACKED", 4096):
+            self.assert_names_member("package unpacks past 0.00390625 MiB at member 'xl/worksheets/sheet1.xml'", ends="'")
+
+    def test_the_limit_counts_the_whole_package(self):
+        self.write_members(self.a, [("a.xml", b"\0" * 3000), ("b.xml", b"\0" * 3000)])
+        with mock.patch.object(dg, "MAX_UNPACKED", 4096):
+            self.assert_names_member("package unpacks past 0.00390625 MiB at member 'b.xml'", ends="'")
+
+    def test_a_package_at_the_limit_keeps_its_digest(self):
+        data = b"\0" * 4096
+        self.write_members(self.a, [("xl/worksheets/sheet1.xml", data)])
+        expected = hashlib.sha256(b"xl/worksheets/sheet1.xml\0" + hashlib.sha256(data).digest()).hexdigest()
+        with mock.patch.object(dg, "MAX_UNPACKED", 4096):
+            self.assertEqual(dg.content_sha256(self.a), expected)
+
+    def test_a_volatile_member_is_not_counted(self):
+        self.write_members(self.a, [("docProps/core.xml", b"\0" * 9000), ("xl/worksheets/sheet1.xml", b"<s/>")])
+        with mock.patch.object(dg, "MAX_UNPACKED", 4096):
+            dg.content_sha256(self.a)
+
+    def test_the_real_limit_is_256_mib(self):
+        self.assertEqual(dg.MAX_UNPACKED, 256 * 1024 * 1024)
+
+    def test_a_member_that_under_declares_its_size_is_stopped(self):
+        self.write_members(self.a, [("xl/worksheets/sheet1.xml", b"\0" * 9000)])
+        with open(self.a, "r+b") as fh:
+            raw = fh.read()
+            fh.seek(raw.rfind(b"PK\x01\x02") + 24)
+            fh.write((100).to_bytes(4, "little"))
+        with mock.patch.object(dg, "MAX_UNPACKED", 4096):
+            self.assert_names_member("member 'xl/worksheets/sheet1.xml' cannot be unpacked (Bad CRC-32")
+
+    def test_a_bzip2_member_is_not_unpacked(self):
+        with zipfile.ZipFile(self.a, "w", zipfile.ZIP_BZIP2) as z:
+            z.writestr("xl/worksheets/sheet1.xml", b"<s/>")
+        self.assert_names_member(
+            "member 'xl/worksheets/sheet1.xml' cannot be unpacked (only stored and deflated members are read)")
 
 
 if __name__ == "__main__":
