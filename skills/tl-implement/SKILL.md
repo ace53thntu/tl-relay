@@ -130,7 +130,7 @@ Invoke `run-plan` on the plan, in the run's worktree. Pass the ledger header not
 - Tell `run-plan` that each such `<why>` names the rejected option.
 - Its stop conditions still stop the run.
 - After step 4, read the ledger at the workspace path `sdd-workspace` prints, and record that path in the run state.
-- Remove the workspace after step 10, or when the operator ends the run.
+- Remove the workspace after step 10, or when the operator ends the run. First run `python3 <abs>/skills/run-plan/scripts/opencode_implement.py cleanup --run-dir <workspace>`. On exit 4, skip the delete and report the ids it lists.
 
 ### Step 5, conformance
 

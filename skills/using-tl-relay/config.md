@@ -46,3 +46,12 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
   - adding hub `index.md` entries;
   - reading `_templates/`;
   - running the hub `lint.sh`.
+
+## OpenCode implementer
+
+- `implementers.opencode.model` names the model as `provider/model#variant`, for example `opencode-go/deepseek-v4.1-flash#high`.
+- `implementers.opencode.repos` lists repo names. A repo matches exactly on the last segment of its `origin` URL, with `.git` stripped.
+- A task runs on OpenCode only when its repo is in `repos` and in the plan's `affects:`.
+- When the keys are unset, every task runs on Sonnet.
+- OpenCode v2 is required. Version 2.4.2 is verified.
+- Turn off both OpenCode console privacy settings: "Allow free endpoints that train on request data" and "Allow paid endpoints that train on request data". tl-relay cannot check them.

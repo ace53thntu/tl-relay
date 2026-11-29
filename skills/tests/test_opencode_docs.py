@@ -185,3 +185,22 @@ class PlanMarkingTest(unittest.TestCase):
         gate = t[t.index("## Plan gate"):t.index("## Implementer readiness")]
         self.assertIn("**Implementer:** opencode", gate)
         self.assertIn("Claude `model:`", t[t.index("## Model parameter"):t.index("## Design-doc lane")])
+
+
+class ConfigDocsTest(unittest.TestCase):
+    def test_config_md_documents_keys_and_console_settings(self):
+        t = (SKILLS / "using-tl-relay/config.md").read_text()
+        for s in ("implementers.opencode.model", "implementers.opencode.repos",
+                  "Allow free endpoints that train on request data",
+                  "Allow paid endpoints that train on request data", "OpenCode v2"):
+            self.assertIn(s, t)
+
+    def test_example_yaml_has_commented_block(self):
+        t = (SKILLS.parent / "config.example.yaml").read_text()
+        self.assertIn("# implementers:", t)
+        self.assertIn("opencode-go/deepseek-v4.1-flash#high", t)
+
+    def test_tl_implement_cleans_up_where_the_workspace_is_removed(self):
+        t = (SKILLS / "tl-implement/SKILL.md").read_text()
+        line = next(l for l in t.splitlines() if "Remove the workspace" in l)
+        self.assertIn("opencode_implement.py cleanup", line)

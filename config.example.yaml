@@ -28,3 +28,9 @@ operator_language: en
 # technical-writing. Unset: Vale runs with the shipped vocabulary only.
 # vale:
 #   vocab: path/to/accept.txt
+
+# run-plan OpenCode implementer. Unset: every task runs on Sonnet.
+# implementers:
+#   opencode:
+#     model: opencode-go/deepseek-v4.1-flash#high   # provider/model#variant
+#     repos: []                                      # exact repo names from the origin URL; each must also be in the plan's affects:
