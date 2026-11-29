@@ -9,6 +9,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -67,7 +68,11 @@ def read_part(z, part):
     if part not in z.namelist():
         raise PackageError(f"missing part {part!r}")
     try:
-        return ET.fromstring(z.read(part))
+        data = z.read(part)
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError) as e:
+        raise PackageError(f"part {part!r} cannot be unpacked ({e})")
+    try:
+        return ET.fromstring(data)
     except (ET.ParseError, LookupError, ValueError) as e:
         raise PackageError(f"part {part!r} is not readable XML ({e})")
 

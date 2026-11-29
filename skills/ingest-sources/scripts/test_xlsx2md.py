@@ -484,6 +484,17 @@ class Xlsx2MdTest(unittest.TestCase):
                     self.assertTrue(text.startswith(f"xlsx2md: b.xlsx: part {part!r} is not readable XML ("), text)
                     self.assertTrue(text.endswith(")"), text)
 
+    def test_stops_on_a_part_that_cannot_be_unpacked(self):
+        path = self.package()
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        self.assertEqual(raw.count(b"sheetData"), 2)
+        with open(path, "wb") as fh:
+            fh.write(raw.replace(b"sheetData", b"sheetDatA", 1))
+        text = self.stop_text(lambda: x.read_sheet(path))
+        self.assertTrue(text.startswith("xlsx2md: b.xlsx: part 'xl/worksheets/sheet1.xml' cannot be unpacked ("), text)
+        self.assertTrue(text.endswith(")"), text)
+
     def test_stops_on_a_sheet_without_a_relationship(self):
         workbook = (f'<?xml version="1.0"?><workbook {NS} {RNS}>'
                     '<sheets><sheet name="S" sheetId="1" r:id="rId9"/></sheets></workbook>')
@@ -506,9 +517,15 @@ class Xlsx2MdTest(unittest.TestCase):
         import gen_register as g
         path = self.package(raw=b"hello")
         out, jsonl = os.path.join(self.tmp.name, "b.md"), os.path.join(self.tmp.name, "b.jsonl")
-        for run in (lambda: x.main([path, "--out", out]),
-                    lambda: g.main([path, "--mint", "S", "--jsonl", jsonl])):
+        runs = (lambda: x.main([path, "--out", out]),
+                lambda: g.main([path, "--mint", "S", "--jsonl", jsonl]))
+        for run in runs:
             self.assertEqual(self.stop_text(run), "xlsx2md: b.xlsx is not an xlsx (zip) file")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+        self.package(drop=("xl/worksheets/sheet1.xml",))
+        for run in runs:
+            self.assertEqual(self.stop_text(run), "xlsx2md: b.xlsx: missing part 'xl/worksheets/sheet1.xml'")
         self.assertFalse(os.path.exists(out))
         self.assertFalse(os.path.exists(jsonl))
 
