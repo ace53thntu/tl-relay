@@ -394,7 +394,8 @@ class Xlsx2MdTest(unittest.TestCase):
                        f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf/></cellXfs></styleSheet>',
                        f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="x"/></cellXfs></styleSheet>',
                        "<not xml",
-                       '<?xml version="1.0" encoding="bogus"?><styleSheet/>'):
+                       '<?xml version="1.0" encoding="bogus"?><styleSheet/>',
+                       '<?xml version="1.0" encoding="utf-32"?><styleSheet/>'):
             with self.subTest(styles=styles):
                 rows = self.read_raw('<row r="1"><c r="A1" s="0"><v>46355</v></c></row>',
                                      parts={"xl/styles.xml": styles})
@@ -421,6 +422,13 @@ class Xlsx2MdTest(unittest.TestCase):
     def test_padding_and_fill_characters_do_not_make_a_date(self):
         xml = '<c r="A1" s="0"><v>46355</v></c><c r="B1" s="1"><v>46355</v></c>'
         self.assertEqual(self.read_dated(xml, [164, 165], [(164, "#,##0_s"), (165, "*s0")]), ["46355", "46355"])
+
+    def test_padding_and_fill_take_the_next_character_as_excel_does(self):
+        custom = [(164, "_\\dd"), (165, "*\\dd"), (166, '_"yyyy-mm-dd'), (167, '[$"-409]yyyy'),
+                  (168, "_;yyyy"), (169, '0_"')]
+        xml = "".join(f'<c r="{x.col_letters(i)}1" s="{i}"><v>46355</v></c>' for i in range(6))
+        self.assertEqual(self.read_dated(xml, [164, 165, 166, 167, 168, 169], custom),
+                         ["2026-11-29"] * 5 + ["46355"])
 
     def test_reads_a_custom_date_format_with_a_locale_or_colour_block(self):
         custom = [(164, "[$-409]dd\\-mmm\\-yy"), (165, "[Red]yyyy-mm-dd")]
