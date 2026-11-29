@@ -285,8 +285,8 @@ def main(argv: list[str]) -> int:
         args = _parse_args(argv)
     except SystemExit:
         return 2
-    if args.task and any(ch.isspace() for ch in args.task):
-        print(f"--task must not contain whitespace, got {args.task!r}", file=sys.stderr)
+    if args.task is not None and (not args.task or any(ch.isspace() for ch in args.task)):
+        print(f"--task must be non-empty and contain no whitespace, got {args.task!r}", file=sys.stderr)
         return 2
     if args.command != "run":
         return _list_or_cleanup(args)

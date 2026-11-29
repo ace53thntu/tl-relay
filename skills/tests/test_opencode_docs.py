@@ -66,3 +66,44 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertLess(t.index("opencode_implement.py cleanup"), t.index("rm -rf <workspace>"))
         cap_row = next(l for l in t.splitlines() if l.startswith("| Findings still open"))
         self.assertIn("cleanup", cap_row)
+
+    def test_fix_round_1_exit_rows_route_to_the_fallback_procedure(self):
+        t = self.read("run-plan/SKILL.md")
+        rows = {n: next(l for l in t.splitlines() if l.startswith(f"| OpenCode exit {n}")) for n in (2, 3)}
+        self.assertIn("fallback procedure", rows[3])
+        self.assertIn("started", rows[2])
+        self.assertIn("fallback procedure", rows[2])
+
+    def test_stop_conditions_scope_cap_and_cleanup(self):
+        stops = self.read("run-plan/SKILL.md").split("## Rulings, not stalls")[0]
+        for s in ("after a `fallback to sonnet` line", "git -C <worktree> clean -fd", "before attempt 2",
+                  "opencode attempt <k> started", "plan ends", "do not clean up"):
+            self.assertIn(s, stops)
+
+    def test_attempt_scoped_review_count(self):
+        for rel in ("run-plan/references/fix-loop.md", "run-plan/references/handling-reports.md"):
+            t = self.read(rel)
+            for s in ("opencode attempt <k> started", "closing review", "fails the attempt"):
+                self.assertIn(s, t, rel)
+        self.assertIn("full cap", self.read("run-plan/references/fix-loop.md"))
+
+    def test_reset_is_reset_hard_then_clean(self):
+        t = self.read("run-plan/references/handling-reports.md")
+        self.assertGreaterEqual(t.count("git -C <worktree> clean -fd"), 1)
+        self.assertIn("--session <id> --message-file <file>", t)
+        self.assertIn("--allow-repo", t)
+        self.assertIn("OpenCode session: <id> (task <N>)", t)
+
+    def test_resume_rows_treat_attempt_lines_as_status_lines(self):
+        t = self.read("run-plan/references/resuming.md")
+        for s in ("`Task <N>: opencode attempt 1 failed", "`Task <N>: opencode attempt 2 failed",
+                  "`Task <N>: fallback to sonnet", "opencode attempt <k> started", "list --run-dir <workspace> --task <N>"):
+            self.assertIn(s, t)
+        finding = t.split("These are finding records")[1]
+        self.assertNotIn("opencode attempt", finding)
+        self.assertNotIn("fallback to sonnet", finding)
+
+    def test_final_review_cleanup_failure_keeps_workspace(self):
+        t = self.read("run-plan/references/final-review.md")
+        self.assertIn("exits 4", t)
+        self.assertIn("python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>, report", t.replace("`", ""))

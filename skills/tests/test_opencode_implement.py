@@ -592,6 +592,8 @@ class CleanupTest(StubCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.cleanup("--task", "1 2"), 2)
             self.assertEqual(self.run_main(task="1 2")[0], 2)
+            self.assertEqual(self.cleanup("--task", ""), 2)
+            self.assertEqual(self.run_main(task="")[0], 2)
         self.assertEqual(self.all_calls(), [])
 
     def test_missing_run_dir_exits_2(self):
