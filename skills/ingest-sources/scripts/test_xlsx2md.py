@@ -471,6 +471,18 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertEqual(self.read_dated(xml, [14], workbook_pr='<workbookPr date1904="1"/>'), ["1904-01-01"])
         self.assertEqual(self.read_dated(xml, [14], workbook_pr='<workbookPr date1904="true"/>'), ["1904-01-01"])
 
+    def test_ignores_date_compatibility_like_excel(self):
+        cases = [
+            ('<workbookPr dateCompatibility="false"/>', "46355", "2026-11-29"),
+            ('<workbookPr dateCompatibility="0"/>', "46355", "2026-11-29"),
+            ('<workbookPr dateCompatibility="false"/>', "61", "1900-03-01"),
+            ('<workbookPr date1904="1" dateCompatibility="false"/>', "0", "1904-01-01"),
+        ]
+        for workbook_pr, serial, expected in cases:
+            with self.subTest(workbook_pr=workbook_pr, serial=serial):
+                xml = f'<c r="A1" s="0"><v>{serial}</v></c>'
+                self.assertEqual(self.read_dated(xml, [14], workbook_pr=workbook_pr), [expected])
+
     def test_reads_a_styled_number_as_a_number_without_styles_xml(self):
         rows = self.read_raw('<row r="1"><c r="A1" s="1"><v>46355</v></c></row>')
         self.assertEqual(rows, [["46355"]])
