@@ -33,7 +33,9 @@ Write `Task <N>: opencode attempt <k> started (BASE <sha>)` before each attempt 
 - Attempt 2: reset, write `Task <N>: opencode attempt 2 started (BASE <sha>)`, then a fresh `run` without `--session`.
 - Fallback procedure, after two OpenCode attempts fail or on exit 3: reset, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`, write `Task <N>: fallback to sonnet — <reason>`, then dispatch Sonnet through the normal template. Sonnet starts at review round 1 with the full cap.
 - If that cleanup exits 4, write `OpenCode cleanup failed: <ids from list>` and carry on. Finish reports those ids.
-- Exit 2 and exit 5 happen before OpenCode starts. They write a `Ruling:` line and the `fallback to sonnet` line, with no reset and no cleanup.
+- Exit 5, and exit 2 before OpenCode starts in attempt 1 (no session recorded for the task), write a `Ruling:` line and the `fallback to sonnet` line, with no reset and no cleanup.
+- Treat exit 2 after an attempt started (a fix round, a NEEDS_CONTEXT resume or attempt 2) as an attempt failure. It follows the failure and fallback rules above, reset included.
+- Exit 3 writes `Task <N>: opencode attempt <k> failed — model check failed (exit 3)`, which covers a model mismatch and an export failure, then the fallback procedure at once.
 
 - An escalation always gets an answer.
 - A stuck implementer needs a changed input. An unchanged retry on the same model is not allowed.

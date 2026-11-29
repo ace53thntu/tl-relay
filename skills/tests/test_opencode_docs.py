@@ -71,11 +71,14 @@ class RunPlanRulesTest(unittest.TestCase):
         t = self.read("run-plan/SKILL.md")
         rows = {n: next(l for l in t.splitlines() if l.startswith(f"| OpenCode exit {n}")) for n in (2, 3, 5)}
         self.assertIn("fallback procedure", rows[3])
-        self.assertIn("model mismatch (exit 3)", rows[3])
+        self.assertIn("model check failed (exit 3)", rows[3])
         for n in (2, 5):
             for s in ("`Ruling:`", "fallback to sonnet", "no reset", "no cleanup"):
                 self.assertIn(s, rows[n])
-        self.assertNotIn("after a started attempt", rows[2])
+        for s in ("no session recorded", "after an attempt started", "attempt failure"):
+            self.assertIn(s, rows[2])
+        hr = self.read("run-plan/references/handling-reports.md")
+        self.assertIn("exit 2 after an attempt started", hr)
 
     def test_stop_conditions_scope_cap_and_cleanup(self):
         stops = self.read("run-plan/SKILL.md").split("## Rulings, not stalls")[0]
@@ -94,21 +97,30 @@ class RunPlanRulesTest(unittest.TestCase):
         t = self.read("run-plan/references/handling-reports.md")
         reset, clean = "git -C <worktree> reset --hard <BASE>", "git -C <worktree> clean -fd"
         self.assertGreaterEqual(t.count(clean), 1)
-        pos = 0
-        while (i := t.find(clean, pos)) != -1:
-            self.assertLess(t.rfind(reset, 0, i), i)
-            self.assertNotEqual(t.rfind(reset, 0, i), -1)
-            pos = i + 1
+        for rel in ("run-plan/references/handling-reports.md", "run-plan/references/resuming.md"):
+            for line in self.read(rel).splitlines():
+                i = line.find(clean)
+                if i == -1:
+                    continue
+                before = line[:i]
+                self.assertIn("reset --hard", before, line)
+                tail = before[before.rfind("reset --hard"):]
+                self.assertNotIn("cleanup --run-dir", tail, line)
         self.assertIn("sha on the task's attempt-1 line", t)
         self.assertIn("--session <id> --message-file <file>", t)
         self.assertIn("--allow-repo", t)
         self.assertIn("OpenCode session: <id> (task <N>)", t)
 
-    def test_resume_rows_treat_attempt_lines_as_status_lines(self):
+    def test_resume_falls_back_at_once_for_an_opencode_task(self):
         t = self.read("run-plan/references/resuming.md")
-        for s in ("`Task <N>: opencode attempt 1 failed", "attempt 2 failed",
-                  "`Task <N>: fallback to sonnet", "opencode attempt <k> started", "list --run-dir <workspace> --task <N>"):
+        for s in ("For an opencode-marked task", "no `Task <N>: complete` line", "no `Task <N>: fallback to sonnet` line",
+                  "`opencode attempt 1 started (BASE <sha>)`", "git -C <worktree> reset --hard <BASE>",
+                  "git -C <worktree> clean -fd", "cleanup --run-dir <workspace> --task <N>",
+                  "fallback to sonnet — resumed mid-attempt", "review round 1", "full cap",
+                  "stop and ask the operator", "plain Sonnet tasks keep"):
             self.assertIn(s, t)
+        for gone in ("opencode attempt 1 failed", "attempt 2 failed", "attempt <k> fix round", "model mismatch"):
+            self.assertNotIn(gone, t)
         finding = t.split("These are finding records")[1]
         self.assertNotIn("opencode attempt", finding)
         self.assertNotIn("fallback to sonnet", finding)
@@ -125,14 +137,18 @@ class RunPlanRulesTest(unittest.TestCase):
             self.assertIn("opencode attempt <k> fix round (<X> addressed, <Y> open", t, rel)
         self.assertIn("(BASE <sha>)", self.read("run-plan/SKILL.md"))
 
-    def test_resume_scopes_lines_to_the_latest_attempt(self):
+    def test_resume_session_and_cleanup_lines_are_finding_records(self):
         t = self.read("run-plan/references/resuming.md")
-        for s in ("after the latest `opencode attempt <k> started`", "opencode attempt <k> fix round",
-                  "write `attempt <k> failed`", "model mismatch", "never to attempt 2",
-                  "sha on the task's attempt-1 line", "only after the task's `fallback to sonnet` line"):
-            self.assertIn(s, t)
         self.assertIn("`OpenCode session:` and `OpenCode session deleted:` lines are finding records", t)
         self.assertIn("skipped when finding", t)
+        self.assertIn("OpenCode cleanup failed:", t.split("These are finding records")[1])
+        self.assertIn("only `fix round <R>/2` and cap lines written after that fallback line", t)
+
+    def test_finish_collects_cleanup_failed_lines(self):
+        f = self.read("run-plan/references/final-review.md")
+        self.assertIn("Collect every `OpenCode cleanup failed:` ledger line", f)
+        cap_row = next(l for l in f.splitlines() if l.startswith("| Findings still open"))
+        self.assertIn("`OpenCode cleanup failed:` lines", cap_row)
 
     def test_failed_cleanup_is_logged_and_run_continues(self):
         for rel in ("run-plan/references/handling-reports.md", "run-plan/references/final-review.md"):
