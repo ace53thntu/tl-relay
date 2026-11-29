@@ -472,8 +472,7 @@ class RunTest(StubCase):
         with mock.patch.object(oi.subprocess, "Popen", popen):
             code, _ = self.run_main()
         self.assertEqual(code, 4)
-        self.assertNotIn("Traceback", self.err)
-        self.assertIn("opencode", self.err)
+        self.assertEqual(self.err, "cannot run opencode: opencode\n")
 
     def test_ledger_write_failure_kills_and_waits_for_child_then_exits_4(self):
         real, procs = subprocess.Popen, []
