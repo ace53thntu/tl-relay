@@ -196,6 +196,33 @@ class SnapshotTest(unittest.TestCase):
         self.assertTrue(self.last_stderr.startswith("snapshot:"))
         self.assertNotIn("Traceback", self.last_stderr)
 
+    def test_a_member_that_cannot_be_unpacked_is_named_and_nothing_is_recorded(self):
+        import zipfile
+        p = os.path.join(self.tmp.name, "broken.xlsx")
+        with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("xl/worksheets/sheet1.xml", b"<row>a</row>" * 5000)
+        with zipfile.ZipFile(p) as z:
+            info = z.getinfo("xl/worksheets/sheet1.xml")
+        with open(p, "r+b") as fh:
+            fh.seek(info.header_offset + 26)
+            name_len, extra_len = int.from_bytes(fh.read(2), "little"), int.from_bytes(fh.read(2), "little")
+            start = info.header_offset + 30 + name_len + extra_len
+            fh.seek(start)
+            byte = fh.read(1)[0]
+            fh.seek(start)
+            fh.write(bytes([byte ^ 0xFF]))
+        before = st.load(st.index_path(self.root, "demo"))
+        for extra in ((), ("--check",)):
+            with self.subTest(extra=extra):
+                code, _ = self.run_cli(p, extra=extra)
+                self.assertEqual(code, 1)
+                self.assertTrue(self.last_stderr.startswith(
+                    "snapshot: member 'xl/worksheets/sheet1.xml' cannot be unpacked ("), self.last_stderr)
+                self.assertNotIn("Traceback", self.last_stderr)
+                self.assertEqual(st.load(st.index_path(self.root, "demo")), before)
+                self.assertFalse(os.path.exists(
+                    os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "broken.xlsx")))
+
 
 if __name__ == "__main__":
     unittest.main()
