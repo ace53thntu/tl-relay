@@ -444,6 +444,74 @@ class Xlsx2MdTest(unittest.TestCase):
         rows = self.read_raw('<row r="1"><c r="A1" s="1"><v>46355</v></c></row>')
         self.assertEqual(rows, [["46355"]])
 
+    def package(self, drop=(), parts=None, raw=None):
+        path = os.path.join(self.tmp.name, "b.xlsx")
+        if raw is not None:
+            with open(path, "wb") as fh:
+                fh.write(raw)
+            return path
+        make_xlsx(path, [("S", [["No."]])])
+        with zipfile.ZipFile(path) as z:
+            files = {n: z.read(n) for n in z.namelist() if n not in drop}
+        files.update({n: t.encode() for n, t in (parts or {}).items()})
+        with zipfile.ZipFile(path, "w") as z:
+            for n, data in files.items():
+                z.writestr(n, data)
+        return path
+
+    def stop_text(self, run):
+        with self.assertRaises(SystemExit) as cm:
+            run()
+        return cm.exception.code
+
+    def test_stops_on_a_file_that_is_not_a_zip(self):
+        path = self.package(raw=b"hello")
+        self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: b.xlsx is not an xlsx (zip) file")
+
+    def test_stops_on_a_missing_part(self):
+        for part in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml"):
+            with self.subTest(part=part):
+                path = self.package(drop=(part,))
+                self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), f"xlsx2md: b.xlsx: missing part {part!r}")
+
+    def test_stops_on_an_unreadable_part(self):
+        for part in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml", "xl/worksheets/sheet1.xml"):
+            for bad in ("<not xml", '<?xml version="1.0" encoding="utf-32"?><a/>',
+                        '<?xml version="1.0" encoding="bogus"?><a/>'):
+                with self.subTest(part=part, bad=bad):
+                    path = self.package(parts={part: bad})
+                    text = self.stop_text(lambda: x.read_sheet(path))
+                    self.assertTrue(text.startswith(f"xlsx2md: b.xlsx: part {part!r} is not readable XML ("), text)
+                    self.assertTrue(text.endswith(")"), text)
+
+    def test_stops_on_a_sheet_without_a_relationship(self):
+        workbook = (f'<?xml version="1.0"?><workbook {NS} {RNS}>'
+                    '<sheets><sheet name="S" sheetId="1" r:id="rId9"/></sheets></workbook>')
+        path = self.package(parts={"xl/workbook.xml": workbook})
+        self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
+                         "xlsx2md: b.xlsx: sheet 'S' has no relationship 'rId9'")
+
+    def test_a_workbook_without_sheets_lists_no_sheets(self):
+        path = self.package(parts={"xl/workbook.xml": f'<?xml version="1.0"?><workbook {NS} {RNS}/>'})
+        self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: no sheet named None; sheets are []")
+
+    def test_list_names_a_broken_package(self):
+        self.assertEqual(self.stop_text(lambda: x.main([self.package(raw=b"hello"), "--list"])),
+                         "xlsx2md: b.xlsx is not an xlsx (zip) file")
+        path = self.package(drop=("xl/_rels/workbook.xml.rels",))
+        self.assertEqual(self.stop_text(lambda: x.main([path, "--list"])),
+                         "xlsx2md: b.xlsx: missing part 'xl/_rels/workbook.xml.rels'")
+
+    def test_a_broken_package_writes_no_output(self):
+        import gen_register as g
+        path = self.package(raw=b"hello")
+        out, jsonl = os.path.join(self.tmp.name, "b.md"), os.path.join(self.tmp.name, "b.jsonl")
+        for run in (lambda: x.main([path, "--out", out]),
+                    lambda: g.main([path, "--mint", "S", "--jsonl", jsonl])):
+            self.assertEqual(self.stop_text(run), "xlsx2md: b.xlsx is not an xlsx (zip) file")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
         raw = os.environ["INGEST_LIVE_DIR"]
