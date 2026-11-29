@@ -351,6 +351,11 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
         self.assertFalse(os.path.exists(jsonl))
 
+    def test_reads_boolean_cells_as_true_and_false(self):
+        rows = self.read_raw('<row r="1"><c r="A1" t="b"><v>1</v></c><c r="B1" t="b"><v>0</v></c>'
+                             '<c r="C1" t="b"><v>2</v></c><c r="D1"><v>1</v></c></row>')
+        self.assertEqual(rows, [["TRUE", "FALSE", "2", "1"]])
+
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
         raw = os.environ["INGEST_LIVE_DIR"]

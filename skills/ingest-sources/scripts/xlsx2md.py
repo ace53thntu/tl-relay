@@ -81,6 +81,8 @@ def cell_value(c, strings):
     v = c.find(M + "v")
     if v is None or v.text is None:
         return ""
+    if c.get("t") == "b" and v.text in ("0", "1"):
+        return "TRUE" if v.text == "1" else "FALSE"
     if c.get("t") != "s":
         return v.text
     try:
