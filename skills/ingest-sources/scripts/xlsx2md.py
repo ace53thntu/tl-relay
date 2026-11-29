@@ -105,10 +105,11 @@ def shared_strings(z):
 
 
 BUILTIN_DATE_SHAPES = {
-    **dict.fromkeys(range(14, 18), (True, False, False)),
-    **dict.fromkeys((18, 20), (False, True, False)),
-    **dict.fromkeys((19, 21, 45, 47), (False, True, True)),
-    22: (True, True, False),
+    **dict.fromkeys((*range(14, 18), 27, 28, 29, 30, 31, 36, 50, 51, 54, 57, 58, 71, 72, 73, 74, 81),
+                    (True, False, False)),
+    **dict.fromkeys((18, 20, 32, 75), (False, True, False)),
+    **dict.fromkeys((19, 21, 33, 45, 47, 76, 78, 80), (False, True, True)),
+    **dict.fromkeys((22, 77), (True, True, False)),
 }
 
 
