@@ -73,10 +73,11 @@ BUILTIN_DATE_SHAPES = {
 
 
 def format_shape(code):
-    section = code.split(";")[0]
+    section = re.match(r'(?:"[^"]*"|\\.|[^;"\\])*', code, re.S).group()
+    section = re.sub(r'"[^"]*"|\\.', "", section)
     if re.search(r"\[(h+|m+|s+)\]", section, re.I):
         return None
-    rest = re.sub(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]', "", section).lower()
+    rest = re.sub(r"_.|\*.|\[[^\]]*\]", "", section).lower()
     if not re.search(r"[dmyhs]", rest):
         return None
     has_time = "h" in rest or "s" in rest
@@ -95,7 +96,7 @@ def date_shapes(z):
         return []
     try:
         root = ET.fromstring(z.read("xl/styles.xml"))
-    except ET.ParseError:
+    except (ET.ParseError, LookupError):
         return []
     custom = {}
     numfmts = root.find(M + "numFmts")

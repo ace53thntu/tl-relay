@@ -393,11 +393,22 @@ class Xlsx2MdTest(unittest.TestCase):
         for styles in (f'<?xml version="1.0"?><styleSheet {NS}/>',
                        f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf/></cellXfs></styleSheet>',
                        f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="x"/></cellXfs></styleSheet>',
-                       "<not xml"):
+                       "<not xml",
+                       '<?xml version="1.0" encoding="bogus"?><styleSheet/>'):
             with self.subTest(styles=styles):
                 rows = self.read_raw('<row r="1"><c r="A1" s="0"><v>46355</v></c></row>',
                                      parts={"xl/styles.xml": styles})
                 self.assertEqual(rows, [["46355"]])
+
+    def test_a_semicolon_inside_quoted_text_does_not_split_the_format(self):
+        custom = [(164, '0.00 "hrs; total"'), (165, '"Items; "0')]
+        for fmt_id, _ in custom:
+            with self.subTest(fmt_id=fmt_id):
+                self.assertEqual(self.read_dated('<c r="A1" s="0"><v>1.5</v></c>', [fmt_id], custom), ["1.5"])
+
+    def test_an_elapsed_block_inside_quotes_does_not_block_a_date(self):
+        self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355</v></c>', [164], [(164, '"[h] "yyyy-mm-dd')]),
+                         ["2026-11-29"])
 
     def test_a_dxf_numfmt_does_not_override_a_cell_format(self):
         styles = (f'<?xml version="1.0"?><styleSheet {NS}>'
