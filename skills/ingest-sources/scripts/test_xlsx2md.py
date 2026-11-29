@@ -15,6 +15,9 @@ import xlsx2md as x
 NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 RNS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+STRICT = (("http://schemas.openxmlformats.org/spreadsheetml/2006/main", "http://purl.oclc.org/ooxml/spreadsheetml/main"),
+          ("http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+           "http://purl.oclc.org/ooxml/officeDocument/relationships"))
 
 
 def make_xlsx(path, sheets):
@@ -72,6 +75,16 @@ class Xlsx2MdTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def strict_twin(self, path):
+        twin = os.path.join(self.tmp.name, "strict.xlsx")
+        with zipfile.ZipFile(path) as src, zipfile.ZipFile(twin, "w") as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                for transitional, strict in STRICT:
+                    data = data.replace(transitional.encode(), strict.encode())
+                dst.writestr(name, data)
+        return twin
 
     def test_reads_a_named_sheet_with_gaps_newlines_pipes_and_rich_runs(self):
         name, rows, _ = x.read_sheet(self.path, "User stories")
@@ -388,6 +401,22 @@ class Xlsx2MdTest(unittest.TestCase):
 
     def test_an_explicit_numfmt_overrides_a_builtin_id(self):
         self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355</v></c>', [14], [(14, "0.00")]), ["46355"])
+        self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355</v></c>', [31], [(31, "0.00")]), ["46355"])
+
+    def test_reads_locale_builtin_date_ids_as_iso_text(self):
+        expected = {**dict.fromkeys((27, 28, 29, 30, 31, 36, 50, 51, 54, 57, 58, 71, 72, 73, 74, 81), "2026-11-29"),
+                    **dict.fromkeys((32, 75), "14:30"),
+                    **dict.fromkeys((33, 76, 78, 80), "14:30:00"),
+                    77: "2026-11-29 14:30"}
+        for fmt_id, text in expected.items():
+            with self.subTest(fmt_id=fmt_id):
+                self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355.604166666664</v></c>', [fmt_id]), [text])
+
+    def test_reads_ambiguous_elapsed_and_thai_number_ids_as_numbers(self):
+        for fmt_id in (34, 35, 52, 53, 55, 56, 79, 59, 60, 61, 62, 67, 68, 69, 70):
+            with self.subTest(fmt_id=fmt_id):
+                self.assertEqual(self.read_dated('<c r="A1" s="0"><v>46355.604166666664</v></c>', [fmt_id]),
+                                 ["46355.604166666664"])
 
     def test_reads_numbers_when_styles_lack_cellxfs_or_a_numfmtid(self):
         for styles in (f'<?xml version="1.0"?><styleSheet {NS}/>',
@@ -443,6 +472,40 @@ class Xlsx2MdTest(unittest.TestCase):
     def test_reads_a_styled_number_as_a_number_without_styles_xml(self):
         rows = self.read_raw('<row r="1"><c r="A1" s="1"><v>46355</v></c></row>')
         self.assertEqual(rows, [["46355"]])
+
+    def test_renders_iso_date_cells_by_shape_or_by_content(self):
+        xf_ids = [0, 14, 22, 21, 20]
+        cases = [(0, "2026-11-29", "2026-11-29"), (0, "2026-11-29T00:00:00", "2026-11-29"),
+                 (0, "2026-11-29T14:30", "2026-11-29 14:30"), (0, "2026-11-29T14:30:00", "2026-11-29 14:30"),
+                 (0, "2026-11-29T14:30:05", "2026-11-29 14:30:05"), (0, "2026-11-29T00:00:30", "2026-11-29 00:00:30"),
+                 (0, "2018-09-10T12:31:45.00000023748725325", "2018-09-10 12:31:45"),
+                 (0, "2026-11-29T14:30:59.6", "2026-11-29 14:31"),
+                 (0, "2026-11-29T14:30:00Z", "2026-11-29 14:30"), (0, "2026-11-29T14:30:00+07:00", "2026-11-29 14:30"),
+                 (0, "14:30", "14:30"), (0, "T14:30:05", "14:30:05"), (0, "14:30:00-05:00", "14:30"),
+                 (1, "2026-11-29T14:30:00", "2026-11-29"), (2, "2026-11-29", "2026-11-29 00:00"),
+                 (3, "2026-11-29T14:30:05", "14:30:05"), (4, "14:30", "14:30"), (2, "14:30", "1899-12-30 14:30"),
+                 (0, "not a date", "not a date"), (0, "2026-02-30", "2026-02-30"), (0, "2026-11-29T25:00", "2026-11-29T25:00"),
+                 (1, "2026-11-29 14:30", "2026-11-29 14:30"), (0, "2026-11-29T", "2026-11-29T"), (0, "20261129", "20261129"),
+                 (0, "01:34:00.00000000000154875", "01:34"), (3, "2018-09-10T12:31:45.00000023748725325", "12:31:45"),
+                 (2, "2026-11-29T14:30:00.000Z", "2026-11-29 14:30"), (2, "T14:30", "1899-12-30 14:30"),
+                 (1, "2026-11-29T14:30", "2026-11-29"), (0, "9999-12-31T23:59:59.999", "9999-12-31T23:59:59.999"),
+                 (0, "٢٠٢٦-١١-٢٩", "٢٠٢٦-١١-٢٩")]
+        for s, text, expected in cases:
+            with self.subTest(s=s, text=text):
+                self.assertEqual(self.read_dated(f'<c r="A1" s="{s}" t="d"><v>{text}</v></c>', xf_ids), [expected])
+        self.assertEqual(self.read_dated('<c r="A1" t="d"><v>2026-11-29T14:30</v></c>', xf_ids), ["2026-11-29 14:30"])
+        self.assertEqual(self.read_dated('<c r="A1" s="0" t="d"><v>14:30</v></c>', [22],
+                                         workbook_pr='<workbookPr date1904="1"/>'), ["1904-01-01 14:30"])
+
+    def test_a_strict_iso_date_reads_like_a_transitional_serial(self):
+        serial = self.read_dated('<c r="A1" s="0"><v>46355</v></c><c r="B1" s="1"><v>46355.604166666664</v></c>',
+                                 [14, 22])
+        iso = self.read_dated('<c r="A1" s="0" t="d"><v>2026-11-29T00:00:00</v></c>'
+                              '<c r="B1" s="1" t="d"><v>2026-11-29T14:30:00</v></c>', [14, 22])
+        strict = x.read_sheet(self.strict_twin(os.path.join(self.tmp.name, "i.xlsx")))[1][0]
+        self.assertEqual(serial, ["2026-11-29", "2026-11-29 14:30"])
+        self.assertEqual(iso, serial)
+        self.assertEqual(strict, serial)
 
     def package(self, drop=(), parts=None, raw=None):
         path = os.path.join(self.tmp.name, "b.xlsx")
@@ -544,6 +607,34 @@ class Xlsx2MdTest(unittest.TestCase):
     def test_a_workbook_without_sheets_lists_no_sheets(self):
         path = self.package(parts={"xl/workbook.xml": f'<?xml version="1.0"?><workbook {NS} {RNS}/>'})
         self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: no sheet named None; sheets are []")
+
+    def test_reads_a_strict_workbook_like_its_transitional_twin(self):
+        styles = (f'<?xml version="1.0"?><styleSheet {NS}>'
+                  '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>')
+        rows = self.read_raw('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="b"><v>1</v></c></row>'
+                             '<row r="2"><c r="A2" s="1"><v>46355</v></c></row>'
+                             '<row r="4"><c r="B4" t="inlineStr"><is><t>x</t></is></c></row>',
+                             '<mergeCells count="1"><mergeCell ref="A2:A4"/></mergeCells>',
+                             parts={"xl/styles.xml": styles})
+        self.assertEqual(rows, [["No.", "TRUE"], ["2026-11-29", ""], ["2026-11-29", "x"]])
+        path = os.path.join(self.tmp.name, "i.xlsx")
+        self.assertEqual(x.read_sheet(self.strict_twin(path)), x.read_sheet(path))
+
+    def test_lists_and_reads_every_sheet_of_a_strict_workbook(self):
+        twin = self.strict_twin(self.path)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            x.main([twin, "--list"])
+        self.assertEqual(out.getvalue(), "Summary\nUser stories\n")
+        self.assertEqual(x.read_sheet(twin, "User stories"), x.read_sheet(self.path, "User stories"))
+
+    def test_a_strict_workbook_stops_like_its_transitional_twin(self):
+        with self.assertRaises(SystemExit) as plain:
+            self.read_raw('<row r="1"><c r="A1" t="s"><v>9</v></c></row>')
+        twin = self.strict_twin(os.path.join(self.tmp.name, "i.xlsx"))
+        with self.assertRaises(SystemExit) as strict:
+            x.read_sheet(twin)
+        self.assertEqual(str(strict.exception), str(plain.exception))
 
     def test_list_names_a_broken_package(self):
         self.assertEqual(self.stop_text(lambda: x.main([self.package(raw=b"hello"), "--list"])),

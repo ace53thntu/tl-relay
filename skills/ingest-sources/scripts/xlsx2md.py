@@ -19,6 +19,26 @@ except ImportError:
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 P = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+STRICT_PREFIXES = (("{http://purl.oclc.org/ooxml/spreadsheetml/main}", M),
+                   ("{http://purl.oclc.org/ooxml/officeDocument/relationships}", R))
+
+
+def to_transitional(root):
+    def swap(name):
+        for strict, transitional in STRICT_PREFIXES:
+            if name.startswith(strict):
+                return transitional + name[len(strict):]
+        return name
+
+    if not any(root.tag.startswith(strict) for strict, _ in STRICT_PREFIXES):
+        return root
+    for el in root.iter():
+        el.tag = swap(el.tag)
+        for key in list(el.attrib):
+            new = swap(key)
+            if new != key:
+                el.attrib[new] = el.attrib.pop(key)
+    return root
 
 
 def col_index(ref):
@@ -81,7 +101,7 @@ def read_part(z, part):
     except UNPACK_ERRORS as e:
         raise PackageError(f"part {part!r} cannot be unpacked ({e})")
     try:
-        return ET.fromstring(data)
+        return to_transitional(ET.fromstring(data))
     except (ET.ParseError, LookupError, ValueError) as e:
         raise PackageError(f"part {part!r} is not readable XML ({e})")
 
@@ -105,10 +125,11 @@ def shared_strings(z):
 
 
 BUILTIN_DATE_SHAPES = {
-    **dict.fromkeys(range(14, 18), (True, False, False)),
-    **dict.fromkeys((18, 20), (False, True, False)),
-    **dict.fromkeys((19, 21, 45, 47), (False, True, True)),
-    22: (True, True, False),
+    **dict.fromkeys((*range(14, 18), 27, 28, 29, 30, 31, 36, 50, 51, 54, 57, 58, 71, 72, 73, 74, 81),
+                    (True, False, False)),
+    **dict.fromkeys((18, 20, 32, 75), (False, True, False)),
+    **dict.fromkeys((19, 21, 33, 45, 47, 76, 78, 80), (False, True, True)),
+    **dict.fromkeys((22, 77), (True, True, False)),
 }
 
 
@@ -135,7 +156,7 @@ def date_shapes(z):
     if "xl/styles.xml" not in z.namelist():
         return []
     try:
-        root = ET.fromstring(z.read("xl/styles.xml"))
+        root = to_transitional(ET.fromstring(z.read("xl/styles.xml")))
     except (ET.ParseError, LookupError, ValueError) + UNPACK_ERRORS:
         return []
     custom = {}
@@ -166,11 +187,7 @@ def workbook_epoch(z):
     return datetime.datetime(1899, 12, 30)
 
 
-def date_text(text, shape, epoch):
-    try:
-        d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
-    except (ValueError, OverflowError):
-        return text
+def render_date(d, shape):
     shows_date, shows_time, shows_seconds = shape
     parts = []
     if shows_date:
@@ -178,6 +195,43 @@ def date_text(text, shape, epoch):
     if shows_time:
         parts.append(f"{d.hour:02d}:{d.minute:02d}" + (f":{d.second:02d}" if shows_seconds else ""))
     return " ".join(parts)
+
+
+def date_text(text, shape, epoch):
+    try:
+        d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
+    except (ValueError, OverflowError):
+        return text
+    return render_date(d, shape)
+
+
+ISO_DATE = re.compile(r"(?:([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)?"
+                      r"|T?([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)(?:Z|[+-][0-9]{2}:[0-9]{2})?")
+
+
+def iso_date_text(text, shape, epoch):
+    m = ISO_DATE.fullmatch(text)
+    if m is None:
+        return text
+    year, month, day, hour, minute, second, fraction, t_hour, t_minute, t_second, t_fraction = m.groups()
+    time_only = year is None
+    if time_only:
+        hour, minute, second, fraction = t_hour, t_minute, t_second, t_fraction
+    try:
+        if time_only:
+            d = epoch.replace(hour=int(hour), minute=int(minute), second=int(second or 0))
+        else:
+            d = datetime.datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0),
+                                  int(second or 0))
+        if fraction:
+            d += datetime.timedelta(seconds=round(float("0." + fraction)))
+    except (ValueError, OverflowError):
+        return text
+    if shape is not None:
+        return render_date(d, shape)
+    if time_only:
+        return render_date(d, (False, True, d.second != 0))
+    return render_date(d, (True, d.time() != datetime.time(0), d.second != 0))
 
 
 def sheet_parts(z):
@@ -205,10 +259,12 @@ def cell_value(c, strings, shapes=(), epoch=datetime.datetime(1899, 12, 30)):
         return ""
     if c.get("t") == "b" and v.text in ("0", "1"):
         return "TRUE" if v.text == "1" else "FALSE"
-    if c.get("t") in (None, "n"):
-        i = as_int(c.get("s"))
-        if i is not None and 0 <= i < len(shapes) and shapes[i] is not None:
-            return date_text(v.text, shapes[i], epoch)
+    i = as_int(c.get("s"))
+    shape = shapes[i] if i is not None and 0 <= i < len(shapes) else None
+    if c.get("t") == "d":
+        return iso_date_text(v.text, shape, epoch)
+    if c.get("t") in (None, "n") and shape is not None:
+        return date_text(v.text, shape, epoch)
     if c.get("t") != "s":
         return v.text
     try:
