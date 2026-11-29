@@ -76,7 +76,7 @@ def format_shape(code):
     section = code.split(";")[0]
     if re.search(r"\[(h+|m+|s+)\]", section, re.I):
         return None
-    rest = re.sub(r'"[^"]*"|\\.|\[[^\]]*\]', "", section).lower()
+    rest = re.sub(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]', "", section).lower()
     if not re.search(r"[dmyhs]", rest):
         return None
     has_time = "h" in rest or "s" in rest
@@ -93,9 +93,13 @@ def as_int(text):
 def date_shapes(z):
     if "xl/styles.xml" not in z.namelist():
         return []
-    root = ET.fromstring(z.read("xl/styles.xml"))
+    try:
+        root = ET.fromstring(z.read("xl/styles.xml"))
+    except ET.ParseError:
+        return []
     custom = {}
-    for nf in root.iter(M + "numFmt"):
+    numfmts = root.find(M + "numFmts")
+    for nf in (numfmts.findall(M + "numFmt") if numfmts is not None else []):
         fmt_id = as_int(nf.get("numFmtId"))
         if fmt_id is not None:
             custom[fmt_id] = format_shape(nf.get("formatCode") or "")

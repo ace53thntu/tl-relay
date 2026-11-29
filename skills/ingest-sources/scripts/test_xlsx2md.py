@@ -392,11 +392,24 @@ class Xlsx2MdTest(unittest.TestCase):
     def test_reads_numbers_when_styles_lack_cellxfs_or_a_numfmtid(self):
         for styles in (f'<?xml version="1.0"?><styleSheet {NS}/>',
                        f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf/></cellXfs></styleSheet>',
-                       f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="x"/></cellXfs></styleSheet>'):
+                       f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="x"/></cellXfs></styleSheet>',
+                       "<not xml"):
             with self.subTest(styles=styles):
                 rows = self.read_raw('<row r="1"><c r="A1" s="0"><v>46355</v></c></row>',
                                      parts={"xl/styles.xml": styles})
                 self.assertEqual(rows, [["46355"]])
+
+    def test_a_dxf_numfmt_does_not_override_a_cell_format(self):
+        styles = (f'<?xml version="1.0"?><styleSheet {NS}>'
+                  '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>'
+                  '<cellXfs count="1"><xf numFmtId="164"/></cellXfs>'
+                  '<dxfs count="1"><dxf><numFmt numFmtId="164" formatCode="0.00"/></dxf></dxfs></styleSheet>')
+        rows = self.read_raw('<row r="1"><c r="A1" s="0"><v>46355</v></c></row>', parts={"xl/styles.xml": styles})
+        self.assertEqual(rows, [["2026-11-29"]])
+
+    def test_padding_and_fill_characters_do_not_make_a_date(self):
+        xml = '<c r="A1" s="0"><v>46355</v></c><c r="B1" s="1"><v>46355</v></c>'
+        self.assertEqual(self.read_dated(xml, [164, 165], [(164, "#,##0_s"), (165, "*s0")]), ["46355", "46355"])
 
     def test_reads_a_custom_date_format_with_a_locale_or_colour_block(self):
         custom = [(164, "[$-409]dd\\-mmm\\-yy"), (165, "[Red]yyyy-mm-dd")]
