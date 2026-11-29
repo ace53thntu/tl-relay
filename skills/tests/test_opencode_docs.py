@@ -174,9 +174,12 @@ class PlanMarkingTest(unittest.TestCase):
     def test_template_carries_the_implementer_line_after_interfaces(self):
         t = (SKILLS / "write-plan/SKILL.md").read_text()
         self.assertLess(t.index("**Interfaces:**", t.index("### Task N:")), t.index("**Implementer:**"))
-        for rule in ("at most 3 files", "exact test code", "auth, secrets, payment or data-migration",
+        for rule in ("one vertical slice of exactly one use case",
+                     "A schema migration is its own `sonnet` task, before the slice that uses it.",
+                     "exact test code", "auth, secrets, payment or data-migration",
                      "implementers.opencode.repos"):
             self.assertIn(rule, t)
+        self.assertNotIn("at most 3 files", t)
 
     def test_route_subagents_has_opencode_row_gate_check_and_scoped_tier_rule(self):
         t = (SKILLS / "route-subagents/SKILL.md").read_text()
