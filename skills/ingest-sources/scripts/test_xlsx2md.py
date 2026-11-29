@@ -497,7 +497,7 @@ class Xlsx2MdTest(unittest.TestCase):
                                                  [(164, "yyyy-mm-dd hh:mm:ss")]), [expected])
 
     def test_a_1904_workbook_keeps_its_epoch_below_serial_61(self):
-        for serial, expected in (("0", "1904-01-01"), ("60", "1904-03-01")):
+        for serial, expected in (("0", "1904-01-01"), ("60", "1904-03-01"), ("-695056", "-695056")):
             with self.subTest(serial=serial):
                 self.assertEqual(self.read_dated(f'<c r="A1" s="0"><v>{serial}</v></c>', [14],
                                                  workbook_pr='<workbookPr date1904="1"/>'), [expected])

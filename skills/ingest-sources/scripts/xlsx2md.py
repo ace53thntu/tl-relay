@@ -207,11 +207,14 @@ def date_shapes(z):
     return shapes
 
 
+EPOCH_1900 = datetime.datetime(1899, 12, 30)
+
+
 def workbook_epoch(z):
     pr = read_part(z, "xl/workbook.xml").find(M + "workbookPr")
     if pr is not None and pr.get("date1904") in ("1", "true"):
         return datetime.datetime(1904, 1, 1)
-    return datetime.datetime(1899, 12, 30)
+    return EPOCH_1900
 
 
 def render_date(d, shape):
@@ -222,9 +225,6 @@ def render_date(d, shape):
     if shows_time:
         parts.append(f"{d.hour:02d}:{d.minute:02d}" + (f":{d.second:02d}" if shows_seconds else ""))
     return " ".join(parts)
-
-
-EPOCH_1900 = datetime.datetime(1899, 12, 30)
 
 
 def render_serial_date(d, shape, epoch):
@@ -257,7 +257,7 @@ def date_text(text, shape, epoch):
             d = epoch + datetime.timedelta(seconds=round(float(text) * 86400))
     except (ValueError, OverflowError):
         return text
-    return render_serial_date(d, shape, epoch) if shape is not None else render_date(d, shape)
+    return render_serial_date(d, shape, epoch)
 
 
 ISO_DATE = re.compile(r"(?:([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?)?"
@@ -307,7 +307,7 @@ def sheet_parts(z):
     return out
 
 
-def cell_value(c, strings, shapes=(), epoch=datetime.datetime(1899, 12, 30)):
+def cell_value(c, strings, shapes=(), epoch=EPOCH_1900):
     if c.get("t") == "inlineStr":
         node = c.find(M + "is")
         return si_text(node) if node is not None else ""
