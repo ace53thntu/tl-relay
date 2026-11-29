@@ -487,5 +487,95 @@ class ParsersTest(unittest.TestCase):
         self.assertEqual(text, "3 /r/b.md /r/r.md /w ctx")
 
 
+class CleanupTest(StubCase):
+    LEDGER = ("# SDD ledger\n\nOpenCode session: ses_1 (task 1)\nOpenCode session: ses_2 (task 2)\n"
+              "OpenCode session deleted: ses_1\n")
+    TWO = "OpenCode session: ses_1 (task 1)\nOpenCode session: ses_2 (task 2)\n"
+
+    def ledger(self, text):
+        (self.run_dir / "progress.md").write_text(text)
+        return self.run_dir / "progress.md"
+
+    def cleanup(self, *extra):
+        return oi.main(["cleanup", "--run-dir", str(self.run_dir), *extra])
+
+    def test_recorded_minus_deleted(self):
+        self.assertEqual(oi.recorded_sessions(self.ledger(self.LEDGER)), ["ses_2"])
+
+    def test_recorded_for_one_task(self):
+        self.assertEqual(oi.recorded_sessions(self.ledger(self.TWO), "2"), ["ses_2"])
+
+    def test_recorded_has_no_duplicates_and_empty_when_missing(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)\nOpenCode session: ses_1 (task 1)\n")
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+        self.assertEqual(oi.recorded_sessions(self.run_dir / "none.md"), [])
+
+    def test_list_prints_undeleted_ids(self):
+        self.ledger(self.LEDGER)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(oi.main(["list", "--run-dir", str(self.run_dir)]), 0)
+        self.assertEqual(out.getvalue(), "ses_2\n")
+
+    def test_relative_run_dir_is_a_usage_error(self):
+        for mode in ("list", "cleanup"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(oi.main([mode, "--run-dir", "run"]), 2)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_cleanup_deletes_each_once_and_marks_ledger(self):
+        ledger = self.ledger(self.TWO)
+        self.assertEqual(self.cleanup(), 0)
+        self.assertEqual([c["argv"] for c in self.all_calls()],
+                         [["session", "delete", "ses_1", "--standalone"],
+                          ["session", "delete", "ses_2", "--standalone"]])
+        self.assertEqual(oi.recorded_sessions(ledger), [])
+
+    def test_cleanup_runs_in_run_dir_with_pinned_env(self):
+        self.ledger(self.TWO)
+        self.cleanup()
+        call = self.all_calls()[0]
+        self.assertEqual(call["cwd"], str(self.run_dir))
+        self.assertIn("OPENCODE_CONFIG_DIR", call["env"])
+
+    def test_cleanup_for_one_task_leaves_the_others(self):
+        ledger = self.ledger(self.TWO)
+        self.cleanup("--task", "2")
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+
+    def test_cleanup_twice_deletes_nothing_the_second_time(self):
+        self.ledger("OpenCode session: ses_1 (task 1)\n")
+        self.cleanup()
+        self.cleanup()
+        self.assertEqual(len(self.all_calls()), 1)
+
+    def test_failed_delete_exits_4_and_stays_recorded(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)\n")
+        self.fake(exit_code=1)
+        self.assertEqual(self.cleanup(), 4)
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+
+    def test_one_failed_delete_does_not_stop_the_rest(self):
+        ledger = self.ledger(self.TWO)
+        self.fake(exit_code=1)
+        self.assertEqual(self.cleanup(), 4)
+        self.assertEqual(len(self.all_calls()), 2)
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1", "ses_2"])
+
+    def test_missing_binary_exits_4(self):
+        self.ledger("OpenCode session: ses_1 (task 1)\n")
+        with mock.patch.dict(os.environ, {"PATH": str(self.run_dir)}):
+            self.assertEqual(self.cleanup(), 4)
+
+    def test_deleted_line_follows_a_ledger_without_trailing_newline(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)")
+        self.cleanup()
+        self.assertEqual(ledger.read_text(),
+                         "OpenCode session: ses_1 (task 1)\nOpenCode session deleted: ses_1\n")
+
+    def test_no_ledger_is_a_clean_noop(self):
+        self.assertEqual(self.cleanup(), 0)
+        self.assertEqual(self.all_calls(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

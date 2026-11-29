@@ -175,16 +175,66 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     run.add_argument("--context-file")
     run.add_argument("--session")
     run.add_argument("--message-file")
+    for name in ("list", "cleanup"):
+        mode = sub.add_parser(name)
+        mode.add_argument("--run-dir", required=True)
+        mode.add_argument("--task")
     return parser.parse_args(argv)
 
 
 def _record_session(progress: pathlib.Path, session: str, task: str) -> None:
     line = f"OpenCode session: {session} (task {task})"
     existing = progress.read_text() if progress.exists() else ""
-    if line in existing.splitlines():
-        return
+    if line not in existing.splitlines():
+        _append_line(progress, existing, line)
+
+
+def _append_line(progress: pathlib.Path, existing: str, line: str) -> None:
     with progress.open("a") as handle:
         handle.write(("\n" if existing and not existing.endswith("\n") else "") + line + "\n")
+
+
+def recorded_sessions(ledger: pathlib.Path, task: str | None = None) -> list[str]:
+    if not ledger.exists():
+        return []
+    lines = ledger.read_text().splitlines()
+    deleted = {m.group(1) for line in lines if (m := re.fullmatch(r"OpenCode session deleted: (\S+)", line))}
+    found: list[str] = []
+    for line in lines:
+        match = re.fullmatch(r"OpenCode session: (\S+) \(task (\S+)\)", line)
+        if match and (task is None or match.group(2) == task) and match.group(1) not in deleted \
+                and match.group(1) not in found:
+            found.append(match.group(1))
+    return found
+
+
+def _list_or_cleanup(args: argparse.Namespace) -> int:
+    run_dir = pathlib.Path(args.run_dir)
+    if not run_dir.is_absolute():
+        print(f"--run-dir must be absolute, got {args.run_dir!r}", file=sys.stderr)
+        return 2
+    progress = run_dir / "progress.md"
+    sessions = recorded_sessions(progress, args.task)
+    if args.command == "list":
+        for session in sessions:
+            print(session)
+        return 0
+    env = build_env(os.environ, run_dir / "opencode" / "config")
+    failed = False
+    for session in sessions:
+        try:
+            result = subprocess.run(["opencode", "session", "delete", session, "--standalone"],
+                                    cwd=run_dir, env=env, capture_output=True, text=True)
+            ok = result.returncode == 0
+            detail = result.stderr.strip()
+            if ok:
+                _append_line(progress, progress.read_text(), f"OpenCode session deleted: {session}")
+        except OSError as exc:
+            ok, detail = False, str(exc)
+        if not ok:
+            failed = True
+            print(f"cannot delete {session}: {detail}", file=sys.stderr)
+    return 4 if failed else 0
 
 
 def _print_error_events(stdout: str) -> None:
@@ -228,6 +278,8 @@ def main(argv: list[str]) -> int:
         args = _parse_args(argv)
     except SystemExit:
         return 2
+    if args.command != "run":
+        return _list_or_cleanup(args)
     if bool(args.session) != bool(args.message_file):
         print("--session and --message-file go together", file=sys.stderr)
         return 2
