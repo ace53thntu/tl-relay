@@ -182,6 +182,12 @@ class RepoTest(unittest.TestCase):
         with mock.patch.dict(os.environ, env):
             self.assertEqual(oi.repo_name(d), "real")
 
+    def test_repo_name_uses_first_of_several_origin_urls(self):
+        d = self.repo("https://example.com/o/first.git")
+        subprocess.run(["git", "-C", str(d), "remote", "set-url", "--add", "origin", "https://example.com/o/mirror.git"],
+                       check=True, env=clean_git_env())
+        self.assertEqual(oi.repo_name(d), "first")
+
     def test_repo_name_without_origin_raises(self):
         with self.assertRaises(ValueError):
             oi.repo_name(self.repo(None))
@@ -552,6 +558,13 @@ class ParsersTest(unittest.TestCase):
                            ("**Status:** `DONE`", "DONE"),
                            ("**Status:** DONE\n**Status:** BLOCKED — x", "BLOCKED")):
             self.assertEqual(oi.reply_status(text), want, text)
+
+    def test_reply_status_backticked_second_token_is_ambiguous(self):
+        for text in ("**Status:** `DONE` or `BLOCKED`", "**Status:** DONE, `BLOCKED`",
+                     "**Status:** `DONE`, `BLOCKED`", "**Status:** DONE or `BLOCKED`"):
+            self.assertIsNone(oi.reply_status(text), text)
+        self.assertEqual(oi.reply_status("**Status:** `DONE`"), "DONE")
+        self.assertEqual(oi.reply_status("**Status:** BLOCKED until the Task 2 migration is DONE"), "BLOCKED")
 
     def test_reply_status_menu_and_separators_are_ambiguous(self):
         for text in ("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT", "**Status:** DONE / BLOCKED",

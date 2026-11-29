@@ -51,7 +51,7 @@ def _check_path(path: pathlib.Path) -> None:
 
 
 def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
-    """The read rules allow only the brief and the report; the edit rules allow only the report. No live check has confirmed the glob and grep denies."""
+    """Inside the run directory, the read rules allow only the brief and the report, and the edit rules allow only the report. No live check has confirmed the glob and grep denies."""
     provider, model, _ = parse_model(spec)
     _check_path(brief)
     _check_path(report)
@@ -94,9 +94,9 @@ def build_env(base: Mapping[str, str], config_dir: pathlib.Path) -> dict[str, st
 
 def repo_name(worktree: pathlib.Path) -> str:
     env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
-    result = subprocess.run(["git", "-C", str(worktree), "config", "--get", "remote.origin.url"],
+    result = subprocess.run(["git", "-C", str(worktree), "config", "--get-all", "remote.origin.url"],
                             capture_output=True, text=True, env=env)
-    url = result.stdout.strip()
+    url = next(iter(result.stdout.splitlines()), "").strip()
     if result.returncode != 0 or not url:
         raise ValueError(f"no origin remote in {worktree}")
     name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
@@ -148,7 +148,7 @@ def final_text(stdout: str) -> str:
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")\b(.*)")
-_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|,\s*(?:" + _TOKEN_ALT + r")\b|or\s+(?:" + _TOKEN_ALT + r")\b)")
+_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|,\s*`?(?:" + _TOKEN_ALT + r")\b`?|or\s+`?(?:" + _TOKEN_ALT + r")\b`?)")
 
 
 def _status_lines(text: str) -> list:

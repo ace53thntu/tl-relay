@@ -229,5 +229,6 @@ class RunDirWordingTest(unittest.TestCase):
             self.assertNotIn("nothing else reaches it", t, rel)
         src = (SKILLS / "run-plan/scripts/opencode_implement.py").read_text()
         self.assertNotIn("are reachable", src)
-        self.assertIn("the read rules allow only the brief and the report, and the edit rules allow only the report",
-                      (SKILLS / "run-plan/SKILL.md").read_text())
+        for rel in ("run-plan/SKILL.md", "run-plan/opencode-prompt.md", "run-plan/scripts/opencode_implement.py"):
+            self.assertIn("the read rules allow only the brief and the report, and the edit rules allow only the report",
+                          (SKILLS / rel).read_text(), rel)
