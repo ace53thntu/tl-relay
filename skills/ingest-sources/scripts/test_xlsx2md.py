@@ -303,6 +303,54 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
         self.assertFalse(os.path.exists(jsonl))
 
+    def assert_ref_stops(self, text, rows_xml, merges_xml=""):
+        with self.assertRaises(SystemExit) as cm:
+            self.read_raw(rows_xml, merges_xml)
+        self.assertEqual(cm.exception.code, text)
+
+    def test_stops_on_a_malformed_cell_ref(self):
+        for r in ("a1", "1A", "A", "AB12x", "A01", "A0", "XFE1", "A1048577", "AAAA1", "A" + "1" * 5000):
+            with self.subTest(r=r):
+                self.assert_ref_stops(f"xlsx2md: sheet 'S' cell ref {r!r} is not a cell reference",
+                                      f'<row r="1"><c r="{r}"><v>1</v></c></row>')
+
+    def test_stops_on_a_malformed_row_ref(self):
+        for r in ("x", "1.0", "0", "-3", "01", "1048577", "1" * 5000):
+            with self.subTest(r=r):
+                self.assert_ref_stops(f"xlsx2md: sheet 'S' row ref {r!r} is not a row number",
+                                      f'<row r="{r}"><c><v>1</v></c></row>')
+
+    def test_stops_on_a_malformed_merge_ref(self):
+        for ref in ("A1:B", "a1:B2", "A1:B2:C3", "A1-B2", "XFE1:XFE2", "A1:"):
+            with self.subTest(ref=ref):
+                self.assert_ref_stops(f"xlsx2md: sheet 'S' merge ref {ref!r} is not a cell range",
+                                      '<row r="1"><c r="A1"><v>1</v></c></row>',
+                                      f'<mergeCells count="1"><mergeCell ref="{ref}"/></mergeCells>')
+        self.assert_ref_stops("xlsx2md: sheet 'S' merge ref None is not a cell range",
+                              '<row r="1"><c r="A1"><v>1</v></c></row>',
+                              '<mergeCells count="1"><mergeCell/></mergeCells>')
+
+    def test_reads_the_last_cell_excel_allows(self):
+        rows = self.read_raw('<row r="1"><c r="XFD1"><v>1</v></c></row>'
+                             '<row r="1048576"><c r="XFD1048576"><v>2</v></c></row>',
+                             '<mergeCells count="1"><mergeCell ref="XFD1:XFD1048576"/></mergeCells>')
+        self.assertEqual([(len(r), r[-1]) for r in rows], [(16384, "1"), (16384, "1")])
+
+    def test_a_malformed_ref_writes_no_output(self):
+        import gen_register as g
+        path = os.path.join(self.tmp.name, "i.xlsx")
+        out, jsonl = os.path.join(self.tmp.name, "i.md"), os.path.join(self.tmp.name, "i.jsonl")
+        text = "xlsx2md: sheet 'S' cell ref 'a1' is not a cell reference"
+        with self.assertRaises(SystemExit):
+            self.read_raw('<row r="1"><c r="a1"><v>1</v></c></row>')
+        for run in (lambda: x.main([path, "--out", out]),
+                    lambda: g.main([path, "--mint", "S", "--jsonl", jsonl])):
+            with self.assertRaises(SystemExit) as cm:
+                run()
+            self.assertEqual(cm.exception.code, text)
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
         raw = os.environ["INGEST_LIVE_DIR"]
