@@ -11,9 +11,10 @@ FENCE = re.compile(r"^(`{3,}|~{3,})\s*(.*)$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 RULE = re.compile(r"^---+\s*$")
 ITEM = re.compile(r"^(?:[-*]|\d+\.)\s+(.*)$")
-CODE_SPAN = re.compile(r"(`[^`]+`)")
+CODE_SPAN = re.compile(r"`[^`]+`")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
-LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+CELL_TOKEN = re.compile(r"\\\||`[^`]*`|\||[^\\|`]+|.")
+LINK = re.compile(r"\[([^\]]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)")
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,21 @@ def _is_starter(line: str) -> bool:
 
 
 def _cells(line: str) -> tuple[str, ...]:
-    return tuple(c.strip() for c in line.strip().strip("|").split("|"))
+    text = line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|") and not text.endswith("\\|"):
+        text = text[:-1]
+    cells: list[str] = []
+    current: list[str] = []
+    for token in CELL_TOKEN.findall(text):
+        if token == "|":
+            cells.append("".join(current).strip())
+            current = []
+        else:
+            current.append(token.replace("\\|", "|"))
+    cells.append("".join(current).strip())
+    return tuple(cells)
 
 
 def _parse_list(lines: list[str], i: int) -> tuple[list[str], int]:
@@ -74,7 +89,7 @@ def _parse_list(lines: list[str], i: int) -> tuple[list[str], int]:
         gap_then_indented = (
             not cur.strip() and nxt < len(lines) and lines[nxt].startswith((" ", "\t"))
         )
-        if indented:
+        if indented or gap_then_indented:
             items[-1] += "\n" + cur
         elif not gap_then_indented:
             break
@@ -143,15 +158,29 @@ def parse_blocks(body: str, first_line: int = 1) -> list[Block]:
     return blocks
 
 
+def _safe_url(url: str) -> bool:
+    if url.startswith(("http://", "https://", "#")):
+        return True
+    head = url.split("/", 1)[0]
+    return ":" not in head
+
+
 def render_inline(text: str) -> str:
-    out = []
-    for part in CODE_SPAN.split(html.escape(text, quote=False)):
-        if len(part) > 1 and part.startswith("`") and part.endswith("`"):
-            out.append(f"<code>{part[1:-1]}</code>")
-            continue
-        part = BOLD.sub(r"<strong>\1</strong>", part)
-        out.append(LINK.sub(r'<a href="\2">\1</a>', part))
-    return "".join(out)
+    spans: list[str] = []
+
+    def stash(match: re.Match) -> str:
+        spans.append(f"<code>{match.group(0)[1:-1]}</code>")
+        return f"\x00{len(spans) - 1}\x00"
+
+    def link(match: re.Match) -> str:
+        url = html.unescape(match.group(2))
+        if not _safe_url(url):
+            return match.group(1)
+        return f'<a href="{html.escape(url, quote=True)}">{match.group(1)}</a>'
+
+    out = CODE_SPAN.sub(stash, html.escape(text, quote=False))
+    out = LINK.sub(link, BOLD.sub(r"<strong>\1</strong>", out))
+    return re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], out)
 
 
 def prose_hash(text: str) -> str:

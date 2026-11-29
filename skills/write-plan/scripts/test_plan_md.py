@@ -46,8 +46,33 @@ class ParseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "line 5 never closes"):
             parse_blocks(body, first)
 
+    def test_list_item_keeps_blank_lines_of_its_continuation(self):
+        text = "- item\n\n  ```py\n  a\n\n  b\n  ```\n- next"
+        block = parse_blocks(text)[0]
+        self.assertEqual(block.items, ("item\n\n  ```py\n  a\n\n  b\n  ```", "next"))
+
+    def test_table_cells_ignore_pipes_in_code_and_escaped_pipes(self):
+        text = "| `a \\| b` | c |\n|---|---|\n| x \\| y | z |\n| `p|q` | r |"
+        table = parse_blocks(text)[0]
+        self.assertEqual(table.rows, (("`a | b`", "c"), ("x | y", "z"), ("`p|q`", "r")))
+
 
 class InlineTest(unittest.TestCase):
+    def test_bold_wraps_code_spans(self):
+        self.assertEqual(render_inline("**a `b` c**"), "<strong>a <code>b</code> c</strong>")
+
+    def test_link_url_cannot_break_out_of_href(self):
+        out = render_inline('[x](a"onmouseover="alert(1))')
+        self.assertNotIn('"onmouseover', out)
+        self.assertIn("&quot;", out)
+
+    def test_unsafe_link_scheme_renders_label_only(self):
+        self.assertEqual(render_inline("[x](javascript:alert(1))"), "x")
+
+    def test_safe_link_targets_stay_links(self):
+        for url in ("https://a.b/c?d=1&e=2", "http://a", "#top", "../x.md", "x.md"):
+            self.assertIn("<a href=", render_inline(f"[l]({url})"))
+
     def test_escapes_then_renders(self):
         self.assertEqual(render_inline("a <b> **c** `<d>` [e](f)"),
                          'a &lt;b&gt; <strong>c</strong> <code>&lt;d&gt;</code> <a href="f">e</a>')

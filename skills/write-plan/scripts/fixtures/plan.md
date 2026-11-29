@@ -22,7 +22,7 @@ affects:
 
 **Files:**
 - Create: `src/parse.py`
-- Test: `src/test_parse.py`
+- Create: `src/test_parse.py`
 
 - [ ] **Step 1: Add a test**
 
