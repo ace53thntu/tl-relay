@@ -70,8 +70,6 @@ def cell_value(c, strings):
         return ""
     if c.get("t") != "s":
         return v.text
-    if v.text == "":
-        return ""
     try:
         index = int(v.text)
     except ValueError:
