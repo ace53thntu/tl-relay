@@ -20,6 +20,19 @@ def col_index(ref):
     return n - 1
 
 
+def col_letters(index):
+    letters = ""
+    n = index + 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        letters = chr(65 + r) + letters
+    return letters
+
+
+class SharedStringError(ValueError):
+    pass
+
+
 def si_text(si):
     parts = []
     for child in si:
@@ -55,7 +68,15 @@ def cell_value(c, strings):
     v = c.find(M + "v")
     if v is None or v.text is None:
         return ""
-    return strings[int(v.text)] if c.get("t") == "s" else v.text
+    if c.get("t") != "s":
+        return v.text
+    try:
+        index = int(v.text)
+    except ValueError:
+        raise SharedStringError(f"holds {v.text!r}, which is not a shared string index")
+    if not 0 <= index < len(strings):
+        raise SharedStringError(f"points at shared string {index}, but the workbook holds {len(strings)}")
+    return strings[index]
 
 
 def read_sheet(path, sheet=None):
@@ -73,7 +94,10 @@ def read_sheet(path, sheet=None):
         values, col = {}, -1
         for c in row.findall(M + "c"):
             col = col_index(c.get("r")) if c.get("r") else col + 1
-            value = cell_value(c, strings)
+            try:
+                value = cell_value(c, strings)
+            except SharedStringError as e:
+                raise SystemExit(f"xlsx2md: sheet {name!r} cell {col_letters(col)}{number} {e}")
             if value != "":
                 values[col] = value
         cells = [values.get(i, "") for i in range(max(values) + 1)] if values else []
