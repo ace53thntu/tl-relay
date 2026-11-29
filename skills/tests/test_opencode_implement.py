@@ -1,4 +1,4 @@
-import importlib.util, os, pathlib, tempfile, unittest
+import importlib.util, os, pathlib, subprocess, tempfile, unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "opencode_implement.py"
 spec = importlib.util.spec_from_file_location("opencode_implement", SCRIPT)
@@ -137,6 +137,31 @@ class BuildersTest(unittest.TestCase):
 
     def test_env_omits_absent_base_keys(self):
         self.assertNotIn("TMPDIR", oi.build_env({"PATH": "/bin", "HOME": "/h"}, pathlib.Path("/cfg")))
+
+
+class RepoTest(unittest.TestCase):
+    def repo(self, url):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(d)])
+        subprocess.run(["git", "init", "-q", str(d)], check=True)
+        if url:
+            subprocess.run(["git", "-C", str(d), "remote", "add", "origin", url], check=True)
+        return d
+
+    def test_repo_name_from_https_and_scp_urls(self):
+        self.assertEqual(oi.repo_name(self.repo("https://example.com/owner/tl-relay.git")), "tl-relay")
+        self.assertEqual(oi.repo_name(self.repo("git@example.com:owner/tl-relay.git")), "tl-relay")
+        self.assertEqual(oi.repo_name(self.repo("https://example.com/owner/tl-relay")), "tl-relay")
+
+    def test_repo_name_without_origin_raises(self):
+        with self.assertRaises(ValueError):
+            oi.repo_name(self.repo(None))
+
+    def test_allowed_needs_exact_allowlist_and_affects(self):
+        self.assertTrue(oi.repo_allowed("tl-relay", ["tl-relay"], ["tl-relay"]))
+        self.assertFalse(oi.repo_allowed("tl-relay", ["tl-relay"], ["other"]))
+        self.assertFalse(oi.repo_allowed("tl-relay", [], ["tl-relay"]))
+        self.assertFalse(oi.repo_allowed("tl-relay-fork", ["tl-relay"], ["tl-relay-fork"]))
 
 
 if __name__ == "__main__":

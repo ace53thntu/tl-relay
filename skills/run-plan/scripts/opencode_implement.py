@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import os
 import pathlib
-from typing import Mapping
+import re
+import subprocess
+from typing import Mapping, Sequence
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 
@@ -82,3 +84,19 @@ def build_env(base: Mapping[str, str], config_dir: pathlib.Path) -> dict[str, st
     env["OPENCODE_CONFIG_DIR"] = str(config_dir)
     env.update(ENV_FLAGS)
     return env
+
+
+def repo_name(worktree: pathlib.Path) -> str:
+    result = subprocess.run(["git", "-C", str(worktree), "remote", "get-url", "origin"],
+                            capture_output=True, text=True)
+    url = result.stdout.strip()
+    if result.returncode != 0 or not url:
+        raise ValueError(f"no origin remote in {worktree}")
+    name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
+    if not name:
+        raise ValueError(f"cannot read a repo name from {url!r}")
+    return name
+
+
+def repo_allowed(name: str, allowed: Sequence[str], affects: Sequence[str]) -> bool:
+    return name in allowed and name in affects
