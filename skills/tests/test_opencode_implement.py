@@ -1,4 +1,4 @@
-import importlib.util, pathlib, unittest
+import importlib.util, os, pathlib, tempfile, unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "opencode_implement.py"
 spec = importlib.util.spec_from_file_location("opencode_implement", SCRIPT)
@@ -16,7 +16,8 @@ class BuildersTest(unittest.TestCase):
         self.assertEqual(oi.parse_model(MODEL), ("opencode-go", "deepseek-v4.1-flash", "high"))
 
     def test_parse_model_rejects_missing_variant_or_provider(self):
-        for bad in ("opencode-go/deepseek-v4.1-flash", "deepseek-v4.1-flash#high", "opencode-go/#high", ""):
+        for bad in ("opencode-go/deepseek-v4.1-flash", "deepseek-v4.1-flash#high", "opencode-go/#high", "",
+                    "opencode-go/deepseek-v4.1-flash#high#x", "opencode-go/deepseek-v4.1-flash#hi gh"):
             with self.assertRaises(ValueError, msg=bad):
                 oi.parse_model(bad)
 
@@ -33,19 +34,31 @@ class BuildersTest(unittest.TestCase):
         self.assertEqual(c["shell"], "/bin/bash")
         self.assertNotIn("mcp", c)
         self.assertNotIn("plugins", c)
+        self.assertNotIn("plugin", c)
 
     def test_config_denies_secret_files_and_outside_tools(self):
         p = cfg()["permission"]
         for tool in ("read", "edit", "glob", "grep"):
-            for pattern in ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc"):
+            for pattern in ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc",
+                            ".env", ".env.*", "*.pem", "*.key", ".npmrc"):
                 self.assertEqual(p[tool][pattern], "deny", (tool, pattern))
         for tool in ("webfetch", "task", "skill", "question"):
             self.assertEqual(p[tool], "deny", tool)
 
     def test_external_directory_allows_only_brief_and_report(self):
-        ext = cfg()["permission"]["external_directory"]
-        self.assertEqual(ext, {"*": "deny", str(BRIEF): "allow", str(REPORT): "allow"})
-        self.assertEqual(list(ext)[0], "*")
+        with tempfile.TemporaryDirectory() as d:
+            real = os.path.realpath(d)
+            link = pathlib.Path(d) / "link"
+            link.symlink_to(real)
+            brief, report = link / "task-2-brief.md", link / "task-2-report.md"
+            ext = oi.build_config(MODEL, brief, report)["permission"]["external_directory"]
+            self.assertEqual(ext, {"*": "deny", f"{real}/*": "allow"})
+            self.assertEqual(list(ext)[0], "*")
+            other = pathlib.Path(real) / "sub"
+            other.mkdir()
+            ext = oi.build_config(MODEL, brief, other / "r.md")["permission"]["external_directory"]
+            self.assertEqual(ext, {"*": "deny", f"{real}/*": "allow", f"{os.path.realpath(other)}/*": "allow"})
+            self.assertEqual(list(ext)[0], "*")
 
     def test_config_bash_denies_network_and_env_dumps(self):
         bash = cfg()["permission"]["bash"]

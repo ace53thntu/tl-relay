@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+import os
 import pathlib
 from typing import Mapping
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 
-SECRET_PATTERNS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc")
+SECRET_PATTERNS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc",
+                   ".env", ".env.*", "*.pem", "*.key", ".npmrc")
 DENIED_BASH = ("curl *", "wget *", "ssh *", "scp *", "nc *", "git push*", "gh *", "env*", "printenv*",
                "cat *.env*", "source *.env*")
 ENV_KEEP = ("PATH", "HOME", "TMPDIR")
@@ -18,6 +20,8 @@ ENV_FLAGS = {
 
 
 def parse_model(spec: str) -> tuple[str, str, str]:
+    if spec.count("#") != 1 or any(ch.isspace() for ch in spec):
+        raise ValueError(f"model must look like provider/model#variant, got {spec!r}")
     head, hash_sep, variant = spec.partition("#")
     provider, slash_sep, model = head.partition("/")
     if not (hash_sep and slash_sep and provider and model and variant):
@@ -45,7 +49,7 @@ def build_config(spec: str, brief: pathlib.Path, report: pathlib.Path) -> dict:
             "task": "deny",
             "skill": "deny",
             "question": "deny",
-            "external_directory": {"*": "deny", str(brief): "allow", str(report): "allow"},
+            "external_directory": {"*": "deny", **{f"{os.path.realpath(d)}/*": "allow" for d in (brief.parent, report.parent)}},
             "bash": {"*": "allow", **{cmd: "deny" for cmd in DENIED_BASH}},
         },
     }
