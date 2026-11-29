@@ -93,13 +93,32 @@ class PackageError(Exception):
     pass
 
 
+MAX_PART_BYTES = 256 * 1024 * 1024
+
+
+def read_bounded(z, part):
+    chunks, size = [], 0
+    try:
+        if z.getinfo(part).compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise NotImplementedError("only stored and deflated members are read")
+        with z.open(part) as fh:
+            while True:
+                chunk = fh.read(1 << 20)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_PART_BYTES:
+                    raise PackageError(f"part {part!r} unpacks past {MAX_PART_BYTES / 1048576:g} MiB")
+                chunks.append(chunk)
+    except UNPACK_ERRORS as e:
+        raise PackageError(f"part {part!r} cannot be unpacked ({e})")
+    return b"".join(chunks)
+
+
 def read_part(z, part):
     if part not in z.namelist():
         raise PackageError(f"missing part {part!r}")
-    try:
-        data = z.read(part)
-    except UNPACK_ERRORS as e:
-        raise PackageError(f"part {part!r} cannot be unpacked ({e})")
+    data = read_bounded(z, part)
     try:
         return to_transitional(ET.fromstring(data))
     except (ET.ParseError, LookupError, ValueError) as e:
@@ -156,8 +175,8 @@ def date_shapes(z):
     if "xl/styles.xml" not in z.namelist():
         return []
     try:
-        root = to_transitional(ET.fromstring(z.read("xl/styles.xml")))
-    except (ET.ParseError, LookupError, ValueError) + UNPACK_ERRORS:
+        root = to_transitional(ET.fromstring(read_bounded(z, "xl/styles.xml")))
+    except (ET.ParseError, LookupError, ValueError, PackageError) + UNPACK_ERRORS:
         return []
     custom = {}
     numfmts = root.find(M + "numFmts")

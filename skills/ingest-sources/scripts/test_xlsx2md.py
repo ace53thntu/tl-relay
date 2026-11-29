@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from xml.sax.saxutils import escape
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -614,6 +615,48 @@ class Xlsx2MdTest(unittest.TestCase):
                 text = self.stop_text(lambda: x.read_sheet(path))
                 self.assertTrue(text.startswith(f"xlsx2md: b.xlsx: part {part!r} cannot be unpacked ("), text)
                 self.assertTrue(text.endswith(")"), text)
+
+    def test_stops_on_a_part_past_the_limit(self):
+        path = self.package(parts={"xl/worksheets/sheet1.xml": f'<worksheet {NS}><sheetData/>' + " " * 5000 + "</worksheet>"})
+        with mock.patch.object(x, "MAX_PART_BYTES", 4096):
+            self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
+                             "xlsx2md: b.xlsx: part 'xl/worksheets/sheet1.xml' unpacks past 0.00390625 MiB")
+
+    def test_a_part_at_the_limit_reads(self):
+        body = f'<worksheet {NS}><sheetData/></worksheet>'
+        path = self.package(parts={"xl/worksheets/sheet1.xml": body + " " * (4096 - len(body))})
+        with mock.patch.object(x, "MAX_PART_BYTES", 4096):
+            self.assertEqual(x.read_sheet(path)[1], [])
+
+    def test_a_styles_part_past_the_limit_reads_as_no_styles(self):
+        styles = f'<?xml version="1.0"?><styleSheet {NS}><cellXfs count="1"><xf numFmtId="14"/></cellXfs></styleSheet>'.ljust(4097)
+        cell = '<row r="1"><c r="A1" s="0"><v>46355</v></c></row>'
+        self.assertEqual(self.read_raw(cell, parts={"xl/styles.xml": styles}), [["2026-11-29"]])
+        with mock.patch.object(x, "MAX_PART_BYTES", 4096):
+            self.assertEqual(self.read_raw(cell, parts={"xl/styles.xml": styles}), [["46355"]])
+
+    def test_stops_on_a_bzip2_part(self):
+        path = self.package()
+        with zipfile.ZipFile(path) as z:
+            files = {n: z.read(n) for n in z.namelist()}
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_BZIP2) as z:
+            for n, data in files.items():
+                z.writestr(n, data)
+        text = self.stop_text(lambda: x.read_sheet(path))
+        self.assertTrue(text.startswith("xlsx2md: b.xlsx: part '") and
+                        text.endswith("' cannot be unpacked (only stored and deflated members are read)"), text)
+
+    def test_gen_register_stops_on_a_part_past_the_limit(self):
+        import gen_register as g
+        path = self.package(parts={"xl/worksheets/sheet1.xml": f'<worksheet {NS}><sheetData/>' + " " * 5000 + "</worksheet>"})
+        jsonl = os.path.join(self.tmp.name, "b.jsonl")
+        with mock.patch.object(x, "MAX_PART_BYTES", 4096):
+            self.assertEqual(self.stop_text(lambda: g.main([path, "--mint", "S", "--jsonl", jsonl])),
+                             "xlsx2md: b.xlsx: part 'xl/worksheets/sheet1.xml' unpacks past 0.00390625 MiB")
+        self.assertFalse(os.path.exists(jsonl))
+
+    def test_the_real_part_limit_is_256_mib(self):
+        self.assertEqual(x.MAX_PART_BYTES, 256 * 1024 * 1024)
 
     def test_stops_on_a_sheet_without_a_relationship(self):
         workbook = (f'<?xml version="1.0"?><workbook {NS} {RNS}>'
