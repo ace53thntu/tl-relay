@@ -18,7 +18,7 @@ In the design-doc lane there is no final review. Go straight to Finish.
 | After the re-review | Do |
 |---|---|
 | Nothing open except `pre-existing` | Go to Finish |
-| Findings still open, `pre-existing` aside | The plan stops under the fix-loop cap in references/fix-loop.md. Report them and every `pre-existing:` ledger line to the operator, then wait. |
+| Findings still open, `pre-existing` aside | The plan stops under the fix-loop cap in references/fix-loop.md. Run `opencode_implement.py cleanup --run-dir <workspace>`, report the findings and every `pre-existing:` ledger line to the operator, then wait. |
 
 - Dispatch one fixer for the whole list. In one observed run, a fixer per finding cost more than every task in the plan combined, because each fixer rebuilt context and re-ran suites.
 - A second fix wave never runs.
@@ -28,7 +28,7 @@ In the design-doc lane there is no final review. Go straight to Finish.
 1. **Rulings.** Collect every ledger line containing `Ruling:`, before you delete anything. Preflight rulings and adjudications count alike.
 2. List them in the final message under "Rulings I made". Keep the order you made them in, each with its cost if wrong. A ruling keeps its `[<key_class>]` tag.
 3. **Pre-existing.** Collect every `pre-existing:` ledger line under "Pre-existing findings". Each keeps its severity; the operator decides when to fix it.
-4. **Cleanup.** Run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or the design-doc lane skipped it. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. The caller reads the ledger there and removes the workspace.
+4. **Cleanup.** First run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`, also under `Keep workspace`. Then run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or the design-doc lane skipped it. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. The caller reads the ledger there and removes the workspace.
 5. After the delete, git history holds the record. With `Keep workspace`, the kept ledger holds it until the caller removes it.
 6. **Push.** Push and open a PR only on the operator's word.
 7. Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged.

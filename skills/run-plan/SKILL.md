@@ -31,6 +31,9 @@ You, the controller, write the exact context it needs and nothing beyond.
 | Every task complete | The run ends normally |
 | Anything else | Keep going |
 
+Condition 1 exempts `git -C <worktree> reset --hard <BASE>` on the OpenCode fallback path, since `BASE` is the task's own start commit.
+Every stop, whether conditions 1 to 5, the cap or an operator-ended run, first runs `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` and then reports.
+
 Keep going means no check-in between tasks, no "Should I continue?", and no progress summary mid-plan.
 Chat gets one short line between tool calls at most. Anyone reconstructing the run reads the ledger and the tool output instead.
 
@@ -172,6 +175,17 @@ Every later turn re-reads them. Pass artifacts as files instead.
 Carry a pointer to the ledger entry when an earlier task deferred a finding near this one.
 The report file gets everything. The reply to you carries only the status, commits, one test line and concerns.
 
+**OpenCode branch.** A task whose brief holds `**Implementer:** opencode`, in a workspace whose config has `implementers.opencode`, skips the `Agent` call and runs:
+
+```
+python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree <worktree> --task <N> --brief <brief> --report <report> --model <implementers.opencode.model> --allow-repo <each implementers.opencode.repos entry> --affects <each plan affects entry> --context-file <file>
+```
+
+- Run it through Bash with `run_in_background: true`, then wait for the exit notification.
+- The context file holds what items 1, 3 and 4 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. Inside the run dir, OpenCode reads only its brief and report and edits only its report, so the script inlines the file into the prompt and nothing else reaches it.
+- Pass absolute `--worktree` and `--run-dir` paths and a plain `--task` number.
+- Without the `implementers.opencode` config key, every task goes to Sonnet.
+
 **Never**
 
 - **Exact values in the prompt.** Numbers, magic strings, signatures and test cases appear in the brief and nowhere else.
@@ -185,6 +199,11 @@ The report file gets everything. The reply to you carries only the status, commi
 |---|---|
 | DONE | In the design-doc lane, skip to step 5. Otherwise run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE BASE HEAD` and give `review-change` the unique path it prints. |
 | DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED | Follow [references/handling-reports.md](references/handling-reports.md), on every occurrence |
+| OpenCode exit 0 | Read the printed reply like a subagent reply, then follow the rows above |
+| OpenCode exit 2 | A plan or usage defect (relative path, empty task, glob characters in a path). Rule on it, then dispatch Sonnet |
+| OpenCode exit 3 | Model mismatch or export failure. Fall back to Sonnet at once |
+| OpenCode exit 4 | OpenCode failed or returned no status. One failed attempt; see handling-reports.md |
+| OpenCode exit 5 | Repo not allowed. Write a `Ruling:` line and dispatch Sonnet |
 | A question, before starting or mid-task | Let the implementer resume only once its question has a complete, plain answer and the context it was missing |
 
 The `BASE` in that command is the commit captured before dispatch.
@@ -298,6 +317,7 @@ With bounded stretches, you notice a stuck or lost child within minutes.
 The routing section governs every model choice.
 
 - The deliverable picks the implementer model: `sonnet` for code, `opus` for a design doc.
+- The `opencode` implementer runs through `opencode_implement.py` and has its own rules in `route-subagents`.
 - Each dispatch names its model. Leave it out and the subagent inherits the session's model.
 - `review-change` chooses its own model for reviews.
 - A single task escalates only as the routing section permits.

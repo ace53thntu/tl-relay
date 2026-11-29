@@ -18,6 +18,8 @@ A task gets at most 3 review rounds: review round 1, then up to 2 fix rounds, ea
 | Fix round 2, escalated | A fresh implementer on `model: opus`, overriding the template's model. This applies when the review after fix round 1 marks any finding from fix round 1's fix message NOT ADDRESSED. |
 | Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. The report file serves as its persistent memory. |
 
+An OpenCode task gets one fix round per attempt, run as `run --session <id> --message-file <findings file>`. The script prefixes the message itself. A NOT ADDRESSED result ends the attempt, and an OpenCode task never escalates to Opus. The Sonnet rows above are unchanged.
+
 The escalation follows the escalation rule in `route-subagents`: Sonnet has failed the same task twice, so the task moves up.
 
 ## Procedure
