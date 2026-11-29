@@ -95,6 +95,7 @@ class PackageError(Exception):
 
 
 MAX_PART_BYTES = 256 * 1024 * 1024
+MAX_MEMBERS = 100_000
 
 
 def read_bounded(z, part):
@@ -130,6 +131,9 @@ def open_package(path):
     name = os.path.basename(path)
     try:
         with zipfile.ZipFile(path) as z:
+            n = len(z.infolist())
+            if n > MAX_MEMBERS:
+                raise PackageError(f"package has {n} members, past the limit of {MAX_MEMBERS}")
             counts = collections.Counter(z.namelist())
             for member in sorted(counts):
                 if counts[member] > 1:

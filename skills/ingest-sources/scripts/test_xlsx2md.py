@@ -767,6 +767,42 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
                          "xlsx2md: b.xlsx: member 'docProps/app.xml' appears 2 times")
 
+    def member_count(self, path):
+        with zipfile.ZipFile(path) as z:
+            return len(z.infolist())
+
+    def test_a_package_past_the_member_limit_stops_every_entry_point(self):
+        import gen_register as g
+        path = self.package()
+        n = self.member_count(path)
+        out, jsonl = os.path.join(self.tmp.name, "b.md"), os.path.join(self.tmp.name, "b.jsonl")
+        runs = (lambda: x.main([path, "--out", out]),
+                lambda: x.main([path, "--list"]),
+                lambda: x.read_sheet(path),
+                lambda: g.main([path, "--mint", "S", "--jsonl", jsonl]))
+        with mock.patch.object(x, "MAX_MEMBERS", n - 1):
+            for run in runs:
+                self.assertEqual(self.stop_text(run),
+                                 f"xlsx2md: b.xlsx: package has {n} members, past the limit of {n - 1}")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+
+    def test_a_package_at_the_member_limit_reads(self):
+        path = self.package()
+        expected = x.read_sheet(path)
+        with mock.patch.object(x, "MAX_MEMBERS", self.member_count(path)):
+            self.assertEqual(x.read_sheet(path), expected)
+
+    def test_the_member_limit_is_checked_before_duplicate_names(self):
+        path = self.package_with_duplicate("xl/worksheets/sheet1.xml")
+        n = self.member_count(path)
+        with mock.patch.object(x, "MAX_MEMBERS", n - 1):
+            self.assertEqual(self.stop_text(lambda: x.read_sheet(path)),
+                             f"xlsx2md: b.xlsx: package has {n} members, past the limit of {n - 1}")
+
+    def test_the_real_member_limit_is_100000(self):
+        self.assertEqual(x.MAX_MEMBERS, 100_000)
+
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
         raw = os.environ["INGEST_LIVE_DIR"]
