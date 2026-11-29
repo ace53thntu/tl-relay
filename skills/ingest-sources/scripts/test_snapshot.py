@@ -240,5 +240,26 @@ class SnapshotTest(unittest.TestCase):
                     os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "bomb.xlsx")))
 
 
+    def test_a_package_with_a_duplicate_name_is_refused_and_nothing_is_recorded(self):
+        import warnings
+        import zipfile
+        p = os.path.join(self.tmp.name, "twice.xlsx")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("xl/worksheets/sheet1.xml", b"<a/>")
+                z.writestr("xl/worksheets/sheet1.xml", b"<b/>")
+        before = st.load(st.index_path(self.root, "demo"))
+        for extra in ((), ("--check",)):
+            with self.subTest(extra=extra):
+                code, _ = self.run_cli(p, extra=extra)
+                self.assertEqual(code, 1)
+                self.assertEqual(self.last_stderr,
+                                 "snapshot: member 'xl/worksheets/sheet1.xml' appears 2 times\n")
+                self.assertEqual(st.load(st.index_path(self.root, "demo")), before)
+                self.assertFalse(os.path.exists(
+                    os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "twice.xlsx")))
+
+
 if __name__ == "__main__":
     unittest.main()

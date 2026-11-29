@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Two digests for a design input: its bytes, and its content ignoring volatile metadata."""
+import collections
 import hashlib
 import zipfile
 import zlib
@@ -33,6 +34,10 @@ def content_sha256(path):
     h = hashlib.sha256()
     total = 0
     with zipfile.ZipFile(path) as z:
+        counts = collections.Counter(z.namelist())
+        for name in sorted(counts):
+            if counts[name] > 1:
+                raise zipfile.BadZipFile(f"member {name!r} appears {counts[name]} times")
         for name in sorted(z.namelist()):
             if name in VOLATILE:
                 continue
