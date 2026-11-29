@@ -72,3 +72,61 @@ class CliTest(unittest.TestCase):
                 self.assertEqual(plan_html.main([str(plan)]), 2)
             self.assertIn("line 3 never closes", err.getvalue())
             self.assertFalse((pathlib.Path(d) / "p.html").exists())
+
+
+class PromptTest(unittest.TestCase):
+    def setUp(self):
+        self.prompts = plan_html.task_prompts(HERE / "fixtures" / "plan.md")
+
+    def test_one_prompt_per_task(self):
+        self.assertEqual(sorted(self.prompts), ["1", "2"])
+
+    def test_prompt_is_preamble_constraints_and_the_task_brief_text(self):
+        import subprocess
+        brief = HERE.parent.parent / "run-plan" / "scripts" / "task-brief"
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / "b.md"
+            subprocess.run(["bash", str(brief), str(HERE / "fixtures" / "plan.md"), "1", str(out)], check=True,
+                           capture_output=True)
+            self.assertTrue(self.prompts["1"].startswith(plan_html.PREAMBLE + "\n\n## Global Constraints\n\n"))
+            self.assertTrue(self.prompts["1"].endswith(out.read_text()))
+
+    def test_prompt_carries_the_constraints_body_only(self):
+        self.assertIn("- Tests run with **unittest**.", self.prompts["1"])
+        self.assertNotIn("### Task 2", self.prompts["1"].split("### Task 1")[0])
+
+    def test_each_task_card_has_a_copy_prompt_button_with_its_prompt(self):
+        import html
+        page = plan_html.render_page(FIXTURE, prompts=self.prompts)
+        self.assertEqual(page.count('class="copy-prompt"'), 2)
+        self.assertIn(html.escape(self.prompts["2"]), page)
+
+    def test_main_embeds_the_prompts(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(FIXTURE)
+            self.assertEqual(plan_html.main([str(plan)]), 0)
+            self.assertEqual((pathlib.Path(d) / "p.html").read_text().count('class="copy-prompt"'), 2)
+
+
+class WideningTest(unittest.TestCase):
+    PLAN = (
+        "# T\n\n## Global Constraints\n\n- c\n\n## Task 3B: a\n\n- [x] **Step 1: done**\n\n"
+        "#### Task A1: b\n\n- [X] **Step 1: also**\n\n### Task 2.1: c\n\n"
+        "### Task: no id\n\n### Task notes\n\n### Tasks 4\n"
+    )
+
+    def test_checked_boxes_make_step_cards_without_the_checkbox(self):
+        page = plan_html.render_page(self.PLAN)
+        self.assertEqual(page.count('class="step-card"'), 2)
+        self.assertNotIn("[x]", page)
+        self.assertNotIn("[X]", page)
+        self.assertIn('<p class="step-title"><strong>Step 1: done</strong></p>', page)
+
+    def test_any_heading_level_and_id_shape_gets_a_card_and_a_prompt(self):
+        page = plan_html.render_page(self.PLAN)
+        self.assertEqual(page.count('class="task-card"'), 3)
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(self.PLAN)
+            self.assertEqual(sorted(plan_html.task_prompts(plan)), ["2.1", "3B", "A1"])

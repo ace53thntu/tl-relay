@@ -6,13 +6,21 @@ import html
 import json
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 
 from plan_md import Block, parse_blocks, render_inline, split_frontmatter
 
 ASSETS = pathlib.Path(__file__).parent / "assets"
-TASK_HEADING = re.compile(r"^Task \d+\b")
-STEP_ITEM = re.compile(r"^\[ \] \*\*Step")
+TASK_HEADING = re.compile(r"^Task[ \t]+([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)")
+STEP_ITEM = re.compile(r"^\[[ xX]\] \*\*Step")
+CHECKBOX = re.compile(r"^\[[ xX]\] ")
+TASK_BRIEF = ASSETS.parent.parent.parent / "run-plan" / "scripts" / "task-brief"
+PREAMBLE = (
+    "You are implementing one task of an implementation plan. Work only in the files the task "
+    "lists. Follow its steps in order. Run the commands it names and report what they print."
+)
 
 HOW_TO_RUN = (
     '<section id="how-to-run"><h2>How to run this plan</h2>'
@@ -20,6 +28,11 @@ HOW_TO_RUN = (
     "coding agent, one task at a time, in order. Each task's steps hold its tests "
     "and commands.</p></section>"
 )
+
+
+def task_id(heading: str) -> str | None:
+    m = TASK_HEADING.match(heading)
+    return m.group(1) if m and any(c.isdigit() for c in m.group(1)) else None
 
 
 def _slug(text: str, used: set[str]) -> str:
@@ -97,7 +110,9 @@ def _is_step(block: Block) -> bool:
     return block.kind == "list" and len(block.items) == 1 and bool(STEP_ITEM.match(block.items[0]))
 
 
-def _body(blocks: list[Block], used: set[str]) -> tuple[str, list[tuple[str, str, bool]]]:
+def _body(
+    blocks: list[Block], used: set[str], prompts: dict[str, str]
+) -> tuple[str, list[tuple[str, str, bool]]]:
     out: list[str] = []
     toc: list[tuple[str, str, bool]] = []
     in_task = in_step = False
@@ -113,11 +128,12 @@ def _body(blocks: list[Block], used: set[str]) -> tuple[str, list[tuple[str, str
 
     for b in blocks:
         if b.kind == "heading" and b.level <= 4:
-            close(step_only=b.level == 4)
-            if b.level <= 3:
+            tid = task_id(b.text)
+            is_task = tid is not None
+            close(step_only=b.level == 4 and not is_task)
+            if b.level <= 3 or is_task:
                 close()
-            ident = _slug(b.text, used) if b.level in (2, 3) else None
-            is_task = b.level == 3 and bool(TASK_HEADING.match(b.text))
+            ident = _slug(b.text, used) if b.level in (2, 3) or is_task else None
             if b.level == 2 or is_task:
                 toc.append((ident, b.text, is_task))
             if is_task:
@@ -125,9 +141,15 @@ def _body(blocks: list[Block], used: set[str]) -> tuple[str, list[tuple[str, str
                 in_task = True
             id_attr = f' id="{ident}"' if ident else ""
             out.append(f"<h{b.level}{id_attr}>{render_inline(b.text)}</h{b.level}>")
+            if is_task and tid in prompts:
+                out.append(
+                    '<button class="copy-prompt" type="button">Copy prompt</button>'
+                    f'<template class="prompt">{html.escape(prompts[tid])}</template>'
+                )
         elif in_task and _is_step(b):
             close(step_only=True)
             first, rest = _split_item(b.items[0])
+            first = CHECKBOX.sub("", first)
             out.append(
                 f'<div class="step-card"><p class="step-title">{render_inline(first)}</p>'
                 + (_blocks(parse_blocks(rest)) if rest else "")
@@ -147,6 +169,38 @@ def _toc(entries: list[tuple[str, str, bool]]) -> str:
     return f'<nav id="toc"><h2>Contents</h2><ul>{items}</ul></nav>'
 
 
+def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
+    markdown = plan_path.read_text(encoding="utf-8")
+    _, body, first = split_frontmatter(markdown)
+    blocks = parse_blocks(body, first)
+    lines = markdown.split("\n")
+    constraints = ""
+    for i, b in enumerate(blocks):
+        if b.kind == "heading" and b.text.strip().lower() == "global constraints":
+            end = next(
+                (n.line for n in blocks[i + 1:] if n.kind == "heading" and n.level <= b.level),
+                len(lines) + 1,
+            )
+            constraints = "\n".join(lines[b.line:end - 1]).strip("\n")
+            break
+    ids = [t for b in blocks if b.kind == "heading" and (t := task_id(b.text)) is not None]
+    prompts: dict[str, str] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for tid in dict.fromkeys(ids):
+            out = pathlib.Path(tmp) / "brief.md"
+            run = subprocess.run(
+                ["bash", str(TASK_BRIEF), str(plan_path), tid, str(out)],
+                capture_output=True, text=True,
+            )
+            if run.returncode != 0:
+                raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip()}")
+            prompts[tid] = (
+                PREAMBLE + "\n\n## Global Constraints\n\n" + constraints + "\n\n"
+                + out.read_text(encoding="utf-8")
+            )
+    return prompts
+
+
 def render_page(
     markdown: str,
     prompts: dict[str, str] | None = None,
@@ -163,7 +217,7 @@ def render_page(
     start = 0 if h1 is None else h1 + 1
     intro = blocks[start:first_h2]
     used: set[str] = set()
-    main, toc = _body(blocks[first_h2:], used)
+    main, toc = _body(blocks[first_h2:], used, prompts or {})
     head = f"<h1>{render_inline(title)}</h1>" if h1 is not None else ""
     css = (ASSETS / "page.css").read_text(encoding="utf-8")
     js = (ASSETS / "page.js").read_text(encoding="utf-8")
@@ -200,7 +254,9 @@ def main(argv: list[str]) -> int:
         extras_path = default if default.exists() else None
     try:
         extras = json.loads(extras_path.read_text(encoding="utf-8")) if extras_path else None
-        page = render_page(plan.read_text(encoding="utf-8"), extras=extras)
+        page = render_page(
+            plan.read_text(encoding="utf-8"), prompts=task_prompts(plan), extras=extras
+        )
     except (OSError, ValueError) as exc:
         print(f"plan_html: {exc}", file=sys.stderr)
         return 2
