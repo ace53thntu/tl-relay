@@ -393,8 +393,7 @@ class FixWaveAssetsTest(unittest.TestCase):
         self.assertIn('root.setAttribute("lang", code);', self.js)
 
     def test_table_cell_code_stays_on_one_line(self):
-        self.assertRegex(
-            self.css,
-            r"td code, th code \{[^}]*overflow-wrap: normal;[^}]*word-break: normal;"
-            r"[^}]*white-space: nowrap;",
-        )
+        block = re.search(r"td code, th code \{([^}]*)\}", self.css)
+        self.assertIsNotNone(block)
+        for declaration in ("overflow-wrap: normal;", "word-break: normal;", "white-space: nowrap;"):
+            self.assertIn(declaration, block.group(1))
