@@ -76,6 +76,7 @@ else
   package=$("${BASH:-bash}" "$script_dir/sdd-workspace" "${runs_args[@]}" "$plan")
   package=$package/review-$(git -C "$top" rev-parse --short "$from")..$(git -C "$top" rev-parse --short "$to").diff
 fi
+[ ! "$plan" -ef "$package" ] || quit 2 "review-package: OUTFILE is the plan file: $plan"
 
 emit_package >"$package"
 

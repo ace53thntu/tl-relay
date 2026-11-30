@@ -83,6 +83,9 @@ BEGIN {
       in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; hid = 0
     } else if (fence_char == open_char && RLENGTH >= fence_len && substr($0, RLENGTH + 1) ~ /^[ \t\r]*$/) {
       in_fence = 0
+    } else if (fence_char == open_char && RLENGTH >= fence_len) {
+      if (!plan_info) { plan_info = NR; plan_info_open = open_line }
+      if (capturing && !brief_info) { brief_info = NR; brief_info_open = open_line }
     }
   } else if (in_fence) {
     if ($0 ~ task_word) hid = 1
@@ -97,6 +100,10 @@ BEGIN {
   if (capturing) print
 }
 END {
+  info = found ? brief_info : plan_info
+  info_open = found ? brief_info_open : plan_info_open
+  err = "cat >&2"
+  if (info) print "task-brief: warning: line " info " of " ENVIRON["TASK_BRIEF_PLAN"] " carries an info string inside the code fence opened at line " info_open ", so it does not close that fence; check both lines, because a wrong fence can hide, fold or cut short a task" | err
   outcome = ""
   if (in_fence && hid) {
     if (capturing) outcome = "stop"
@@ -106,13 +113,15 @@ END {
   } else if (!heading_count && n_shaped) {
     outcome = "hint"
   }
-  if (outcome == "") exit 0
+  if (outcome == "") {
+    close(err)
+    exit 0
+  }
 
   fence = "the code fence opened at line " open_line " of " ENVIRON["TASK_BRIEF_PLAN"] " never closes"
   text["stop"] = text["hidden"] = "task-brief: " fence ", so no Task heading after it can be seen; close that fence in the plan and rerun"
-  text["warn"] = "task-brief: warning: " fence "; it hides no Task heading, so this brief is complete"
+  text["warn"] = "task-brief: warning: " fence (info ? "" : "; it hides no Task heading, so this brief is complete")
   text["hint"] = "task-brief: no task headings found. Task headings must use the English word \"Task\" (\"### Task 1: ...\"), even when the rest of the plan is in another language. Headings shaped like tasks:"
-  err = "cat >&2"
   print text[outcome] | err
   for (k = 1; outcome == "hint" && k <= n_shaped; k++) print "  " shaped[k] | err
   close(err)
