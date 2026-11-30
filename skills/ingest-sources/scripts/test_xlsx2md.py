@@ -885,6 +885,42 @@ class Xlsx2MdTest(unittest.TestCase):
         name, rows, _ = x.read_sheet(os.path.join(raw, "stories-s5.xlsx"), "User stories")
         self.assertEqual((name, len(rows), rows[0][4]), ("User stories", 218, "Criterion"))
 
+    def test_an_unwritable_out_stops_with_one_line(self):
+        folder = os.path.join(self.tmp.name, "isdir")
+        os.mkdir(folder)
+        for out, reason in ((os.path.join(self.tmp.name, "no", "w.md"), "No such file or directory"),
+                            (folder, "Is a directory")):
+            with self.subTest(out=out):
+                self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", out])),
+                                 f"xlsx2md: cannot write {out}: {reason}")
+
+    def test_an_out_error_without_strerror_shows_its_text(self):
+        out = os.path.join(self.tmp.name, "w.md")
+        real_open = open
+
+        def fake_open(path, *args, **kwargs):
+            if path == out:
+                raise OSError("boom")
+            return real_open(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", fake_open):
+            self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", out])),
+                             f"xlsx2md: cannot write {out}: boom")
+
+    def test_an_input_gone_before_the_digest_stops_with_one_line(self):
+        out = os.path.join(self.tmp.name, "w.md")
+        real_read_sheet = x.read_sheet
+
+        def read_then_remove(path, sheet=None):
+            result = real_read_sheet(path, sheet)
+            os.remove(path)
+            return result
+
+        with mock.patch.object(x, "read_sheet", read_then_remove):
+            self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", out])),
+                             "xlsx2md: w.xlsx: No such file or directory")
+        self.assertFalse(os.path.exists(out))
+
 
 if __name__ == "__main__":
     unittest.main()

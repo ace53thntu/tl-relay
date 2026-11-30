@@ -50,6 +50,19 @@ class Pdf2MdTest(unittest.TestCase):
         self.assertEqual(pages, 29)
         self.assertIn("Spam Act", md)
 
+    def test_an_unwritable_out_stops_with_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.pdf")
+            make_pdf(path, ["Hello design"])
+            folder = os.path.join(d, "isdir")
+            os.mkdir(folder)
+            for out, reason in ((os.path.join(d, "no", "t.md"), "No such file or directory"),
+                                (folder, "Is a directory")):
+                with self.subTest(out=out):
+                    with self.assertRaises(SystemExit) as cm:
+                        pdf2md.main([path, "--out", out])
+                    self.assertEqual(cm.exception.code, f"pdf2md: cannot write {out}: {reason}")
+
 
 class BrokenPypdfTest(unittest.TestCase):
     def test_a_broken_pypdf_is_not_reported_as_missing(self):

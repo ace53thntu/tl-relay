@@ -31,8 +31,11 @@ def main(argv=None):
     base = os.path.basename(a.pdf)
     text = f"# {os.path.splitext(base)[0]}\n\nConverted from `{base}`, {pages} pages, sha256 `{digest}`.\n\n{md}"
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        try:
+            with open(a.out, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except OSError as e:
+            raise SystemExit(f"pdf2md: cannot write {a.out}: {e.strerror or e}")
     else:
         sys.stdout.write(text)
     return 0

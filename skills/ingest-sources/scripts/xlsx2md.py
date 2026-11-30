@@ -413,14 +413,20 @@ def main(argv=None):
             print("\n".join(n for n, _ in sheet_parts(z)))
         return 0
     name, rows, _ = read_sheet(a.xlsx, a.sheet)
-    with open(a.xlsx, "rb") as fh:
-        digest = hashlib.sha256(fh.read()).hexdigest()
+    try:
+        with open(a.xlsx, "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+    except OSError as e:
+        raise SystemExit(f"xlsx2md: {os.path.basename(a.xlsx)}: {e.strerror or e}")
     base = os.path.basename(a.xlsx)
     text = (f"# {os.path.splitext(base)[0]}\n\nConverted from `{base}`, sheet `{name}`, sha256 `{digest}`.\n\n"
             + to_markdown(rows))
     if a.out:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        try:
+            with open(a.out, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except OSError as e:
+            raise SystemExit(f"xlsx2md: cannot write {a.out}: {e.strerror or e}")
     else:
         sys.stdout.write(text)
     return 0
