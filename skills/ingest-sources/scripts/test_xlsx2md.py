@@ -1002,7 +1002,6 @@ class Xlsx2MdTest(unittest.TestCase):
             self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", os.path.join(self.tmp.name, "w.md")])),
                              "xlsx2md: w.xlsx: boom")
 
-
     def test_an_unopenable_central_directory_stops_with_one_line(self):
         cases = [
             ("v9", lambda b, i: struct.pack_into("<H", b, i + 6, 90), "zip file version 9.0"),
@@ -1019,9 +1018,10 @@ class Xlsx2MdTest(unittest.TestCase):
             patch(b, b.find(b"PK\x01\x02"))
             with open(path, "wb") as fh:
                 fh.write(bytes(b))
-            for run in (lambda: x.read_sheet(path), lambda: x.main([path, "--list"]),
-                        lambda: x.main([path, "--out", out])):
-                with self.subTest(stem=stem, run=run):
+            for entry, run in (("read_sheet", lambda: x.read_sheet(path)),
+                               ("--list", lambda: x.main([path, "--list"])),
+                               ("--out", lambda: x.main([path, "--out", out]))):
+                with self.subTest(stem=stem, entry=entry):
                     self.assertEqual(self.stop_text(run), f"xlsx2md: {stem}.xlsx: {reason}")
             self.assertFalse(os.path.exists(out))
 
