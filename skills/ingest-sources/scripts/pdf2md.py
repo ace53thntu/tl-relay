@@ -2,6 +2,7 @@
 """Extract the text of a PDF page by page into Markdown. Run it with a Python that has the skill's requirements installed."""
 import argparse
 import hashlib
+import io
 import os
 import sys
 
@@ -14,8 +15,8 @@ except ImportError as e:
     sys.exit(f"pdf2md: pypdf failed to import: {e}")
 
 
-def convert(path):
-    reader = PdfReader(path)
+def convert(source):
+    reader = PdfReader(source)
     parts = [f"## Page {n}\n\n{(page.extract_text() or '').strip()}\n" for n, page in enumerate(reader.pages, 1)]
     return len(reader.pages), "\n".join(parts)
 
@@ -25,9 +26,13 @@ def main(argv=None):
     p.add_argument("pdf")
     p.add_argument("--out")
     a = p.parse_args(argv)
-    pages, md = convert(a.pdf)
-    with open(a.pdf, "rb") as fh:
-        digest = hashlib.sha256(fh.read()).hexdigest()
+    try:
+        with open(a.pdf, "rb") as fh:
+            data = fh.read()
+    except OSError as e:
+        raise SystemExit(f"pdf2md: {os.path.basename(a.pdf)}: {e.strerror or e}")
+    digest = hashlib.sha256(data).hexdigest()
+    pages, md = convert(io.BytesIO(data))
     base = os.path.basename(a.pdf)
     text = f"# {os.path.splitext(base)[0]}\n\nConverted from `{base}`, {pages} pages, sha256 `{digest}`.\n\n{md}"
     if a.out:
