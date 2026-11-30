@@ -1,6 +1,6 @@
 ---
 name: route-subagents
-description: Use before dispatching any subagent, and whenever someone asks which model tier or effort delegated work should get. Also use when deciding whether a design document skips code review, whether a task is concrete enough for an implementer, whether a failing task moves to a stronger model, or what to do after two fix attempts made no progress.
+description: Use before dispatching any subagent, and whenever someone asks which model tier or effort delegated work should get. Also use when deciding whether a design document skips code review, who scouts, judges, drafts and checks docs pages derived from existing source, whether a task is concrete enough for an implementer, whether a failing task moves to a stronger model, or what to do after two fix attempts made no progress.
 ---
 
 # Route subagents
@@ -33,6 +33,24 @@ It applies when the deliverable is an HLD, HLA, LLD, spec, spike, tech-debt prop
 - No code review runs.
 - The plan gate still runs.
 
+## Knowledge lane
+
+It applies when the deliverable is a page in a repository's knowledge directory, generated or verified from code that already exists. A design document never takes it.
+
+One page is one task. Its roles run in this order:
+
+| Step | Role | Dispatch | Returns |
+|---|---|---|---|
+| 1 | Scout | `model: haiku`, one question each | `path:line` hits or a value table, from the code index first; no verdict on any claim |
+| 2 | Synthesizer | `model: opus`, one per page | The fact sheet: each claim, its verdict and its `path:line` evidence |
+| 3 | Writer | `implementers.opencode.model` | The page, written from the fact sheet alone |
+| 4 | Reviewer | `model: opus`, `effort: high` | Findings on the page against the fact sheet and the code |
+
+- The main session adjudicates only a dispute between the fact sheet and the reviewer.
+- Without `implementers.opencode`, or with the repository outside its `repos` list, the writer is `model: sonnet`, `effort: medium`.
+- After two failed OpenCode attempts, the writer is `model: sonnet`, `effort: medium`, with the same fact sheet. It is never Opus.
+- The plan gate still runs.
+
 ## Plan gate
 
 Before the first implementer, a fresh subagent reads the plan. It reports contradictions, missing steps, and steps that depend on something the plan never builds. The main session adjudicates each finding.
@@ -60,4 +78,7 @@ A debugging thread that loops twice without progress stops iterating in its own 
 | "Sonnet is struggling, so move everything to Opus." | Escalate the task that failed twice. The rest stay on Sonnet. |
 | "Pin a model version for consistency." | The parameter takes a tier only. |
 | "Keep it moving, dispatch the vague task." | A task without files, change and command goes back to the planner. |
+| "The scout can say which claims are true." | The scout returns evidence. The synthesizer gives every verdict. |
+| "No `opencode` mark, so OpenCode is out." | The knowledge lane takes its writer from the config, not from a mark. |
+| "Knowledge pages are docs, so the design-doc lane applies." | That lane lists design documents. A page built from code takes the knowledge lane. |
 | "One more fix in this context will work." | Two loops end the thread. Hand the planner the whole picture. |

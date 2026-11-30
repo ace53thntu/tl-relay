@@ -1,0 +1,2 @@
+expect: route-subagents
+I need to refresh the _knowledge folder for the booking service so it matches the current code. Who should handle each stage here: the code reading, the page drafting, the checking? Which models and how hard should each one work?
