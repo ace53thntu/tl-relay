@@ -1484,6 +1484,18 @@ class TaskBriefTests(Case):
         os.link(self.plan(), self.plain / "hard.md")
         self.assert_refuses_plan_as_outfile("3", "hard.md")
 
+    def test_default_brief_hard_linked_to_the_plan_exits_2(self):
+        repo = self.repo()
+        plan = self.write(repo / "plan.md", PLAN)
+        self.assertEqual(self.run_script("task-brief", ["plan.md", "3"], cwd=repo).code, 0)
+        brief = self.sdd(repo) / "plan" / "task-3-brief.md"
+        brief.unlink()
+        os.link(plan, brief)
+        r = self.run_script("task-brief", ["plan.md", "3"], cwd=repo)
+        self.assertEqual((r.code, r.out), (2, ""))
+        self.assertEqual(r.err, "task-brief: OUTFILE is the plan file: plan.md\n")
+        self.assertEqual(plan.read_bytes(), PLAN.encode())
+
     @unittest.skipUnless(CAN_SYMLINK, "cannot create symlinks")
     def test_outfile_symlinked_to_the_plan_exits_2(self):
         (self.plain / "soft.md").symlink_to(self.plan())
