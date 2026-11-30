@@ -130,7 +130,11 @@ def read_part(z, part):
 def open_package(path):
     name = os.path.basename(path)
     try:
-        with zipfile.ZipFile(path) as z:
+        try:
+            z = zipfile.ZipFile(path)
+        except OSError as e:
+            raise SystemExit(f"xlsx2md: {name}: {e.strerror or e}")
+        with z:
             n = len(z.infolist())
             if n > MAX_MEMBERS:
                 raise PackageError(f"package has {n} members, past the limit of {MAX_MEMBERS}")
