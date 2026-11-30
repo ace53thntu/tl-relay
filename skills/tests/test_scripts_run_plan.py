@@ -1245,6 +1245,11 @@ class TaskBriefTests(Case):
                 self.assert_not_found("4", text)
                 self.assert_brief("5", "### Task 5: five\nx\n", text)
 
+    def test_a_shorter_tilde_line_does_not_close_a_tilde_fence(self):
+        text = "### Task 3: t\n~~~~\n~~~\n### Task 4: hidden\n~~~~\nafter\n"
+        self.assert_brief("3", text, text)
+        self.assert_not_found("4", text)
+
     def test_unclosed_tilde_fence_hiding_a_task_heading_exits_4(self):
         plan, out, r = self.brief("3", "### Task 3: three\nbody\n~~~\n### Task 99: hidden\n")
         self.assertEqual((r.code, r.out), (4, ""))
@@ -1254,6 +1259,10 @@ class TaskBriefTests(Case):
     def test_indented_backticks_do_not_toggle_a_fence(self):
         text = "### Task 3: three\n  ```\n### Task 4: four\n"
         self.assert_brief("3", "### Task 3: three\n  ```\n", text)
+
+    def test_indented_tildes_do_not_toggle_a_fence(self):
+        text = "### Task 3: three\n  ~~~\n### Task 4: four\n"
+        self.assert_brief("3", "### Task 3: three\n  ~~~\n", text)
 
     def test_brief_keeps_lines_verbatim_including_trailing_spaces_and_blank_lines(self):
         text = "## Task 3: x  \nline\t \n\n\n"

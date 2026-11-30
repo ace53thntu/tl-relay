@@ -414,6 +414,8 @@ class FixWaveAssetsTest(unittest.TestCase):
         wrap = re.search(r"\.table-wrap \{\s*background:[^}]*\}", self.css).group(0)
         self.assertEqual(wrap.count("var(--surface)"), 4)
         self.assertNotIn("var(--bg)", wrap)
+        self.assertRegex(self.css, r"\.task-card, \.step-card \{[^}]*background: var\(--surface\)")
+        self.assertGreater(self.css.index(".step-card { --surface: var(--bg); }"), self.css.index(".task-card, .step-card {"))
 
 
 class ChromeLangTest(unittest.TestCase):
