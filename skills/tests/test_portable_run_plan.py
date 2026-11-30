@@ -77,6 +77,16 @@ class PortableRunPlanTest(unittest.TestCase):
         self.assertIn("<runtime>/audits/", text)
         self.assertIn("with `knowledge_dir` unset, skip the ADR and glossary writes and say so in one line", text)
 
+    def test_a_warned_brief_is_checked_before_dispatch(self):
+        text = (SKILLS / "run-plan/SKILL.md").read_text()
+        step = text[text.index("### Step 1 — Dispatch"):text.index("### Step 2 — Read the status")]
+        start, end = step.index("- **Brief warning.**"), step.index("- **Report path.**")
+        self.assertLess(step.index("- **Brief.**"), start)
+        self.assertLess(start, end)
+        rule = " ".join(step[start:end].split())
+        for needle in ("`task-brief: warning:`", "`Ruling:`", "exits 0", "before dispatch", "last line", "nothing after it", "that block's fence markers", "stop condition 5", "Never edit the brief by hand", "reruns only on resume"):
+            self.assertIn(needle, rule)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -161,6 +161,11 @@ Every later turn re-reads them. Pass artifacts as files instead.
 **You do**
 
 - **Brief.** `bash scripts/task-brief -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE N` writes the task's full text to its own file and prints the path. Requirements come from that file alone.
+- **Brief warning.** When `task-brief` exits 0 with a `task-brief: warning:` line on stderr, check the brief before dispatch. A warning that calls the brief complete counts too. Compare the brief with that task's section in the plan. The brief must end at the section's last line and hold nothing after it.
+  - **Match.** Write a `Ruling:` line that names the warning, then dispatch. Leave the plan as it is.
+  - **Mismatch.** Repair the plan: add, lengthen or swap only that block's fence markers, and keep every line inside it. Write a `Ruling:` line that names the fence. Run `task-brief` again and compare again. A mismatch or a non-zero exit after one repair is stop condition 5.
+  - **After a repair.** Remove `Own plan gate: ran`, per Setup step 9; the gate reruns only on resume. When the plan has an `.html` page beside it, render it again with `scripts/plan_html.py` of `write-plan`.
+  - **Never.** Never edit the brief by hand. Never use the dispatch prompt to fill the brief's gap or to disown its surplus.
 - **Report path.** Swap `brief` for `report` in the brief's name: `…/task-N-brief.md` becomes `…/task-N-report.md`.
 - **BASE.** Capture `git -C <worktree> rev-parse HEAD` just before dispatching. The review package, every fix-round diff and round 1's range base depend on it.
 - **Agent id.** The dispatch result names the implementer. Save it: fix rounds resume that agent unless the fix loop escalates.
@@ -338,3 +343,5 @@ The routing section governs every model choice.
 | "The ledger is bookkeeping overhead." | Skip it and compaction erases your progress; the recorded result was finished tasks sent out twice. |
 | "The idle implementer costs nothing, and it may help later." | Nothing resumes it once its task is complete: the final fix wave dispatches a fresh fixer. It stays in the operator's task panel until stopped. |
 | "The implementer's own reviewer is a free second check." | It doubles the review spend on one diff, and its verdict does not count. Only the task review gates; report the spawn as a defect. |
+| "The prompt can say which part of the brief to ignore, or I can rebuild the brief." | The implementer and the reviewer read the brief as the requirement. Repair the fence and extract the brief again. |
+| "Repairing the plan would force the gate to rerun." | The gate reruns only on resume. A wrong brief reaches the implementer now. |
