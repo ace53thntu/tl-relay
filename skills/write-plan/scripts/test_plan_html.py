@@ -516,3 +516,24 @@ class NulTest(unittest.TestCase):
             plan = pathlib.Path(d) / "brief.md"
             plan.write_text("# P\n\n## Task 1: x\n\nhi a\x00b end\n", encoding="utf-8")
             self.assertIn("hi a�b end", plan_html.task_prompts(plan)["1"])
+
+    def test_nul_in_global_constraints_is_replaced(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "plan.md"
+            plan.write_text("# P\n\n## Global Constraints\n\n- c\x00d\n\n## Task 1: x\n\nhi\n", encoding="utf-8")
+            prompt = plan_html.task_prompts(plan)["1"]
+        self.assertIn("c�d", prompt)
+        self.assertNotIn("\x00", prompt)
+
+    def test_task_brief_error_names_the_plan_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "plan.md"
+            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n\n~~~\n```\n### Task 2: y\n~~~\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                plan_html.task_prompts(plan)
+        self.assertIn(str(plan), str(ctx.exception))
+
+
+class TableRowPageTest(unittest.TestCase):
+    def test_separator_only_table_renders_a_header_cell(self):
+        self.assertIn("<th>---</th>", plan_html.render_page("# P\n\n|---|\n"))
