@@ -3,9 +3,11 @@ import hashlib
 import io
 import json
 import os
+import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import assemble as asm
@@ -633,6 +635,81 @@ class AssembleTest(unittest.TestCase):
                 with self.subTest(bad=bad, second=bad == ids_out):
                     self.assertEqual(run_main(["--ws", d, "--out", out, "--ids-out", ids_out]),
                                      (1, "", f"assemble: cannot write {bad}: {reason}\n"))
+
+
+    def write_old(self, *paths):
+        for path in paths:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("old\n")
+
+    def assert_old_and_no_temp(self, d, *paths):
+        for path in paths:
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "old\n")
+        self.assertEqual([n for n in os.listdir(d) if n.endswith(".tmp")], [])
+
+    def test_a_failed_ids_out_keeps_the_old_adjudication(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_ws(d)
+            out = os.path.join(d, "adjudication.json")
+            folder = os.path.join(d, "isdir")
+            os.mkdir(folder)
+            self.write_old(out)
+            for ids_out, reason in ((os.path.join(d, "no", "ids.txt"), "No such file or directory"),
+                                    (folder, "Is a directory")):
+                with self.subTest(ids_out=ids_out):
+                    self.assertEqual(run_main(["--ws", d, "--out", out, "--ids-out", ids_out]),
+                                     (1, "", f"assemble: cannot write {ids_out}: {reason}\n"))
+                    self.assert_old_and_no_temp(d, out)
+
+    def test_a_write_failing_partway_keeps_both_old_outputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_ws(d)
+            out, ids_out = os.path.join(d, "adjudication.json"), os.path.join(d, "ids.txt")
+            self.write_old(out, ids_out)
+            real_open = open
+
+            class FullDisk:
+                def __init__(self, fh):
+                    self.fh = fh
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    self.fh.close()
+
+                def write(self, text):
+                    self.fh.write(text[:1])
+                    raise OSError(28, "No space left on device")
+
+                def close(self):
+                    self.fh.close()
+
+            def opener(path, *args, **kwargs):
+                fh = real_open(path, *args, **kwargs)
+                return FullDisk(fh) if os.path.basename(path).startswith(".ids.txt.") else fh
+
+            with mock.patch.object(asm, "open", opener, create=True):
+                result = run_main(["--ws", d, "--out", out, "--ids-out", ids_out])
+            self.assertEqual(result, (1, "", f"assemble: cannot write {ids_out}: No space left on device\n"))
+            self.assert_old_and_no_temp(d, out, ids_out)
+
+    def test_a_successful_run_leaves_umask_mode_and_no_temp(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_ws(d)
+            out, ids_out = os.path.join(d, "adjudication.json"), os.path.join(d, "ids.txt")
+            mask = os.umask(0)
+            os.umask(mask)
+            self.assertEqual(run_main(["--ws", d, "--out", out, "--ids-out", ids_out])[0], 0)
+            for path in (out, ids_out):
+                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o666 & ~mask)
+            with open(out, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertEqual(text, json.dumps(json.loads(text), indent=2, ensure_ascii=False))
+            with open(ids_out, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "US-01-AC2a\nUS-16\nUS-16-AC1a\nUS-16-AC1b\n")
+            self.assertEqual([n for n in os.listdir(d) if n.endswith(".tmp")], [])
 
 
 if __name__ == "__main__":
