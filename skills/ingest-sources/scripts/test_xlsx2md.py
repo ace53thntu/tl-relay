@@ -1002,6 +1002,29 @@ class Xlsx2MdTest(unittest.TestCase):
             self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", os.path.join(self.tmp.name, "w.md")])),
                              "xlsx2md: w.xlsx: boom")
 
+    def test_an_unopenable_central_directory_stops_with_one_line(self):
+        cases = [
+            ("v9", lambda b, i: struct.pack_into("<H", b, i + 6, 90), "zip file version 9.0"),
+            ("bn", lambda b, i: (struct.pack_into("<H", b, i + 8, struct.unpack_from("<H", b, i + 8)[0] | 0x800),
+                                 b.__setitem__(i + 46, 0xFF)),
+             "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"),
+        ]
+        for stem, patch, reason in cases:
+            path = os.path.join(self.tmp.name, f"{stem}.xlsx")
+            out = os.path.join(self.tmp.name, f"{stem}.md")
+            make_xlsx(path, [("Summary", [["x"]])])
+            with open(path, "rb") as fh:
+                b = bytearray(fh.read())
+            patch(b, b.find(b"PK\x01\x02"))
+            with open(path, "wb") as fh:
+                fh.write(bytes(b))
+            for entry, run in (("read_sheet", lambda: x.read_sheet(path)),
+                               ("--list", lambda: x.main([path, "--list"])),
+                               ("--out", lambda: x.main([path, "--out", out]))):
+                with self.subTest(stem=stem, entry=entry):
+                    self.assertEqual(self.stop_text(run), f"xlsx2md: {stem}.xlsx: {reason}")
+            self.assertFalse(os.path.exists(out))
+
 
 if __name__ == "__main__":
     unittest.main()
