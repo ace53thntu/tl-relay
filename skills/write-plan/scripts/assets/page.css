@@ -50,6 +50,7 @@ nav#toc li.task { padding-left: 1.25rem; }
 .copy { position: absolute; top: .4rem; right: .5rem; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid var(--border); padding: .35rem .7rem; text-align: left; vertical-align: top; }
+td code, th code { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
 th { background: var(--card); }
 span[data-lang] { display: none; }
 html[data-lang="en"] span[data-lang="en"] { display: inline; }

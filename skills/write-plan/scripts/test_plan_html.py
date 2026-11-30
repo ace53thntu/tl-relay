@@ -391,3 +391,10 @@ class FixWaveAssetsTest(unittest.TestCase):
 
     def test_apply_sets_the_root_lang(self):
         self.assertIn('root.setAttribute("lang", code);', self.js)
+
+    def test_table_cell_code_stays_on_one_line(self):
+        self.assertRegex(
+            self.css,
+            r"td code, th code \{[^}]*overflow-wrap: normal;[^}]*word-break: normal;"
+            r"[^}]*white-space: nowrap;",
+        )
