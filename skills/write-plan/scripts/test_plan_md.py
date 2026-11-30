@@ -163,6 +163,19 @@ class FixWaveInlineTest(unittest.TestCase):
         self.assertEqual(render_inline("a \x007\x00 b"), "a �7� b")
         self.assertEqual(render_inline("`a` \x000\x00"), "<code>a</code> �0�")
 
+    def test_network_path_links_render_their_source_as_text(self):
+        for src in (
+            "[a](//host/p)", "[a](///host/p)", r"[a](\\host\p)", r"[a](/\host)", r"[a](\/host)",
+        ):
+            self.assertEqual(render_inline(src), src)
+
+    def test_empty_link_renders_its_source_as_text(self):
+        self.assertEqual(render_inline("[s]()"), "[s]()")
+
+    def test_single_slash_and_inner_double_slash_links_stay_links(self):
+        for url in ("/a/b", "a//b", "https://h//p"):
+            self.assertEqual(render_inline(f"[s]({url})"), f'<a href="{url}">s</a>')
+
 
 if __name__ == "__main__":
     unittest.main()
