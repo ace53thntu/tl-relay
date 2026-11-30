@@ -1,9 +1,12 @@
+import hashlib
 import importlib.util
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 PYPDF = importlib.util.find_spec("pypdf") is not None
@@ -62,6 +65,79 @@ class Pdf2MdTest(unittest.TestCase):
                     with self.assertRaises(SystemExit) as cm:
                         pdf2md.main([path, "--out", out])
                     self.assertEqual(cm.exception.code, f"pdf2md: cannot write {out}: {reason}")
+
+    def run_main(self, path, opener):
+        out = os.path.join(os.path.dirname(path), "t.md")
+        with mock.patch("builtins.open", opener), mock.patch("io.open", opener):
+            self.assertEqual(pdf2md.main([path, "--out", out]), 0)
+        with open(out, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_main_opens_the_pdf_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.pdf")
+            make_pdf(path, ["Hello design"])
+            real_open = open
+            seen = []
+
+            def opener(file, *args, **kwargs):
+                if file == path:
+                    seen.append(file)
+                return real_open(file, *args, **kwargs)
+
+            self.run_main(path, opener)
+            self.assertEqual(len(seen), 1)
+
+    def test_the_stamp_names_the_bytes_converted_when_the_file_changes(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, other = os.path.join(d, "t.pdf"), os.path.join(d, "other.pdf")
+            make_pdf(path, ["Hello design"])
+            make_pdf(other, ["Changed page"])
+            with open(path, "rb") as fh:
+                want = hashlib.sha256(fh.read()).hexdigest()
+            real_open = open
+            state = {"done": False}
+
+            def opener(file, mode="r", *args, **kwargs):
+                if file == path and "b" in mode and not state["done"]:
+                    state["done"] = True
+                    with real_open(file, "rb") as fh:
+                        data = fh.read()
+                    os.replace(other, path)
+                    return io.BytesIO(data)
+                return real_open(file, mode, *args, **kwargs)
+
+            text = self.run_main(path, opener)
+            self.assertIn(f"sha256 `{want}`", text)
+            self.assertIn("Hello design", text)
+            self.assertNotIn("Changed page", text)
+
+    def test_an_unreadable_pdf_stops_with_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "dir.pdf")
+            os.mkdir(folder)
+            for path, reason in ((os.path.join(d, "missing.pdf"), "No such file or directory"),
+                                 (folder, "Is a directory")):
+                with self.subTest(path=path):
+                    with self.assertRaises(SystemExit) as cm:
+                        pdf2md.main([path, "--out", os.path.join(d, "t.md")])
+                    self.assertEqual(cm.exception.code, f"pdf2md: {os.path.basename(path)}: {reason}")
+
+    def test_a_read_error_without_strerror_shows_its_text(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.pdf")
+            make_pdf(path, ["Hello design"])
+            real_open = open
+
+            def opener(file, *args, **kwargs):
+                if file == path:
+                    raise OSError("boom")
+                return real_open(file, *args, **kwargs)
+
+            with mock.patch("builtins.open", opener), mock.patch("io.open", opener):
+                with self.assertRaises(SystemExit) as cm:
+                    pdf2md.main([path, "--out", os.path.join(d, "t.md")])
+            self.assertEqual(cm.exception.code, "pdf2md: t.pdf: boom")
 
 
 class BrokenPypdfTest(unittest.TestCase):
