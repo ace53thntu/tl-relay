@@ -24,7 +24,7 @@ PREAMBLE = (
 )
 
 HOW_TO_RUN = (
-    '<section id="how-to-run"><h2>How to run this plan</h2>'
+    '<section id="how-to-run" lang="en"><h2>How to run this plan</h2>'
     "<p>Run the plan with <code>run-plan</code>, or paste one task's prompt into any "
     "coding agent, one task at a time, in order. Each task's steps hold its tests "
     "and commands.</p></section>"
@@ -47,6 +47,7 @@ _ctx = _Prose()
 def _wrap(en: str, other: str | None) -> str:
     if other is None:
         return f'<span class="untranslated" data-lang="{html.escape(_ctx.lang)}" lang="en">{en}</span>'
+    other = other.replace("<code>", '<code lang="en">')
     return f'<span data-lang="{html.escape(_ctx.lang)}">{other}</span>'
 
 
@@ -104,7 +105,7 @@ def _code(block: Block) -> str:
     lang = re.sub(r"[^A-Za-z0-9_+-]", "", block.lang.split(" ")[0])
     cls = f' class="language-{html.escape(lang, quote=True)}"' if lang else ""
     return (
-        '<div class="code"><button class="copy" type="button">Copy</button>'
+        '<div class="code" lang="en"><button class="copy" type="button">Copy</button>'
         f"<pre><code{cls}>{html.escape(block.text, quote=False)}</code></pre></div>"
     )
 
@@ -163,7 +164,7 @@ def _table(block: Block) -> str:
         "<tr>" + "".join(f"<td>{render_inline(c)}</td>" for c in r) + "</tr>" for r in rows
     )
     return (
-        f'<div class="table-wrap"><table><thead><tr>{th}</tr></thead>'
+        f'<div class="table-wrap" lang="en"><table><thead><tr>{th}</tr></thead>'
         f"<tbody>{body}</tbody></table></div>"
     )
 
@@ -233,7 +234,7 @@ def _body(
             out.append(f"<h{b.level}{id_attr}>{_prose(b.text)}</h{b.level}>")
             if is_task and tid in prompts:
                 out.append(
-                    '<button class="copy-prompt" type="button">Copy prompt</button>'
+                    '<button class="copy-prompt" type="button" lang="en">Copy prompt</button>'
                     f'<template class="prompt">{html.escape(prompts[tid])}</template>'
                 )
         elif in_task and _is_step(b):
@@ -275,7 +276,7 @@ def _toc(entries: list[tuple[str, str, bool]]) -> str:
         f'<li class="{"task" if t else "sec"}"><a href="#{i}">{_prose(text)}</a></li>'
         for i, text, t in entries
     )
-    return f'<nav id="toc"><h2>Contents</h2><ul>{items}</ul></nav>'
+    return f'<nav id="toc"><h2 lang="en">Contents</h2><ul>{items}</ul></nav>'
 
 
 def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
@@ -333,8 +334,8 @@ def _flow(steps: list) -> str:
 def _toggle() -> str:
     lang = html.escape(_ctx.lang)
     return (
-        '<div class="lang-toggle"><button type="button" data-set-lang="en">en</button>'
-        f'<button type="button" data-set-lang="{lang}">{lang}</button></div>'
+        '<div class="lang-toggle"><button type="button" data-set-lang="en" lang="en">en</button>'
+        f'<button type="button" data-set-lang="{lang}" lang="{lang}">{lang}</button></div>'
     )
 
 

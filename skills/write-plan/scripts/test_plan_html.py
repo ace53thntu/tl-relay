@@ -234,7 +234,7 @@ class ExtrasTest(unittest.TestCase):
         from plan_md import render_inline
         vi = next(iter(self.extras["translations"].values()))
         self.assertIn('data-lang="vi"', self.page)
-        self.assertIn(render_inline(vi), self.page)
+        self.assertIn(render_inline(vi).replace("<code>", '<code lang="en">'), self.page)
 
     def test_untranslated_block_is_marked_and_shows_english(self):
         self.assertIn('class="untranslated"', self.page)
@@ -397,3 +397,31 @@ class FixWaveAssetsTest(unittest.TestCase):
         self.assertIsNotNone(block)
         for declaration in ("overflow-wrap: normal;", "word-break: normal;", "white-space: nowrap;"):
             self.assertIn(declaration, block.group(1))
+
+
+class ChromeLangTest(unittest.TestCase):
+    def setUp(self):
+        import json
+        extras = json.loads((HERE / "fixtures" / "plan.extras.json").read_text())
+        prompts = plan_html.task_prompts(HERE / "fixtures" / "plan.md")
+        self.page = plan_html.render_page(FIXTURE, prompts=prompts, extras=extras)
+
+    def test_fixed_english_chrome_declares_english(self):
+        self.assertIn('<section id="how-to-run" lang="en">', self.page)
+        self.assertIn('<h2 lang="en">Contents</h2>', self.page)
+        self.assertEqual(self.page.count('<button class="copy-prompt" type="button" lang="en">'), 2)
+
+    def test_code_blocks_and_tables_declare_english(self):
+        self.assertEqual(self.page.count('<div class="code" lang="en">'), self.page.count("<pre"))
+        self.assertEqual(self.page.count('<div class="table-wrap" lang="en">'), self.page.count("<table"))
+        self.assertGreater(self.page.count("<table"), 0)
+
+    def test_inline_code_in_translated_prose_declares_english(self):
+        self.assertIn('<code lang="en">plan.md</code>', self.page)
+
+    def test_toggle_buttons_declare_their_language(self):
+        self.assertIn('<button type="button" data-set-lang="en" lang="en">en</button>', self.page)
+        self.assertIn('<button type="button" data-set-lang="vi" lang="vi">vi</button>', self.page)
+
+    def test_chrome_declares_english_without_extras(self):
+        self.assertIn('<section id="how-to-run" lang="en">', plan_html.render_page(FIXTURE))
