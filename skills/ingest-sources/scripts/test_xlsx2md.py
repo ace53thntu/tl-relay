@@ -838,6 +838,43 @@ class Xlsx2MdTest(unittest.TestCase):
     def test_the_real_member_limit_is_100000(self):
         self.assertEqual(x.MAX_MEMBERS, 100_000)
 
+    def unopenable_paths(self):
+        missing = os.path.join(self.tmp.name, "missing.xlsx")
+        folder = os.path.join(self.tmp.name, "dir.xlsx")
+        os.mkdir(folder)
+        cases = [(missing, "No such file or directory"), (folder, "Is a directory")]
+        noperm = os.path.join(self.tmp.name, "noperm.xlsx")
+        make_xlsx(noperm, [("S", [["No."]])])
+        os.chmod(noperm, 0)
+        if not os.access(noperm, os.R_OK):
+            cases.append((noperm, "Permission denied"))
+        return cases
+
+    def test_an_unopenable_path_stops_every_entry_point(self):
+        import gen_register as g
+        out, jsonl = os.path.join(self.tmp.name, "b.md"), os.path.join(self.tmp.name, "b.jsonl")
+        for path, reason in self.unopenable_paths():
+            runs = (lambda: x.main([path, "--out", out]),
+                    lambda: x.main([path, "--list"]),
+                    lambda: x.read_sheet(path),
+                    lambda: g.main([path, "--mint", "S", "--jsonl", jsonl]))
+            for i, run in enumerate(runs):
+                with self.subTest(path=os.path.basename(path), run=i):
+                    self.assertEqual(self.stop_text(run), f"xlsx2md: {os.path.basename(path)}: {reason}")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+
+    def test_an_open_error_without_strerror_shows_its_text(self):
+        path = self.package()
+        with mock.patch.object(x.zipfile, "ZipFile", side_effect=OSError("boom")):
+            self.assertEqual(self.stop_text(lambda: x.read_sheet(path)), "xlsx2md: b.xlsx: boom")
+
+    def test_an_os_error_after_the_package_opens_propagates(self):
+        path = self.package()
+        with mock.patch("builtins.print", side_effect=BrokenPipeError(32, "Broken pipe")):
+            with self.assertRaises(BrokenPipeError):
+                x.main([path, "--list"])
+
     @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
     def test_real_workbooks(self):
         raw = os.environ["INGEST_LIVE_DIR"]
