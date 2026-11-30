@@ -1745,6 +1745,35 @@ class ReviewPackageTests(Case):
         self.assertEqual((r.code, r.out), (1, ""))
         self.assertIn("No such file or directory", r.err)
 
+    def assert_refuses_plan_as_outfile(self, repo, base, head, *extra):
+        r = self.package(repo, base, head, *extra)
+        self.assertEqual((r.code, r.out), (2, ""))
+        self.assertEqual(r.err, "review-package: OUTFILE is the plan file: docs/plan.md\n")
+        self.assertEqual((repo / "docs" / "plan.md").read_bytes(), b"plan\n")
+
+    def test_outfile_that_is_the_plan_exits_2_and_keeps_the_plan(self):
+        repo, base, mid, head = self.history()
+        os.link(repo / "docs" / "plan.md", repo / "hard.md")
+        for out in (repo / "docs" / "plan.md", "docs/plan.md", "./docs/plan.md", "hard.md"):
+            with self.subTest(out=out):
+                self.write(repo / "docs" / "plan.md", "plan\n")
+                self.assert_refuses_plan_as_outfile(repo, base, head, out)
+
+    @unittest.skipUnless(CAN_SYMLINK, "cannot create symlinks")
+    def test_outfile_symlinked_to_the_plan_exits_2(self):
+        repo, base, mid, head = self.history()
+        (repo / "soft.md").symlink_to(repo / "docs" / "plan.md")
+        self.assert_refuses_plan_as_outfile(repo, base, head, "soft.md")
+
+    def test_default_package_hard_linked_to_the_plan_exits_2(self):
+        repo, base, mid, head = self.history()
+        first = self.package(repo, base, head)
+        self.assertEqual(first.code, 0, first.err)
+        package = next((self.sdd(repo) / "plan").glob("review-*.diff"))
+        package.unlink()
+        os.link(repo / "docs" / "plan.md", package)
+        self.assert_refuses_plan_as_outfile(repo, base, head)
+
 
 if __name__ == "__main__":
     unittest.main()
