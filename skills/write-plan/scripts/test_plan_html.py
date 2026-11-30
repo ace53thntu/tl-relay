@@ -392,11 +392,20 @@ class FixWaveAssetsTest(unittest.TestCase):
     def test_apply_sets_the_root_lang(self):
         self.assertIn('root.setAttribute("lang", code);', self.js)
 
+    def test_apply_sets_the_title_from_the_visible_h1(self):
+        self.assertIn('var h1 = document.querySelector("main h1");', self.js)
+        self.assertIn("h1.querySelector('span[data-lang=\"' + code + '\"]') || h1", self.js)
+        self.assertIn("if (shown) document.title = shown.textContent.trim();", self.js)
+
     def test_table_cell_code_stays_on_one_line(self):
         block = re.search(r"td code, th code \{([^}]*)\}", self.css)
         self.assertIsNotNone(block)
         for declaration in ("overflow-wrap: normal;", "word-break: normal;", "white-space: nowrap;"):
             self.assertIn(declaration, block.group(1))
+
+    def test_toggle_buttons_show_the_language_name(self):
+        self.assertIn('new Intl.DisplayNames([code], { type: "language" }).of(code)', self.js)
+        self.assertIn("name.charAt(0).toLocaleUpperCase(code) + name.slice(1)", self.js)
 
 
 class ChromeLangTest(unittest.TestCase):

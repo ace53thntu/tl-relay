@@ -26,12 +26,22 @@ document.addEventListener("click", function (event) {
   var root = document.documentElement;
   if (!root.hasAttribute("data-lang")) return;
   var buttons = document.querySelectorAll("[data-set-lang]");
+  Array.prototype.forEach.call(buttons, function (b) {
+    var code = b.getAttribute("data-set-lang");
+    try {
+      var name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+      b.textContent = name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+    } catch (e) {}
+  });
   function apply(code) {
     root.setAttribute("data-lang", code);
     root.setAttribute("lang", code);
     Array.prototype.forEach.call(buttons, function (b) {
       b.setAttribute("aria-pressed", String(b.getAttribute("data-set-lang") === code));
     });
+    var h1 = document.querySelector("main h1");
+    var shown = h1 && (h1.querySelector('span[data-lang="' + code + '"]') || h1);
+    if (shown) document.title = shown.textContent.trim();
   }
   var saved = null;
   try { saved = localStorage.getItem("plan-lang"); } catch (e) {}
