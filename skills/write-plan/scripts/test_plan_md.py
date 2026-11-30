@@ -66,15 +66,23 @@ class InlineTest(unittest.TestCase):
         self.assertNotIn('"onmouseover', out)
         self.assertIn("&quot;", out)
 
-    def test_unsafe_link_scheme_renders_label_only(self):
-        self.assertEqual(render_inline("[x](javascript:alert(1))"), "x")
+    def test_unsafe_link_renders_its_source_as_text(self):
+        self.assertEqual(render_inline("[x](javascript:alert(1))"), "[x](javascript:alert(1))")
 
-    def test_link_url_holding_a_code_span_renders_label_only(self):
-        for url in ('`a"onmouseover=alert(1)//`', "`javascript:alert(1)`"):
-            out = render_inline(f"[x]({url})")
-            self.assertNotIn("<a ", out)
-            self.assertNotIn("href=", out)
-            self.assertNotIn("onmouseover=", out)
+    def test_link_url_holding_a_code_span_renders_its_source_as_text(self):
+        self.assertEqual(
+            render_inline("[x](`javascript:alert(1)`)"), "[x](<code>javascript:alert(1)</code>)"
+        )
+        out = render_inline('[x](`a"onmouseover=alert(1)//`)')
+        self.assertEqual(out, '[x](<code>a"onmouseover=alert(1)//</code>)')
+        self.assertNotIn("<a ", out)
+
+    def test_bold_cannot_pair_across_a_rejected_link(self):
+        self.assertEqual(render_inline("**[a**](javascript:x) b"), "**[a**](javascript:x) b")
+        self.assertEqual(render_inline("[**a**](javascript:x)"), "[**a**](javascript:x)")
+        self.assertEqual(
+            render_inline("**see [x](javascript:y)**"), "<strong>see [x](javascript:y)</strong>"
+        )
 
     def test_safe_link_targets_stay_links(self):
         for url in ("https://a.b/c?d=1&e=2", "http://a", "#top", "../x.md", "x.md"):

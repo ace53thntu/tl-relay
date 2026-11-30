@@ -365,7 +365,7 @@ def render_page(
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     title = next((b.text for b in blocks if b.kind == "heading" and b.level == 1), "Plan")
-    title_text = html.escape(title.replace("`", ""), quote=False)
+    title_text = html.escape(html.unescape(re.sub(r"<[^>]+>", "", render_inline(title))), quote=False)
     h1 = next((i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 1), None)
     first_h2 = next(
         (i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 2), len(blocks)

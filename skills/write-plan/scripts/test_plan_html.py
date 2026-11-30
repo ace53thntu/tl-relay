@@ -434,3 +434,13 @@ class ChromeLangTest(unittest.TestCase):
 
     def test_chrome_declares_english_without_extras(self):
         self.assertIn('<section id="how-to-run" lang="en">', plan_html.render_page(FIXTURE))
+
+
+class ServerTitleTest(unittest.TestCase):
+    def test_title_drops_inline_markup(self):
+        page = plan_html.render_page("# **Bold** [link](u) `code` plan\n")
+        self.assertIn("<title>Bold link code plan</title>", page)
+
+    def test_title_escapes_text_once(self):
+        page = plan_html.render_page("# a < b & `c<d>`\n")
+        self.assertIn("<title>a &lt; b &amp; c&lt;d&gt;</title>", page)
