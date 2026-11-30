@@ -636,7 +636,6 @@ class AssembleTest(unittest.TestCase):
                     self.assertEqual(run_main(["--ws", d, "--out", out, "--ids-out", ids_out]),
                                      (1, "", f"assemble: cannot write {bad}: {reason}\n"))
 
-
     def write_old(self, *paths):
         for path in paths:
             with open(path, "w", encoding="utf-8") as fh:

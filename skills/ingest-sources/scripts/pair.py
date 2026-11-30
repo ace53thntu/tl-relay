@@ -63,8 +63,8 @@ def write_outputs(outputs):
         if os.path.isdir(path):
             return path, os.strerror(errno.EISDIR)
     created = []
-    failure = None
     staged = []
+    done = False
     try:
         for path, text in outputs:
             tmp = os.path.join(os.path.dirname(path) or ".", f".{os.path.basename(path)}.{secrets.token_hex(4)}.tmp")
@@ -73,24 +73,22 @@ def write_outputs(outputs):
                     created.append(tmp)
                     fh.write(text)
             except OSError as e:
-                failure = (path, e.strerror or e)
-                break
+                return path, e.strerror or e
             staged.append((tmp, path))
-        if failure is None:
-            for tmp, path in staged:
-                try:
-                    os.replace(tmp, path)
-                except OSError as e:
-                    failure = (path, e.strerror or e)
-                    break
+        for tmp, path in staged:
+            try:
+                os.replace(tmp, path)
+            except OSError as e:
+                return path, e.strerror or e
+        done = True
     finally:
-        if failure is not None:
+        if not done:
             for tmp in created:
                 try:
                     os.remove(tmp)
                 except OSError:
                     pass
-    return failure
+    return None
 
 
 def main(argv=None):

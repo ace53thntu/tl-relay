@@ -250,6 +250,34 @@ class MainWriteErrorTest(unittest.TestCase):
             self.assertEqual(result, (1, "", f"pair: cannot write {unc}: No space left on device\n"))
             self.assert_old_and_no_temp(d, out, unc)
 
+    def test_an_interrupt_mid_write_leaves_no_temp(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, unc = os.path.join(d, "pairs.tsv"), os.path.join(d, "unclaimed.txt")
+            self.write_old(out, unc)
+            real_open = open
+
+            class Interrupted:
+                def __init__(self, fh):
+                    self.fh = fh
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    self.fh.close()
+
+                def write(self, text):
+                    raise KeyboardInterrupt
+
+            def opener(path, *args, **kwargs):
+                fh = real_open(path, *args, **kwargs)
+                return Interrupted(fh) if os.path.basename(path).startswith(".unclaimed.txt.") else fh
+
+            with mock.patch.object(pr, "open", opener, create=True):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.run_main(d, out, unc)
+            self.assert_old_and_no_temp(d, out, unc)
+
     def test_a_successful_run_leaves_umask_mode_and_no_temp(self):
         with tempfile.TemporaryDirectory() as d:
             out, unc = os.path.join(d, "pairs.tsv"), os.path.join(d, "unclaimed.txt")
