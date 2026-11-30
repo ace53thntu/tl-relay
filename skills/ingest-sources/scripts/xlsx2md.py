@@ -135,7 +135,7 @@ def open_package(source, name=None):
     try:
         try:
             z = zipfile.ZipFile(source)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, NotImplementedError) as e:
             raise SystemExit(f"xlsx2md: {name}: {getattr(e, 'strerror', None) or e}")
         with z:
             n = len(z.infolist())
