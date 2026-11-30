@@ -465,3 +465,24 @@ class EmptyItemTest(unittest.TestCase):
     def test_empty_item_after_a_step_renders(self):
         page = plan_html.render_page("# P\n\n## Task 1: x\n\n- [ ] **Step 1: a**\n- \n")
         self.assertIn("<strong>Step 1: a</strong></p><ul><li></li></ul></div>", page)
+
+    def test_nested_empty_item_is_a_nested_list(self):
+        for nested in ("  - ", "  -", "  *"):
+            page = plan_html.render_page(f"# P\n\n- a\n{nested}\n")
+            self.assertIn("<ul><li>a<ul><li></li></ul></li></ul>", page)
+        self.assertIn("<li>a<ol><li></li></ol></li>", plan_html.render_page("# P\n\n- a\n  1. \n"))
+        page = plan_html.render_page("# P\n\n- a\n  -\n  b\n")
+        self.assertIn("<li>a<ul><li></li></ul><p>b</p></li>", page)
+
+    def test_nested_empty_item_stays_out_of_a_step_title(self):
+        page = plan_html.render_page("# P\n\n## Task 1: x\n\n- [ ] **Step 1: a**\n  - \n")
+        self.assertIn("<strong>Step 1: a</strong></p><ul><li></li></ul></div>", page)
+
+    def test_bare_bullet_is_an_item(self):
+        self.assertIn("<ul><li></li></ul>", plan_html.render_page("# P\n\n-\n"))
+        page = plan_html.render_page("# P\n\n- a\n-\n- b\n")
+        self.assertIn("<ul><li>a</li><li></li><li>b</li></ul>", page)
+
+    def test_bare_number_and_bullet_inside_prose_stay_text(self):
+        self.assertIn("<li>see 5.</li>", plan_html.render_page("# P\n\n- see\n  5.\n"))
+        self.assertIn("<p>x\n-\ny</p>", plan_html.render_page("# P\n\nx\n-\ny\n"))

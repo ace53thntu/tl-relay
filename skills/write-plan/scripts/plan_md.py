@@ -10,7 +10,7 @@ from dataclasses import dataclass
 FENCE = re.compile(r"^(`{3,}|~{3,})\s*(.*)$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 RULE = re.compile(r"^---+\s*$")
-ITEM = re.compile(r"^(?:[-*]|\d+\.)\s+(.*)$")
+ITEM = re.compile(r"^(?:(?:[-*]|\d+\.)\s+(.*)|[-*])$")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 BOLD = re.compile(r"(?<![A-Za-z0-9])\*\*(?=\S)(.+?)(?<=\S)\*\*", re.DOTALL)
 CELL_TOKEN = re.compile(r"\\\||`[^`]*`|\||[^\\|`]+|.")
@@ -51,7 +51,7 @@ def split_frontmatter(markdown: str) -> tuple[dict[str, object], str, int]:
 def _is_starter(line: str) -> bool:
     return bool(
         FENCE.match(line) or HEADING.match(line) or RULE.match(line)
-        or ITEM.match(line) or line.startswith(("|", ">"))
+        or (ITEM.match(line) and len(line) > 1) or line.startswith(("|", ">"))
     )
 
 
@@ -79,7 +79,7 @@ def _parse_list(lines: list[str], i: int) -> tuple[list[str], int]:
         cur = lines[i]
         match = ITEM.match(cur)
         if match:
-            items.append(match.group(1))
+            items.append(match.group(1) or "")
             i += 1
             continue
         nxt = i + 1

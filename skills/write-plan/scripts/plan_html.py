@@ -115,7 +115,7 @@ def _is_wrap_line(line: str) -> bool:
     text = line.strip()
     return bool(
         line.startswith((" ", "\t")) and text and not text.startswith(("|", ">"))
-        and not (FENCE.match(text) or HEADING.match(text) or RULE.match(text) or ITEM.match(text))
+        and not (FENCE.match(text) or HEADING.match(text) or RULE.match(text) or ITEM.match(line.lstrip()))
     )
 
 
