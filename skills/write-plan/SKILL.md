@@ -187,6 +187,15 @@ git commit -m "feat: add slugify"
 - No later task in another module consumes an interface this task produces.
 - The task touches no auth, secrets, payment or data-migration code. A schema migration is its own `sonnet` task, before the slice that uses it.
 
+A knowledge-page task follows its own rules, and the five rules above do not apply to it. Mark it `opencode` when all of these hold:
+
+- The workspace config has `implementers.opencode`, and the task's repo is in `implementers.opencode.repos`.
+- The task's only `Create:` or `Modify:` entries are one page in that repo's knowledge directory and its `log.md` line.
+- The page is generated or verified from code that already exists.
+- The proving command is the repo's knowledge lint.
+
+Its brief names the page, the pinned SHAs and the code to read. It carries no verdict on any claim: the knowledge lane in `route-subagents` builds the fact sheet at run time. A task that also changes code follows the five rules above.
+
 ## Step content
 
 Judge a step by one question: can the implementer write exactly one reasonable thing from it? A step must be unambiguous, not complete. Include only what removes the ambiguity.
