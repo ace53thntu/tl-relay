@@ -375,11 +375,13 @@ def render_page(
     first_h2 = next(
         (i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 2), len(blocks)
     )
+    if h1 is not None and h1 > first_h2:
+        h1 = None
     start = 0 if h1 is None else h1 + 1
     intro = blocks[start:first_h2]
     used: set[str] = set()
     main, toc = _body(blocks[first_h2:], used, prompts or {})
-    head = f"<h1>{_prose(title)}</h1>" if h1 is not None else ""
+    head = _blocks(blocks[:h1]) + f"<h1>{_prose(title)}</h1>" if h1 is not None else ""
     goal = next((i for i, b in enumerate(intro) if b.text.lstrip().startswith("**Goal")), None)
     cut = len(intro) if goal is None else goal + 1
     intro_html = _blocks(intro[:cut]) + _flow(flow) + _blocks(intro[cut:])

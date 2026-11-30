@@ -537,3 +537,20 @@ class NulTest(unittest.TestCase):
 class TableRowPageTest(unittest.TestCase):
     def test_separator_only_table_renders_a_header_cell(self):
         self.assertIn("<th>---</th>", plan_html.render_page("# P\n\n|---|\n"))
+
+
+class TitlePlacementTest(unittest.TestCase):
+    def test_blocks_before_the_title_come_before_it(self):
+        page = plan_html.render_page("lead\n\n# P\n\nintro\n\n## A\n")
+        self.assertIn("<p>lead</p><h1>P</h1><p>intro</p>", page)
+
+    def test_h1_after_the_first_h2_prints_once_in_place(self):
+        page = plan_html.render_page("x\n\n## A\n\n# P\n\ny\n")
+        self.assertEqual(page.count("<h1>"), 1)
+        self.assertIn("<main><p>x</p>", page)
+        self.assertIn('<h2 id="a">A</h2><h1>P</h1><p>y</p>', page)
+        self.assertIn("<title>P</title>", page)
+
+    def test_second_h1_before_the_first_h2_stays_in_the_intro(self):
+        page = plan_html.render_page("# P\n\ni\n\n# Q\n\n## A\n")
+        self.assertIn("<h1>P</h1><p>i</p><h1>Q</h1>", page)
