@@ -10,7 +10,7 @@ try:
 except ImportError:
     lzma = None
 
-UNPACK_ERRORS = (zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError)
+UNPACK_ERRORS = (zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError, ValueError)
 if lzma:
     UNPACK_ERRORS += (lzma.LZMAError,)
 
