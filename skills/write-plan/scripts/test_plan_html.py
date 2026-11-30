@@ -402,6 +402,9 @@ class FixWaveAssetsTest(unittest.TestCase):
         for declaration in ("overflow-wrap: normal;", "word-break: normal;", "white-space: nowrap;"):
             self.assertIn(declaration, block.group(1))
 
+    def test_toggle_buttons_show_the_language_name(self):
+        self.assertIn('new Intl.DisplayNames([code], { type: "language" }).of(code)', self.js)
+
 
 class ChromeLangTest(unittest.TestCase):
     def setUp(self):

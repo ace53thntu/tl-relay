@@ -26,6 +26,10 @@ document.addEventListener("click", function (event) {
   var root = document.documentElement;
   if (!root.hasAttribute("data-lang")) return;
   var buttons = document.querySelectorAll("[data-set-lang]");
+  Array.prototype.forEach.call(buttons, function (b) {
+    var code = b.getAttribute("data-set-lang");
+    try { b.textContent = new Intl.DisplayNames([code], { type: "language" }).of(code); } catch (e) {}
+  });
   function apply(code) {
     root.setAttribute("data-lang", code);
     root.setAttribute("lang", code);
