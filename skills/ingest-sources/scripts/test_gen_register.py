@@ -209,7 +209,6 @@ class WriteErrorTest(unittest.TestCase):
             jsonl, page = os.path.join(d, "r.jsonl"), os.path.join(d, "no", "r.md")
             self.assertEqual(self.run_main(jsonl, page), f"gen_register: cannot write {page}: No such file or directory")
 
-
     def test_a_page_without_its_companions_leaves_the_jsonl_alone(self):
         with tempfile.TemporaryDirectory() as d:
             jsonl, page = os.path.join(d, "r.jsonl"), os.path.join(d, "r.md")
