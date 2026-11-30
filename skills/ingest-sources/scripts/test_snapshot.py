@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import snapshot as sn
+from test_digest import patch_first_entry
 
 st = sn.st
 
@@ -274,6 +275,28 @@ class SnapshotTest(unittest.TestCase):
                 self.assertEqual(st.load(st.index_path(self.root, "demo")), before)
                 self.assertFalse(os.path.exists(
                     os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "many.xlsx")))
+
+    def test_an_unopenable_central_directory_is_refused_and_nothing_is_recorded(self):
+        import zipfile
+        cases = [
+            ({"version": 90}, "snapshot: package cannot be opened (zip file version 9.0)\n"),
+            ({"bad_name": True}, "snapshot: package cannot be opened ('utf-8' codec can't decode byte 0xff "
+                                 "in position 0: invalid start byte)\n"),
+        ]
+        p = os.path.join(self.tmp.name, "cd.xlsx")
+        before = st.load(st.index_path(self.root, "demo"))
+        for patch, message in cases:
+            with zipfile.ZipFile(p, "w") as z:
+                z.writestr("xl/workbook.xml", b"<w/>")
+            patch_first_entry(p, **patch)
+            for extra in ((), ("--check",)):
+                with self.subTest(message=message, extra=extra):
+                    code, _ = self.run_cli(p, extra=extra)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(self.last_stderr, message)
+                    self.assertEqual(st.load(st.index_path(self.root, "demo")), before)
+                    self.assertFalse(os.path.exists(
+                        os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "cd.xlsx")))
 
 
 if __name__ == "__main__":
