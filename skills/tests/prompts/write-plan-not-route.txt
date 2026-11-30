@@ -1,0 +1,2 @@
+expect: route-subagents
+The task list is already done and approved, I just need one answer: which model tier and what effort level should each of the helper agents run on? Keep it short, no need to touch the list.

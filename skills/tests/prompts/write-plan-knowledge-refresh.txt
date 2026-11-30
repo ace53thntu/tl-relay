@@ -1,0 +1,2 @@
+expect: write-plan
+We signed off the requirements to bring the billing service docs folder back in line with what the code does now. Before anybody starts, can you lay out the task breakdown step by step, and say who takes each task?
