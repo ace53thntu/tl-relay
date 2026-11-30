@@ -285,8 +285,7 @@ def _toc(entries: list[tuple[str, str, bool]]) -> str:
 
 
 def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
-    original = plan_path.read_text(encoding="utf-8")
-    markdown = original.replace("\x00", "�")
+    markdown = plan_path.read_text(encoding="utf-8").replace("\x00", "�")
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     lines = markdown.split("\n")
@@ -307,18 +306,14 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     ids = list(_card_heads(blocks).values())
     prompts: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
-        source = plan_path
-        if markdown != original:
-            source = pathlib.Path(tmp) / "plan.md"
-            source.write_text(markdown, encoding="utf-8")
         for tid in dict.fromkeys(ids):
             out = pathlib.Path(tmp) / "brief.md"
             run = subprocess.run(
-                ["bash", str(TASK_BRIEF), str(source), tid, str(out)],
+                ["bash", str(TASK_BRIEF), str(plan_path), tid, str(out)],
                 capture_output=True, text=True,
             )
             if run.returncode != 0:
-                raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip().replace(str(source), str(plan_path))}")
+                raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip()}")
             prompts[tid] = (
                 PREAMBLE + "\n\n## Global Constraints\n\n" + constraints + "\n\n"
                 + out.read_text(encoding="utf-8")

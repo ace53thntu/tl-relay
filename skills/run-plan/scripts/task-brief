@@ -119,7 +119,8 @@ END {
 }
 AWK
 
-if TASK_BRIEF_PLAN=$plan awk -v n="$wanted" "$extract" "$plan" >"$brief"; then
+if LC_ALL=C tr '\000' '\377' <"$plan" | LC_ALL=C sed $'s/\377/\357\277\275/g' |
+  TASK_BRIEF_PLAN=$plan awk -v n="$wanted" "$extract" >"$brief"; then
   awk_status=0
 else
   awk_status=$?

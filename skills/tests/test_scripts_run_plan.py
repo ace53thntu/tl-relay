@@ -1417,6 +1417,26 @@ class TaskBriefTests(Case):
         self.assertIn("No such file or directory", r.err)
         self.assertFalse(out.exists())
 
+    def test_text_after_a_nul_stays_and_the_nul_becomes_u_fffd(self):
+        text = "### Task 3: x\na\x00b end é中\n\x00\nlast\n"
+        for locale in ("C", "C.UTF-8"):
+            with self.subTest(locale=locale):
+                self.env["LC_ALL"] = locale
+                probe = subprocess.run([self.bash, "-c", ":"], env=self.env, capture_output=True)
+                if probe.stderr:
+                    self.skipTest(f"{locale} is not installed")
+                self.assert_brief("3", text.replace("\x00", "�"), text)
+
+    def test_relative_plan_name_with_an_equals_sign_is_read(self):
+        self.plan("### Task 3: x\nbody\n", "a=b.md")
+        proc = subprocess.run(
+            [self.bash, str(SCRIPTS / "task-brief"), "a=b.md", "3", "out.md"],
+            cwd=self.plain, env=dict(self.env, PWD=str(self.plain)),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        )
+        self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+        self.assertEqual((self.plain / "out.md").read_text(), "### Task 3: x\nbody\n")
+
 
 class ReviewPackageTests(Case):
     def history(self):
