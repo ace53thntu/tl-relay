@@ -114,6 +114,13 @@ class FixWaveInlineTest(unittest.TestCase):
         self.assertEqual(render_inline("** a **"), "** a **")
         self.assertEqual(render_inline("**a ** b**"), "<strong>a ** b</strong>")
 
+    def test_bold_markers_in_a_link_url_stay_in_the_href(self):
+        self.assertEqual(render_inline("[a](http://x/**b**)"), '<a href="http://x/**b**">a</a>')
+
+    def test_bold_in_a_link_label_and_around_a_link_still_renders(self):
+        self.assertEqual(render_inline("[**a**](u)"), '<a href="u"><strong>a</strong></a>')
+        self.assertEqual(render_inline("**a [b](u) c**"), '<strong>a <a href="u">b</a> c</strong>')
+
 
 if __name__ == "__main__":
     unittest.main()

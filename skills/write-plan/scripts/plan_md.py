@@ -179,10 +179,11 @@ def render_inline(text: str) -> str:
         url = html.unescape(match.group(2))
         if "\x00" in url or not _safe_url(url):
             return match.group(1)
-        return f'<a href="{html.escape(url, quote=True)}">{match.group(1)}</a>'
+        spans.append(f'<a href="{html.escape(url, quote=True)}">')
+        return f"\x00{len(spans) - 1}\x00{match.group(1)}</a>"
 
     out = CODE_SPAN.sub(stash, html.escape(text, quote=False))
-    out = LINK.sub(link, BOLD.sub(r"<strong>\1</strong>", out))
+    out = BOLD.sub(r"<strong>\1</strong>", LINK.sub(link, out))
     return re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], out)
 
 
