@@ -140,6 +140,22 @@ class FixWaveInlineTest(unittest.TestCase):
         )
         self.assertEqual(render_inline("[`**x**`](u)"), '<a href="u"><code>**x**</code></a>')
 
+    def test_relative_and_upper_case_http_links_stay_links(self):
+        self.assertEqual(render_inline("[s](x.md#step:1)"), '<a href="x.md#step:1">s</a>')
+        self.assertEqual(render_inline("[s](HTTPS://a.b)"), '<a href="HTTPS://a.b">s</a>')
+        self.assertEqual(render_inline("[s](../a.md?q=a:b)"), '<a href="../a.md?q=a:b">s</a>')
+        self.assertNotIn("<a ", render_inline("[s](a\x01b)"))
+
+    def test_other_schemes_and_hidden_schemes_never_run(self):
+        import html
+        import re
+        for src in ("[s](JavaScript:x)", "[s](data:text/html,x)", "[s](mailto:a@b)"):
+            self.assertEqual(render_inline(src), src)
+        for src in ("[s](java&#9;script:x)", "[s](&#106;avascript:x)", "[s](javascript&colon;x)"):
+            for href in re.findall(r'href="([^"]*)"', render_inline(src)):
+                seen = re.sub(r"[\t\n\r]", "", html.unescape(href)).strip("".join(map(chr, range(0x21))))
+                self.assertNotRegex(seen, r"(?i)^javascript:")
+
 
 if __name__ == "__main__":
     unittest.main()
