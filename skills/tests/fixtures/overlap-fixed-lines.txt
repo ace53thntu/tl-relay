@@ -5,3 +5,4 @@ write-contract/scripts/fixtures/demo-lld.md	2e7e398a84c7a7fd3d74445be0237db99913
 debug-issue/tests/test-pressure-1.md	12af00ef4beed04e98324a76d971f94419a92b77311cf21629020e3449b8f457	Markdown table delimiter row
 review-change/SKILL.md	3db04f0ad944e3def1ec94e517ebb0b143134eb5f0ae22653d748a8d9b3c9471	Markdown table delimiter row
 write-plan/SKILL.md	1d780183a6b7ca1adea78af20a80beb1521dfd662ee6f43a53f88aa7b8c61d4b	Plan heading that run-plan, review-change and every plan rely on
+write-plan/scripts/fixtures/plan.md	1d780183a6b7ca1adea78af20a80beb1521dfd662ee6f43a53f88aa7b8c61d4b	Plan heading that run-plan, review-change and every plan rely on

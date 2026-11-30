@@ -1,0 +1,389 @@
+import contextlib, io, pathlib, re, tempfile, unittest
+import plan_html
+
+HERE = pathlib.Path(__file__).parent
+FIXTURE = (HERE / "fixtures" / "plan.md").read_text()
+
+
+class PageTest(unittest.TestCase):
+    def setUp(self):
+        self.page = plan_html.render_page(FIXTURE)
+
+    def test_title_comes_from_the_h1(self):
+        self.assertIn("<title>Demo Implementation Plan</title>", self.page)
+
+    def test_every_code_block_appears_escaped_byte_for_byte(self):
+        import html
+        from plan_md import parse_blocks, split_frontmatter
+        _, body, first = split_frontmatter(FIXTURE)
+        for b in parse_blocks(body, first):
+            if b.kind == "code":
+                self.assertIn(html.escape(b.text, quote=False), self.page)
+
+    def test_one_card_per_task_and_one_step_card_per_step(self):
+        self.assertEqual(self.page.count('class="task-card"'), 2)
+        self.assertEqual(self.page.count('class="step-card"'), 2)
+
+    def test_every_code_block_has_a_copy_button(self):
+        self.assertEqual(self.page.count('class="copy"'), self.page.count("<pre"))
+
+    def test_page_loads_nothing_external(self):
+        for needle in ("<script src=", "<link", "@import", "url(http"):
+            self.assertNotIn(needle, self.page)
+
+    def test_how_to_run_section_follows_the_toc(self):
+        self.assertLess(self.page.index('id="toc"'), self.page.index('id="how-to-run"'))
+
+    def test_theme_follows_the_viewer(self):
+        self.assertIn("prefers-color-scheme: dark", self.page)
+
+    def test_indented_fence_under_a_step_gets_its_own_pre_and_button(self):
+        md = "# T\n\n### Task 1: A\n\n- [ ] **Step 1: Run**\n  ```sh\n  ls <x>\n  ```\n"
+        page = plan_html.render_page(md)
+        self.assertEqual(page.count("<pre"), 1)
+        self.assertIn("ls &lt;x&gt;", page)
+        self.assertEqual(page.count('class="copy"'), 1)
+
+    def test_rule_renders_as_hr_and_nested_items_as_nested_ul(self):
+        page = plan_html.render_page("# T\n\n---\n\n- a\n  - b\n")
+        self.assertIn("<hr>", page)
+        self.assertIn("<li>a<ul><li>b</li></ul></li>", page)
+
+    def test_markup_in_text_never_reaches_attributes_or_raw_html(self):
+        page = plan_html.render_page('# T\n\n## A "q" <b>\n\ntext <script>x</script>\n')
+        self.assertNotIn("<script>x", page)
+        self.assertNotIn("<b>", page)
+
+
+class CliTest(unittest.TestCase):
+    def test_writes_html_beside_the_plan(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(FIXTURE)
+            self.assertEqual(plan_html.main([str(plan)]), 0)
+            self.assertTrue((pathlib.Path(d) / "p.html").read_text().startswith("<!doctype html>"))
+
+    def test_unterminated_fence_exits_2_naming_the_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text("# T\n\n```bash\nls\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(plan_html.main([str(plan)]), 2)
+            self.assertIn("line 3 never closes", err.getvalue())
+            self.assertFalse((pathlib.Path(d) / "p.html").exists())
+
+
+class PromptTest(unittest.TestCase):
+    def setUp(self):
+        self.prompts = plan_html.task_prompts(HERE / "fixtures" / "plan.md")
+
+    def test_one_prompt_per_task(self):
+        self.assertEqual(sorted(self.prompts), ["1", "2"])
+
+    def test_prompt_is_preamble_constraints_and_the_task_brief_text(self):
+        import subprocess
+        brief = HERE.parent.parent / "run-plan" / "scripts" / "task-brief"
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / "b.md"
+            subprocess.run(["bash", str(brief), str(HERE / "fixtures" / "plan.md"), "1", str(out)], check=True,
+                           capture_output=True)
+            self.assertTrue(self.prompts["1"].startswith(plan_html.PREAMBLE + "\n\n## Global Constraints\n\n"))
+            self.assertTrue(self.prompts["1"].endswith(out.read_text()))
+
+    def test_prompt_carries_the_constraints_body_only(self):
+        self.assertIn("- Tests run with **unittest**.", self.prompts["1"])
+        self.assertNotIn("### Task 2", self.prompts["1"].split("### Task 1")[0])
+
+    def test_each_task_card_has_a_copy_prompt_button_with_its_prompt(self):
+        import html
+        page = plan_html.render_page(FIXTURE, prompts=self.prompts)
+        self.assertEqual(page.count('class="copy-prompt"'), 2)
+        self.assertIn(html.escape(self.prompts["2"]), page)
+
+    def test_main_embeds_the_prompts(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(FIXTURE)
+            self.assertEqual(plan_html.main([str(plan)]), 0)
+            self.assertEqual((pathlib.Path(d) / "p.html").read_text().count('class="copy-prompt"'), 2)
+
+
+class WideningTest(unittest.TestCase):
+    PLAN = (
+        "# T\n\n## Global Constraints\n\n- c\n\n#### Task 2.1: c\n\n"
+        "### Task 3B: a\n\n- [x] **Step 1: done**\n\n"
+        "## Task A1: b\n\n- [X] **Step 1: also**\n\n"
+        "### Task: no id\n\n### Task notes\n\n### Tasks 4\n"
+    )
+
+    def test_checked_boxes_make_step_cards_without_the_checkbox(self):
+        page = plan_html.render_page(self.PLAN)
+        self.assertEqual(page.count('class="step-card"'), 2)
+        self.assertNotIn("[x]", page)
+        self.assertNotIn("[X]", page)
+        self.assertIn('<p class="step-title"><strong>Step 1: done</strong></p>', page)
+
+    def test_sibling_task_headings_of_any_level_and_id_shape_get_a_card_and_a_prompt(self):
+        page = plan_html.render_page(self.PLAN)
+        self.assertEqual(page.count('<section class="task-card">'), 3)
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(self.PLAN)
+            self.assertEqual(sorted(plan_html.task_prompts(plan)), ["2.1", "3B", "A1"])
+
+
+class BoundsTest(unittest.TestCase):
+    def test_constraints_stop_at_the_next_heading_of_any_level(self):
+        prompts = plan_html.task_prompts(HERE / "fixtures" / "plan.md")
+        self.assertNotIn("### Task 2", prompts["1"])
+        self.assertEqual(prompts["1"].count("### Task 1"), 1)
+
+    def test_subheading_inside_a_task_keeps_one_card_holding_the_step(self):
+        md = "# T\n\n## Task 1: a\n\n### Notes\n\n- [ ] **Step 1: go**\n"
+        page = plan_html.render_page(md)
+        self.assertEqual(page.count('<section class="task-card">'), 1)
+        card = page[page.index('<section class="task-card">'):]
+        self.assertLess(card.index('<div class="step-card">'), card.index("</section>"))
+
+    def test_nested_task_heading_has_no_card_prompt_or_task_brief_run(self):
+        md = "# T\n\n## Plan\n\n### Task 1: a\n\n#### Task 1.1: b\n\ntext\n"
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(md)
+            prompts = plan_html.task_prompts(plan)
+        self.assertEqual(list(prompts), ["1"])
+        page = plan_html.render_page(md, prompts=prompts)
+        self.assertEqual(page.count('<section class="task-card">'), 1)
+        self.assertEqual(page.count('<button class="copy-prompt"'), 1)
+
+
+class MissingBriefTest(unittest.TestCase):
+    def render_with(self, **patches):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(FIXTURE)
+            err = io.StringIO()
+            with mock.patch.multiple(plan_html, **patches), contextlib.redirect_stderr(err):
+                rc = plan_html.main([str(plan)])
+            return rc, err.getvalue(), (pathlib.Path(d) / "p.html").read_text()
+
+    def test_missing_task_brief_renders_without_prompts_and_warns(self):
+        rc, err, page = self.render_with(TASK_BRIEF=HERE / "no-such-task-brief")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("copy-prompt", page.replace(".copy-prompt", ""))
+        self.assertEqual(len(err.strip().splitlines()), 1)
+
+    def test_missing_bash_renders_without_prompts_and_warns(self):
+        from unittest import mock
+        with mock.patch.object(plan_html.shutil, "which", return_value=None):
+            rc, err, page = self.render_with(TASK_BRIEF=plan_html.TASK_BRIEF)
+        self.assertEqual(rc, 0)
+        self.assertEqual(page.count('<button class="copy-prompt"'), 0)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+
+
+class RoundTwoTest(unittest.TestCase):
+    def prompts_of(self, md):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text(md)
+            return plan_html.task_prompts(plan)
+
+    def test_deep_heading_inside_a_card_keeps_later_steps_in_it(self):
+        md = ("# T\n\n## Task 1: a\n\n- [ ] **Step 1: one**\n\n##### detail\n\n"
+              "- [ ] **Step 2: two**\n")
+        page = plan_html.render_page(md)
+        card = page[page.index('<section class="task-card">'):]
+        self.assertEqual(card.split("</section>")[0].count('class="step-card"'), 2)
+
+    def test_constraints_keep_their_subsections_but_stop_at_the_first_task(self):
+        md = ("# T\n\n## Global Constraints\n\n- top\n\n### Paths\n\nsub text\n\n"
+              "### Task 1: a\n\nx\n\n### Task 2: b\n\ny\n")
+        prompts = self.prompts_of(md)
+        for p in prompts.values():
+            self.assertIn("sub text", p.split("### Task")[0])
+        self.assertNotIn("### Task 2", prompts["1"])
+
+    def test_constraints_do_not_stop_at_a_rule(self):
+        md = "# T\n\n## Global Constraints\n\n- top\n\n---\n\nafter rule\n\n## Task 1: a\n"
+        self.assertIn("after rule", self.prompts_of(md)["1"].split("## Task 1")[0])
+
+    def test_deeper_task_with_an_unrelated_id_gets_its_own_card_and_prompt(self):
+        md = "# T\n\n## Plan\n\n### Task 1: a\n\nx\n\n#### Task 2: b\n\ny\n"
+        self.assertEqual(sorted(self.prompts_of(md)), ["1", "2"])
+        page = plan_html.render_page(md, prompts=self.prompts_of(md))
+        self.assertEqual(page.count('<section class="task-card">'), 2)
+
+    def test_deeper_task_with_a_sub_id_stays_in_the_card(self):
+        md = "# T\n\n## Plan\n\n### Task 1: a\n\n#### Task 1.1: b\n\n#### Task 1A: c\n"
+        self.assertEqual(list(self.prompts_of(md)), ["1"])
+
+
+class ExtrasTest(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.extras = json.loads((HERE / "fixtures" / "plan.extras.json").read_text())
+        self.page = plan_html.render_page(FIXTURE, extras=self.extras)
+
+    def test_flow_draws_one_box_per_step(self):
+        self.assertEqual(self.page.count('class="flow-step"'), len(self.extras["flow"]))
+
+    def test_translated_block_carries_both_languages(self):
+        from plan_md import render_inline
+        vi = next(iter(self.extras["translations"].values()))
+        self.assertIn('data-lang="vi"', self.page)
+        self.assertIn(render_inline(vi), self.page)
+
+    def test_untranslated_block_is_marked_and_shows_english(self):
+        self.assertIn('class="untranslated"', self.page)
+
+    def test_code_is_never_wrapped_in_a_language_span(self):
+        self.assertNotRegex(self.page, r'<span data-lang="vi">[^<]*<pre')
+
+    def test_flow_without_lang_has_no_toggle(self):
+        page = plan_html.render_page(FIXTURE, extras={"flow": [{"en": "Parse"}, {"en": "Render"}]})
+        self.assertEqual(page.count('class="flow-step"'), 2)
+        self.assertNotIn('class="lang-toggle"', page)
+
+    def test_no_extras_means_no_flow_and_no_toggle(self):
+        page = plan_html.render_page(FIXTURE)
+        self.assertNotIn('class="flow"', page)
+        self.assertNotIn('class="lang-toggle"', page)
+
+    def test_list_prose_prints_hash_and_text(self):
+        import json
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(plan_html.main([str(HERE / "fixtures" / "plan.md"), "--list-prose"]), 0)
+        units = json.loads(out.getvalue())
+        self.assertIn(next(iter(self.extras["translations"])), [u["hash"] for u in units])
+
+    def test_every_listed_unit_round_trips(self):
+        units = plan_html.prose_units(FIXTURE)
+        extras = {**self.extras, "translations": {h: "x " + h for h, _ in units}}
+        page = plan_html.render_page(FIXTURE, extras=extras)
+        self.assertNotIn('class="untranslated"', page)
+        for h, _ in units:
+            self.assertIn("x " + h, page)
+
+    def test_list_item_continuation_is_its_own_unit(self):
+        md = "# T\n\n## S\n\n- first line\n\n  second para\n"
+        texts = [t for _, t in plan_html.prose_units(md)]
+        self.assertIn("first line", texts)
+        self.assertIn("second para", texts)
+
+    def test_toc_entry_uses_the_heading_language_spans(self):
+        extras = {"flow": [], "lang": "vi", "translations": {}}
+        page = plan_html.render_page("# T\n\n## Sec\n", extras=extras)
+        self.assertEqual(page.count('<span class="untranslated" data-lang="vi">Sec</span>'), 2)
+
+    def test_lang_value_cannot_inject_markup(self):
+        with self.assertRaises(ValueError):
+            plan_html.render_page(FIXTURE, extras={"flow": [], "lang": '"><script>'})
+
+
+class ExtrasFixRoundTest(unittest.TestCase):
+    def run_main(self, extras_text):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            plan = tmp / "plan.md"
+            plan.write_text("# T\n\n## S\n\ntext\n")
+            extras = tmp / "e.json"
+            extras.write_text(extras_text)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = plan_html.main([str(plan), "--extras", str(extras)])
+            return code, err.getvalue(), (tmp / "plan.html").exists()
+
+    def test_html_tag_carries_data_lang_with_extras(self):
+        import json
+        extras = json.loads((HERE / "fixtures" / "plan.extras.json").read_text())
+        page = plan_html.render_page(FIXTURE, extras=extras)
+        self.assertIn('<html lang="en" data-lang="en">', page)
+
+    def test_html_tag_has_no_braces_without_extras(self):
+        page = plan_html.render_page(FIXTURE)
+        tag = re.search(r"<html[^>]*>", page).group(0)
+        self.assertNotIn("{", tag)
+        self.assertNotIn("}", tag)
+
+    def test_untranslated_has_a_visible_mark_rule(self):
+        self.assertIn(".untranslated", (HERE / "assets" / "page.css").read_text())
+
+    def test_non_object_extras_exit_2(self):
+        for text in ("[1]", '"vi"'):
+            code, err, wrote = self.run_main(text)
+            self.assertEqual(code, 2)
+            self.assertIn("extras must be a JSON object", err)
+            self.assertFalse(wrote)
+
+    def test_lang_en_is_rejected(self):
+        code, err, wrote = self.run_main('{"flow": [], "lang": "EN"}')
+        self.assertEqual((code, wrote), (2, False))
+        self.assertIn("lang", err)
+
+    def test_translations_must_be_string_object(self):
+        for text in ('{"lang": "vi", "translations": []}', '{"lang": "vi", "translations": {"a": 1}}'):
+            code, err, wrote = self.run_main(text)
+            self.assertEqual((code, wrote), (2, False))
+            self.assertIn("translations", err)
+
+
+def _task(body):
+    return "# T\n\n**Goal:** g\n\n## Tasks\n\n### Task 1: A\n\n" + body
+
+
+class FixWavePageTest(unittest.TestCase):
+    def test_wrapped_item_line_joins_the_first_line(self):
+        md = _task("- **Do a\n  thing** now\n")
+        page = plan_html.render_page(md)
+        self.assertIn("<li><strong>Do a thing</strong> now</li>", page)
+        self.assertIn("**Do a thing** now", [t for _, t in plan_html.prose_units(md)])
+
+    def test_nested_list_under_an_item_is_not_joined(self):
+        page = plan_html.render_page(_task("- top\n  - child\n"))
+        self.assertIn("<li>top<ul><li>child</li></ul></li>", page)
+
+    def test_consecutive_step_lines_each_open_a_card(self):
+        page = plan_html.render_page(
+            _task("- [ ] **Step 1: a**\n- [ ] **Step 2: b**\n  - note\n- [ ] **Step 3: c**\n")
+        )
+        self.assertEqual(page.count('class="step-card"'), 3)
+        self.assertIn("<ul><li>note</li></ul></div>", page)
+
+    def test_ordered_list_after_a_fence_keeps_its_number(self):
+        page = plan_html.render_page(_task("1. a\n\n```\nx\n```\n\n2. b\n\n7. c\n"))
+        self.assertIn('<ol start="2"><li>b</li></ol>', page)
+        self.assertIn("<ol><li>a</li></ol>", page)
+
+    def test_rule_between_tasks_sits_outside_the_step_card(self):
+        page = plan_html.render_page(_task("- [ ] **Step 1: a**\n\n---\n\n### Task 2: B\n"))
+        self.assertIn("</div><hr>", page)
+
+    def test_flow_arrow_is_not_inside_a_box(self):
+        page = plan_html.render_page(
+            "# T\n\n**Goal:** g\n\n## Tasks\n", extras={"flow": [{"en": "A"}, {"en": "B"}]}
+        )
+        self.assertIn('<div class="flow-item"><div class="flow-step">A</div></div>', page)
+        self.assertNotIn(".flow-step + .flow-step::before", page)
+
+
+class FixWaveAssetsTest(unittest.TestCase):
+    def setUp(self):
+        self.css = (plan_html.ASSETS / "page.css").read_text()
+        self.js = (plan_html.ASSETS / "page.js").read_text()
+
+    def test_inline_code_wraps_but_pre_code_does_not(self):
+        self.assertRegex(self.css, r"(?m)^code \{[^}]*overflow-wrap: anywhere")
+        self.assertRegex(self.css, r"\.code pre code \{[^}]*overflow-wrap: normal")
+
+    def test_table_wrap_shows_a_scroll_cue(self):
+        self.assertRegex(self.css, r"\.table-wrap \{[^}]*linear-gradient")
+
+    def test_toc_hides_the_not_translated_mark(self):
+        self.assertIn("nav#toc .untranslated::after { content: none; }", self.css)
+
+    def test_apply_sets_the_root_lang(self):
+        self.assertIn('root.setAttribute("lang", code);', self.js)
