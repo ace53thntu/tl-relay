@@ -966,7 +966,7 @@ class Xlsx2MdTest(unittest.TestCase):
         make_xlsx(path, [("Summary", [["x"]])])
         with open(path, "rb") as fh:
             b = bytearray(fh.read())
-        e = b.rfind(b"PK")
+        e = b.rfind(b"PK\x05\x06")
         off = struct.unpack_from("<I", b, e + 16)[0]
         struct.pack_into("<I", b, e + 16, off + e)
         with open(path, "wb") as fh:
@@ -974,6 +974,20 @@ class Xlsx2MdTest(unittest.TestCase):
         text = self.stop_text(lambda: x.main([path, "--out", out]))
         self.assertTrue(text.startswith("xlsx2md: neg.xlsx: part 'xl/workbook.xml' cannot be unpacked ("), text)
         self.assertTrue(text.endswith(")"), text)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_central_directory_past_its_offset_stops_with_one_line(self):
+        path = os.path.join(self.tmp.name, "bigcd.xlsx")
+        out = os.path.join(self.tmp.name, "bigcd.md")
+        make_xlsx(path, [("Summary", [["x"]])])
+        with open(path, "rb") as fh:
+            b = bytearray(fh.read())
+        e = b.rfind(b"PK\x05\x06")
+        struct.pack_into("<I", b, e + 12, e + 1000)
+        with open(path, "wb") as fh:
+            fh.write(bytes(b))
+        text = self.stop_text(lambda: x.main([path, "--out", out]))
+        self.assertTrue(text.startswith("xlsx2md: bigcd.xlsx"), text)
         self.assertFalse(os.path.exists(out))
 
     def test_a_read_error_without_strerror_shows_its_text(self):

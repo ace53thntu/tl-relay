@@ -135,8 +135,8 @@ def open_package(source, name=None):
     try:
         try:
             z = zipfile.ZipFile(source)
-        except OSError as e:
-            raise SystemExit(f"xlsx2md: {name}: {e.strerror or e}")
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"xlsx2md: {name}: {getattr(e, 'strerror', None) or e}")
         with z:
             n = len(z.infolist())
             if n > MAX_MEMBERS:
