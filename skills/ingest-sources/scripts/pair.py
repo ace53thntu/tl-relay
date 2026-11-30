@@ -78,12 +78,20 @@ def main(argv=None):
         print(f"pair: cannot read {path}: {e}", file=sys.stderr)
         return 1
     rows, unclaimed = pair(*registers)
-    with open(a.out, "w", encoding="utf-8") as fh:
-        fh.write("new_id\told_id\tkind\trule_changed\tratio\n")
-        for r in rows:
-            fh.write(f"{r['new_id']}\t{r['old_id']}\t{r['kind']}\t{r['rule_changed']}\t{r['ratio']}\n")
-    with open(a.unclaimed, "w", encoding="utf-8") as fh:
-        fh.write("".join(i + "\n" for i in unclaimed))
+    try:
+        with open(a.out, "w", encoding="utf-8") as fh:
+            fh.write("new_id\told_id\tkind\trule_changed\tratio\n")
+            for r in rows:
+                fh.write(f"{r['new_id']}\t{r['old_id']}\t{r['kind']}\t{r['rule_changed']}\t{r['ratio']}\n")
+    except OSError as e:
+        print(f"pair: cannot write {a.out}: {e.strerror or e}", file=sys.stderr)
+        return 1
+    try:
+        with open(a.unclaimed, "w", encoding="utf-8") as fh:
+            fh.write("".join(i + "\n" for i in unclaimed))
+    except OSError as e:
+        print(f"pair: cannot write {a.unclaimed}: {e.strerror or e}", file=sys.stderr)
+        return 1
     print(json.dumps({
         "paired_scenario": sum(r["kind"] == "scenario" for r in rows),
         "paired_similar": sum(r["kind"] == "similar" for r in rows),

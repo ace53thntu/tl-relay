@@ -169,5 +169,30 @@ class MainReadErrorTest(unittest.TestCase):
         self.assertEqual(len(tsv.splitlines()), 4)
 
 
+class MainWriteErrorTest(unittest.TestCase):
+    def run_main(self, d, out, unc):
+        old, new = os.path.join(d, "old.jsonl"), os.path.join(d, "new.jsonl")
+        for path, rows in ((old, OLD), (new, NEW)):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(r) + "\n" for r in rows))
+        so, se = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
+            code = pr.main(["--old", old, "--new", new, "--out", out, "--unclaimed", unc])
+        return code, so.getvalue(), se.getvalue()
+
+    def test_an_unwritable_output_stops_with_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "isdir")
+            os.mkdir(folder)
+            ok_out, ok_unc = os.path.join(d, "pairs.tsv"), os.path.join(d, "unclaimed.txt")
+            missing = os.path.join(d, "no", "x")
+            for out, unc, bad, reason in ((missing, ok_unc, missing, "No such file or directory"),
+                                          (folder, ok_unc, folder, "Is a directory"),
+                                          (ok_out, missing, missing, "No such file or directory")):
+                with self.subTest(bad=bad, second=bad == unc):
+                    self.assertEqual(self.run_main(d, out, unc),
+                                     (1, "", f"pair: cannot write {bad}: {reason}\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

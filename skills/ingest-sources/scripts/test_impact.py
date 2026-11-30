@@ -120,6 +120,22 @@ class ImpactTest(unittest.TestCase):
     def test_main_writes_a_header_only_tsv_for_an_ids_file_of_only_stars(self):
         self.assert_header_only("*\n**\n")
 
+    def test_main_reports_an_unwritable_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            ids = os.path.join(d, "ids.txt")
+            with open(ids, "w", encoding="utf-8") as fh:
+                fh.write("")
+            folder = os.path.join(d, "isdir")
+            os.mkdir(folder)
+            for out, reason in ((os.path.join(d, "no", "impact.tsv"), "No such file or directory"),
+                                (folder, "Is a directory")):
+                with self.subTest(out=out):
+                    so, se = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
+                        code = im.main(["--root", d, "--ids-file", ids, "--out", out])
+                    self.assertEqual((code, so.getvalue(), se.getvalue()),
+                                     (1, "", f"impact: cannot write {out}: {reason}\n"))
+
 
 if __name__ == "__main__":
     unittest.main()
