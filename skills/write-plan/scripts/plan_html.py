@@ -46,7 +46,7 @@ _ctx = _Prose()
 
 def _wrap(en: str, other: str | None) -> str:
     if other is None:
-        return f'<span class="untranslated" data-lang="{html.escape(_ctx.lang)}">{en}</span>'
+        return f'<span class="untranslated" data-lang="{html.escape(_ctx.lang)}" lang="en">{en}</span>'
     return f'<span data-lang="{html.escape(_ctx.lang)}">{other}</span>'
 
 

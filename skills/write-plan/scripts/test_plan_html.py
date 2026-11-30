@@ -239,6 +239,10 @@ class ExtrasTest(unittest.TestCase):
     def test_untranslated_block_is_marked_and_shows_english(self):
         self.assertIn('class="untranslated"', self.page)
 
+    def test_untranslated_span_declares_english(self):
+        self.assertIn('<span class="untranslated" data-lang="vi" lang="en">', self.page)
+        self.assertNotRegex(self.page, r'<span data-lang="vi" lang=')
+
     def test_code_is_never_wrapped_in_a_language_span(self):
         self.assertNotRegex(self.page, r'<span data-lang="vi">[^<]*<pre')
 
@@ -277,7 +281,7 @@ class ExtrasTest(unittest.TestCase):
     def test_toc_entry_uses_the_heading_language_spans(self):
         extras = {"flow": [], "lang": "vi", "translations": {}}
         page = plan_html.render_page("# T\n\n## Sec\n", extras=extras)
-        self.assertEqual(page.count('<span class="untranslated" data-lang="vi">Sec</span>'), 2)
+        self.assertEqual(page.count('<span class="untranslated" data-lang="vi" lang="en">Sec</span>'), 2)
 
     def test_lang_value_cannot_inject_markup(self):
         with self.assertRaises(ValueError):
@@ -387,3 +391,9 @@ class FixWaveAssetsTest(unittest.TestCase):
 
     def test_apply_sets_the_root_lang(self):
         self.assertIn('root.setAttribute("lang", code);', self.js)
+
+    def test_table_cell_code_stays_on_one_line(self):
+        block = re.search(r"td code, th code \{([^}]*)\}", self.css)
+        self.assertIsNotNone(block)
+        for declaration in ("overflow-wrap: normal;", "word-break: normal;", "white-space: nowrap;"):
+            self.assertIn(declaration, block.group(1))

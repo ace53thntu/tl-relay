@@ -100,6 +100,20 @@ class FixWaveInlineTest(unittest.TestCase):
     def test_bold_spans_a_line_break(self):
         self.assertEqual(render_inline("**a\nb**"), "<strong>a\nb</strong>")
 
+    def test_stray_bold_marker_does_not_pair_with_a_later_line(self):
+        self.assertEqual(render_inline("a ** b\nc **d**"), "a ** b\nc <strong>d</strong>")
+        self.assertEqual(render_inline("x **\n**y**"), "x **\n<strong>y</strong>")
+
+    def test_bold_does_not_open_inside_a_word(self):
+        self.assertEqual(
+            render_inline("2**8 bytes\nsee **Note**"), "2**8 bytes\nsee <strong>Note</strong>"
+        )
+        self.assertEqual(render_inline("(**a**)"), "(<strong>a</strong>)")
+
+    def test_bold_markers_next_to_spaces_stay_literal(self):
+        self.assertEqual(render_inline("** a **"), "** a **")
+        self.assertEqual(render_inline("**a ** b**"), "<strong>a ** b</strong>")
+
 
 if __name__ == "__main__":
     unittest.main()
