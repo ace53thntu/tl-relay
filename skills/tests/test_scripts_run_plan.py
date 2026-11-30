@@ -1250,6 +1250,27 @@ class TaskBriefTests(Case):
         self.assert_brief("3", text, text)
         self.assert_not_found("4", text)
 
+    def test_a_fence_line_with_an_info_string_does_not_close_a_fence(self):
+        for mark, info in (("```", "py"), ("~~~", " note"), ("~~~", "~ py")):
+            text = (
+                f"### Task 3: t\n{mark}\n{mark}{info}\n### Task 4: hidden\n{mark}\n"
+                f"### Task 5: five\n{mark}{info}\nx\n{mark}{mark[0]}\n"
+            )
+            with self.subTest(mark=mark, info=info):
+                self.assert_brief("3", text.split("### Task 5")[0], text)
+                self.assert_not_found("4", text)
+                self.assert_brief("5", "### Task 5" + text.split("### Task 5")[1], text)
+
+    def test_a_heading_after_a_fence_holding_an_info_string_line_ends_the_capture(self):
+        text = "### Task 3: t\n```\n```py\nx\n```\n## Notes\n```\ny\n```\n"
+        self.assert_brief("3", text.split("## Notes")[0], text)
+
+    def test_trailing_whitespace_still_closes_a_fence(self):
+        for tail in ("  ", "\t", "\r", " \r"):
+            text = f"### Task 3: t\n```py\n### Task 4: hidden\n```{tail}\n### Task 5: five\nx\n"
+            with self.subTest(tail=tail):
+                self.assert_brief("5", "### Task 5: five\nx\n", text)
+
     def test_unclosed_tilde_fence_hiding_a_task_heading_exits_4(self):
         plan, out, r = self.brief("3", "### Task 3: three\nbody\n~~~\n### Task 99: hidden\n")
         self.assertEqual((r.code, r.out), (4, ""))
@@ -1445,6 +1466,40 @@ class TaskBriefTests(Case):
         )
         self.assertEqual((proc.returncode, proc.stderr), (0, ""))
         self.assertEqual((self.plain / "out.md").read_text(), "### Task 3: x\nbody\n")
+
+    def assert_refuses_plan_as_outfile(self, task, out):
+        plan = self.plan()
+        r = self.run_script("task-brief", [plan, task, out], cwd=self.plain)
+        self.assertEqual((r.code, r.out), (2, ""))
+        self.assertEqual(r.err, f"task-brief: OUTFILE is the plan file: {plan}\n")
+        self.assertEqual(plan.read_bytes(), PLAN.encode())
+
+    def test_outfile_that_is_the_plan_exits_2_and_keeps_the_plan(self):
+        for task in ("3", "9"):
+            for out in (self.plain / "plan.md", "plan.md", "./plan.md"):
+                with self.subTest(task=task, out=out):
+                    self.assert_refuses_plan_as_outfile(task, out)
+
+    def test_outfile_hard_linked_to_the_plan_exits_2(self):
+        os.link(self.plan(), self.plain / "hard.md")
+        self.assert_refuses_plan_as_outfile("3", "hard.md")
+
+    def test_default_brief_hard_linked_to_the_plan_exits_2(self):
+        repo = self.repo()
+        plan = self.write(repo / "plan.md", PLAN)
+        self.assertEqual(self.run_script("task-brief", ["plan.md", "3"], cwd=repo).code, 0)
+        brief = self.sdd(repo) / "plan" / "task-3-brief.md"
+        brief.unlink()
+        os.link(plan, brief)
+        r = self.run_script("task-brief", ["plan.md", "3"], cwd=repo)
+        self.assertEqual((r.code, r.out), (2, ""))
+        self.assertEqual(r.err, "task-brief: OUTFILE is the plan file: plan.md\n")
+        self.assertEqual(plan.read_bytes(), PLAN.encode())
+
+    @unittest.skipUnless(CAN_SYMLINK, "cannot create symlinks")
+    def test_outfile_symlinked_to_the_plan_exits_2(self):
+        (self.plain / "soft.md").symlink_to(self.plan())
+        self.assert_refuses_plan_as_outfile("3", "soft.md")
 
 
 class ReviewPackageTests(Case):
