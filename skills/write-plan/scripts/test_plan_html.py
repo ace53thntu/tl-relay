@@ -498,3 +498,21 @@ class HeadingIdTest(unittest.TestCase):
         page = plan_html.render_page("# P\n\n## [a](x.md)\n\n## [a](y.md)\n")
         self.assertIn('<h2 id="a">', page)
         self.assertIn('<h2 id="a-2">', page)
+
+
+class NulTest(unittest.TestCase):
+    def test_code_block_shows_the_replacement_character(self):
+        page = plan_html.render_page("# P\n\n```\na\x00b\n```\n")
+        self.assertNotIn("\x00", page)
+        self.assertIn("<code>a�b</code>", page)
+
+    def test_prompt_given_to_the_page_holds_no_nul(self):
+        page = plan_html.render_page("# P\n\n## Task 1: x\n", prompts={"1": "a\x00b"})
+        self.assertNotIn("\x00", page)
+        self.assertIn('<template class="prompt">a�b</template>', page)
+
+    def test_prompt_keeps_the_text_after_a_nul(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "brief.md"
+            plan.write_text("# P\n\n## Task 1: x\n\nhi a\x00b end\n", encoding="utf-8")
+            self.assertIn("hi a�b end", plan_html.task_prompts(plan)["1"])

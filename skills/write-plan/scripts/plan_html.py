@@ -306,10 +306,14 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     ids = list(_card_heads(blocks).values())
     prompts: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
+        source = plan_path
+        if "\x00" in markdown:
+            source = pathlib.Path(tmp) / "plan.md"
+            source.write_text(markdown.replace("\x00", "\ufffd"), encoding="utf-8")
         for tid in dict.fromkeys(ids):
             out = pathlib.Path(tmp) / "brief.md"
             run = subprocess.run(
-                ["bash", str(TASK_BRIEF), str(plan_path), tid, str(out)],
+                ["bash", str(TASK_BRIEF), str(source), tid, str(out)],
                 capture_output=True, text=True,
             )
             if run.returncode != 0:
@@ -398,7 +402,7 @@ def render_page(
         f"<title>{title_text}</title><style>{css}{lang_css}</style></head><body><main>"
         f"{toggle}{head}{intro_html}{_toc(toc)}{HOW_TO_RUN}{main}"
         f"</main><script>{js}</script></body></html>\n"
-    )
+    ).replace("\x00", "\ufffd")
 
 
 def prose_units(markdown: str) -> list[tuple[str, str]]:
