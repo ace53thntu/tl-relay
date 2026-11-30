@@ -486,3 +486,15 @@ class EmptyItemTest(unittest.TestCase):
     def test_bare_number_and_bullet_inside_prose_stay_text(self):
         self.assertIn("<li>see 5.</li>", plan_html.render_page("# P\n\n- see\n  5.\n"))
         self.assertIn("<p>x\n-\ny</p>", plan_html.render_page("# P\n\nx\n-\ny\n"))
+
+
+class HeadingIdTest(unittest.TestCase):
+    def test_link_target_stays_out_of_the_id(self):
+        page = plan_html.render_page("# P\n\n## See [spec](https://e.com/q) `a<b>`\n")
+        self.assertIn('<h2 id="see-spec-a-b">', page)
+        self.assertIn('href="#see-spec-a-b"', page)
+
+    def test_same_visible_text_still_gets_two_ids(self):
+        page = plan_html.render_page("# P\n\n## [a](x.md)\n\n## [a](y.md)\n")
+        self.assertIn('<h2 id="a">', page)
+        self.assertIn('<h2 id="a-2">', page)

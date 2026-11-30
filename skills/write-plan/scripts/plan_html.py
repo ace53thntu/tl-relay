@@ -93,6 +93,10 @@ def _card_heads(blocks: list[Block]) -> dict[int, str]:
     return heads
 
 
+def _plain(text: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", render_inline(text)))
+
+
 def _slug(text: str, used: set[str]) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
     slug, n = base, 2
@@ -225,7 +229,7 @@ def _body(
                     close(step_only=True)
             else:
                 close()
-            ident = _slug(b.text, used) if b.level in (2, 3) or is_task else None
+            ident = _slug(_plain(b.text), used) if b.level in (2, 3) or is_task else None
             if b.level == 2 or is_task:
                 toc.append((ident, b.text, is_task))
             if is_task:
@@ -366,7 +370,7 @@ def render_page(
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     title = next((b.text for b in blocks if b.kind == "heading" and b.level == 1), "Plan")
-    title_text = html.escape(html.unescape(re.sub(r"<[^>]+>", "", render_inline(title))), quote=False)
+    title_text = html.escape(_plain(title), quote=False)
     h1 = next((i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 1), None)
     first_h2 = next(
         (i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 2), len(blocks)
