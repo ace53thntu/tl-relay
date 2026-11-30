@@ -528,7 +528,7 @@ class NulTest(unittest.TestCase):
     def test_task_brief_error_names_the_plan_path(self):
         with tempfile.TemporaryDirectory() as d:
             plan = pathlib.Path(d) / "plan.md"
-            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n\n~~~\n```\n### Task 2: y\n~~~\n", encoding="utf-8")
+            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n\n```\n```py\n```\n### Task 2: y\n", encoding="utf-8")
             with self.assertRaises(ValueError) as ctx:
                 plan_html.task_prompts(plan)
         self.assertIn(str(plan), str(ctx.exception))

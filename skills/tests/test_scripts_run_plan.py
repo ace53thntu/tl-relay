@@ -1232,9 +1232,24 @@ class TaskBriefTests(Case):
         text = "### Task 3: three\n```\n### Task 99: fenced\n```\n### Task 4: four\nx\n"
         self.assert_not_found("99", text)
 
-    def test_tilde_fence_does_not_hide_task_headings(self):
-        text = "### Task 3: three\n~~~\n### Task 4: four\n~~~\n"
-        self.assert_brief("3", "### Task 3: three\n~~~\n", text)
+    def test_tilde_fence_hides_task_headings(self):
+        text = "### Task 3: three\n~~~\n### Task 4: four\n~~~\nafter\n"
+        self.assert_brief("3", text, text)
+        self.assert_not_found("4", text)
+
+    def test_only_the_opening_fence_character_closes_a_fence(self):
+        for outer, inner in (("~~~", "```"), ("```", "~~~")):
+            text = f"### Task 3: t\n{outer}\n{inner}\n### Task 4: hidden\n{outer}\n### Task 5: five\nx\n"
+            with self.subTest(outer=outer):
+                self.assert_brief("3", text.split("### Task 5")[0], text)
+                self.assert_not_found("4", text)
+                self.assert_brief("5", "### Task 5: five\nx\n", text)
+
+    def test_unclosed_tilde_fence_hiding_a_task_heading_exits_4(self):
+        plan, out, r = self.brief("3", "### Task 3: three\nbody\n~~~\n### Task 99: hidden\n")
+        self.assertEqual((r.code, r.out), (4, ""))
+        self.assertIn(f"the code fence opened at line 3 of {plan} never closes", r.err)
+        self.assertFalse(out.exists())
 
     def test_indented_backticks_do_not_toggle_a_fence(self):
         text = "### Task 3: three\n  ```\n### Task 4: four\n"
