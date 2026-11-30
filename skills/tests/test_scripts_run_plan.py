@@ -1232,13 +1232,37 @@ class TaskBriefTests(Case):
         text = "### Task 3: three\n```\n### Task 99: fenced\n```\n### Task 4: four\nx\n"
         self.assert_not_found("99", text)
 
-    def test_tilde_fence_does_not_hide_task_headings(self):
-        text = "### Task 3: three\n~~~\n### Task 4: four\n~~~\n"
-        self.assert_brief("3", "### Task 3: three\n~~~\n", text)
+    def test_tilde_fence_hides_task_headings(self):
+        text = "### Task 3: three\n~~~\n### Task 4: four\n~~~\nafter\n"
+        self.assert_brief("3", text, text)
+        self.assert_not_found("4", text)
+
+    def test_only_the_opening_fence_character_closes_a_fence(self):
+        for outer, inner in (("~~~", "```"), ("```", "~~~")):
+            text = f"### Task 3: t\n{outer}\n{inner}\n### Task 4: hidden\n{outer}\n### Task 5: five\nx\n"
+            with self.subTest(outer=outer):
+                self.assert_brief("3", text.split("### Task 5")[0], text)
+                self.assert_not_found("4", text)
+                self.assert_brief("5", "### Task 5: five\nx\n", text)
+
+    def test_a_shorter_tilde_line_does_not_close_a_tilde_fence(self):
+        text = "### Task 3: t\n~~~~\n~~~\n### Task 4: hidden\n~~~~\nafter\n"
+        self.assert_brief("3", text, text)
+        self.assert_not_found("4", text)
+
+    def test_unclosed_tilde_fence_hiding_a_task_heading_exits_4(self):
+        plan, out, r = self.brief("3", "### Task 3: three\nbody\n~~~\n### Task 99: hidden\n")
+        self.assertEqual((r.code, r.out), (4, ""))
+        self.assertIn(f"the code fence opened at line 3 of {plan} never closes", r.err)
+        self.assertFalse(out.exists())
 
     def test_indented_backticks_do_not_toggle_a_fence(self):
         text = "### Task 3: three\n  ```\n### Task 4: four\n"
         self.assert_brief("3", "### Task 3: three\n  ```\n", text)
+
+    def test_indented_tildes_do_not_toggle_a_fence(self):
+        text = "### Task 3: three\n  ~~~\n### Task 4: four\n"
+        self.assert_brief("3", "### Task 3: three\n  ~~~\n", text)
 
     def test_brief_keeps_lines_verbatim_including_trailing_spaces_and_blank_lines(self):
         text = "## Task 3: x  \nline\t \n\n\n"
@@ -1401,6 +1425,26 @@ class TaskBriefTests(Case):
         self.assertEqual((r.code, r.out), (1, ""))
         self.assertIn("No such file or directory", r.err)
         self.assertFalse(out.exists())
+
+    def test_text_after_a_nul_stays_and_the_nul_becomes_u_fffd(self):
+        text = "### Task 3: x\na\x00b end é中\n\x00\nlast\n"
+        for locale in ("C", "C.UTF-8"):
+            with self.subTest(locale=locale):
+                self.env["LC_ALL"] = locale
+                probe = subprocess.run([self.bash, "-c", ":"], env=self.env, capture_output=True)
+                if probe.stderr:
+                    self.skipTest(f"{locale} is not installed")
+                self.assert_brief("3", text.replace("\x00", "�"), text)
+
+    def test_relative_plan_name_with_an_equals_sign_is_read(self):
+        self.plan("### Task 3: x\nbody\n", "a=b.md")
+        proc = subprocess.run(
+            [self.bash, str(SCRIPTS / "task-brief"), "a=b.md", "3", "out.md"],
+            cwd=self.plain, env=dict(self.env, PWD=str(self.plain)),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        )
+        self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+        self.assertEqual((self.plain / "out.md").read_text(), "### Task 3: x\nbody\n")
 
 
 class ReviewPackageTests(Case):

@@ -285,8 +285,7 @@ def _toc(entries: list[tuple[str, str, bool]]) -> str:
 
 
 def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
-    original = plan_path.read_text(encoding="utf-8")
-    markdown = original.replace("\x00", "�")
+    markdown = plan_path.read_text(encoding="utf-8").replace("\x00", "�")
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     lines = markdown.split("\n")
@@ -307,18 +306,14 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     ids = list(_card_heads(blocks).values())
     prompts: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
-        source = plan_path
-        if markdown != original:
-            source = pathlib.Path(tmp) / "plan.md"
-            source.write_text(markdown, encoding="utf-8")
         for tid in dict.fromkeys(ids):
             out = pathlib.Path(tmp) / "brief.md"
             run = subprocess.run(
-                ["bash", str(TASK_BRIEF), str(source), tid, str(out)],
+                ["bash", str(TASK_BRIEF), str(plan_path), tid, str(out)],
                 capture_output=True, text=True,
             )
             if run.returncode != 0:
-                raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip().replace(str(source), str(plan_path))}")
+                raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip()}")
             prompts[tid] = (
                 PREAMBLE + "\n\n## Global Constraints\n\n" + constraints + "\n\n"
                 + out.read_text(encoding="utf-8")
@@ -380,11 +375,13 @@ def render_page(
     first_h2 = next(
         (i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 2), len(blocks)
     )
+    if h1 is not None and h1 > first_h2:
+        h1 = None
     start = 0 if h1 is None else h1 + 1
     intro = blocks[start:first_h2]
     used: set[str] = set()
     main, toc = _body(blocks[first_h2:], used, prompts or {})
-    head = f"<h1>{_prose(title)}</h1>" if h1 is not None else ""
+    head = _blocks(blocks[:h1]) + f"<h1>{_prose(title)}</h1>" if h1 is not None else ""
     goal = next((i for i, b in enumerate(intro) if b.text.lstrip().startswith("**Goal")), None)
     cut = len(intro) if goal is None else goal + 1
     intro_html = _blocks(intro[:cut]) + _flow(flow) + _blocks(intro[cut:])

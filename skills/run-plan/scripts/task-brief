@@ -75,11 +75,12 @@ BEGIN {
   task_word = "^#+[ \t]+Task[ \t]"
 }
 {
-  if ($0 ~ /^```/) {
-    match($0, /^`+/)
+  if ($0 ~ /^(```|~~~)/) {
+    fence_char = substr($0, 1, 1)
+    match($0, fence_char == "~" ? "^~+" : "^`+")
     if (!in_fence) {
-      in_fence = 1; fence_len = RLENGTH; open_line = NR; hid = 0
-    } else if (RLENGTH >= fence_len) {
+      in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; hid = 0
+    } else if (fence_char == open_char && RLENGTH >= fence_len) {
       in_fence = 0
     }
   } else if (in_fence) {
@@ -118,7 +119,8 @@ END {
 }
 AWK
 
-if TASK_BRIEF_PLAN=$plan awk -v n="$wanted" "$extract" "$plan" >"$brief"; then
+if LC_ALL=C tr '\000' '\377' <"$plan" | LC_ALL=C sed $'s/\377/\357\277\275/g' |
+  TASK_BRIEF_PLAN=$plan awk -v n="$wanted" "$extract" >"$brief"; then
   awk_status=0
 else
   awk_status=$?

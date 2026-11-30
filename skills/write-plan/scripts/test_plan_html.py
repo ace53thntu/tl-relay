@@ -407,6 +407,16 @@ class FixWaveAssetsTest(unittest.TestCase):
         self.assertIn('new Intl.DisplayNames([code], { type: "language" }).of(code)', self.js)
         self.assertIn("name.charAt(0).toLocaleUpperCase(code) + name.slice(1)", self.js)
 
+    def test_table_shadows_take_the_surface_colour(self):
+        self.assertRegex(self.css, r"(?m)^:root \{[^}]*--surface: var\(--bg\)")
+        self.assertRegex(self.css, r"\.task-card, \.step-card \{[^}]*--surface: var\(--card\)")
+        self.assertRegex(self.css, r"\.step-card \{ --surface: var\(--bg\); \}")
+        wrap = re.search(r"\.table-wrap \{\s*background:[^}]*\}", self.css).group(0)
+        self.assertEqual(wrap.count("var(--surface)"), 4)
+        self.assertNotIn("var(--bg)", wrap)
+        self.assertRegex(self.css, r"\.task-card, \.step-card \{[^}]*background: var\(--surface\)")
+        self.assertGreater(self.css.index(".step-card { --surface: var(--bg); }"), self.css.index(".task-card, .step-card {"))
+
 
 class ChromeLangTest(unittest.TestCase):
     def setUp(self):
@@ -528,7 +538,7 @@ class NulTest(unittest.TestCase):
     def test_task_brief_error_names_the_plan_path(self):
         with tempfile.TemporaryDirectory() as d:
             plan = pathlib.Path(d) / "plan.md"
-            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n\n~~~\n```\n### Task 2: y\n~~~\n", encoding="utf-8")
+            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n\n```\n```py\n```\n### Task 2: y\n", encoding="utf-8")
             with self.assertRaises(ValueError) as ctx:
                 plan_html.task_prompts(plan)
         self.assertIn(str(plan), str(ctx.exception))
@@ -537,3 +547,20 @@ class NulTest(unittest.TestCase):
 class TableRowPageTest(unittest.TestCase):
     def test_separator_only_table_renders_a_header_cell(self):
         self.assertIn("<th>---</th>", plan_html.render_page("# P\n\n|---|\n"))
+
+
+class TitlePlacementTest(unittest.TestCase):
+    def test_blocks_before_the_title_come_before_it(self):
+        page = plan_html.render_page("lead\n\n# P\n\nintro\n\n## A\n")
+        self.assertIn("<p>lead</p><h1>P</h1><p>intro</p>", page)
+
+    def test_h1_after_the_first_h2_prints_once_in_place(self):
+        page = plan_html.render_page("x\n\n## A\n\n# P\n\ny\n")
+        self.assertEqual(page.count("<h1>"), 1)
+        self.assertIn("<main><p>x</p>", page)
+        self.assertIn('<h2 id="a">A</h2><h1>P</h1><p>y</p>', page)
+        self.assertIn("<title>P</title>", page)
+
+    def test_second_h1_before_the_first_h2_stays_in_the_intro(self):
+        page = plan_html.render_page("# P\n\ni\n\n# Q\n\n## A\n")
+        self.assertIn("<h1>P</h1><p>i</p><h1>Q</h1>", page)
