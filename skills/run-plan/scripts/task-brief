@@ -47,6 +47,7 @@ if [ "$#" -eq 2 ]; then
 else
   brief=$3
 fi
+[ ! "$plan" -ef "$brief" ] || quit 2 "task-brief: OUTFILE is the plan file: $plan"
 
 read -r -d '' extract <<'AWK' || true
 function level_of(s) {

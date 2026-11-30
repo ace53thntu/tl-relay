@@ -1467,6 +1467,28 @@ class TaskBriefTests(Case):
         self.assertEqual((proc.returncode, proc.stderr), (0, ""))
         self.assertEqual((self.plain / "out.md").read_text(), "### Task 3: x\nbody\n")
 
+    def assert_refuses_plan_as_outfile(self, task, out):
+        plan = self.plan()
+        r = self.run_script("task-brief", [plan, task, out], cwd=self.plain)
+        self.assertEqual((r.code, r.out), (2, ""))
+        self.assertEqual(r.err, f"task-brief: OUTFILE is the plan file: {plan}\n")
+        self.assertEqual(plan.read_bytes(), PLAN.encode())
+
+    def test_outfile_that_is_the_plan_exits_2_and_keeps_the_plan(self):
+        for task in ("3", "9"):
+            for out in (self.plain / "plan.md", "plan.md", "./plan.md"):
+                with self.subTest(task=task, out=out):
+                    self.assert_refuses_plan_as_outfile(task, out)
+
+    def test_outfile_hard_linked_to_the_plan_exits_2(self):
+        os.link(self.plan(), self.plain / "hard.md")
+        self.assert_refuses_plan_as_outfile("3", "hard.md")
+
+    @unittest.skipUnless(CAN_SYMLINK, "cannot create symlinks")
+    def test_outfile_symlinked_to_the_plan_exits_2(self):
+        (self.plain / "soft.md").symlink_to(self.plan())
+        self.assert_refuses_plan_as_outfile("3", "soft.md")
+
 
 class ReviewPackageTests(Case):
     def history(self):
