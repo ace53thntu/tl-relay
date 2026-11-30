@@ -177,5 +177,23 @@ class FixWaveInlineTest(unittest.TestCase):
             self.assertEqual(render_inline(f"[s]({url})"), f'<a href="{url}">s</a>')
 
 
+class TableRowTest(unittest.TestCase):
+    def rows(self, markdown):
+        return parse_blocks(markdown)[0].rows
+
+    def test_dash_row_in_the_body_is_kept(self):
+        self.assertEqual(
+            self.rows("| A | B |\n|---|:-:|\n| - | - |\n| x | y |"),
+            (("A", "B"), ("-", "-"), ("x", "y")),
+        )
+
+    def test_blank_header_row_is_kept(self):
+        self.assertEqual(self.rows("| | |\n|---|---|\n| a | b |"), (("", ""), ("a", "b")))
+
+    def test_first_row_is_never_the_delimiter(self):
+        self.assertEqual(self.rows("|---|"), (("---",),))
+        self.assertEqual(self.rows("|---|\n| a |"), (("---",), ("a",)))
+
+
 if __name__ == "__main__":
     unittest.main()

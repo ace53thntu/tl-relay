@@ -13,6 +13,7 @@ RULE = re.compile(r"^---+\s*$")
 ITEM = re.compile(r"^(?:(?:[-*]|\d+\.)\s+(.*)|[-*])$")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 BOLD = re.compile(r"(?<![A-Za-z0-9])\*\*(?=\S)(.+?)(?<=\S)\*\*", re.DOTALL)
+DELIMITER = re.compile(r"^:?-+:?$")
 CELL_TOKEN = re.compile(r"\\\||`[^`]*`|\||[^\\|`]+|.")
 LINK = re.compile(r"\[([^\]]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)")
 
@@ -131,9 +132,10 @@ def parse_blocks(body: str, first_line: int = 1) -> list[Block]:
             while i < len(lines) and lines[i].startswith("|"):
                 i += 1
             raw = lines[start:i]
-            rows = tuple(
-                _cells(r) for r in raw if not set(r.replace("|", "").strip()) <= set("-: ")
-            )
+            parsed = [_cells(r) for r in raw]
+            if len(parsed) > 1 and all(DELIMITER.match(c) for c in parsed[1]):
+                del parsed[1]
+            rows = tuple(parsed)
             blocks.append(Block("table", "\n".join(raw), rows=rows, line=at))
             continue
         if line.startswith(">"):
