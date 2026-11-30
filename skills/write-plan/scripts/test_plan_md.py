@@ -155,6 +155,9 @@ class FixWaveInlineTest(unittest.TestCase):
             for href in re.findall(r'href="([^"]*)"', render_inline(src)):
                 seen = re.sub(r"[\t\n\r]", "", html.unescape(href)).strip("".join(map(chr, range(0x21))))
                 self.assertNotRegex(seen, r"(?i)^javascript:")
+        self.assertEqual(render_inline("[s](java&#9;script:x)"), '<a href="java&amp;#9;script:x">s</a>')
+        self.assertEqual(render_inline("[s](&#106;avascript:x)"), '<a href="&amp;#106;avascript:x">s</a>')
+        self.assertEqual(render_inline("[s](javascript&colon;x)"), '<a href="javascript&amp;colon;x">s</a>')
 
     def test_nul_in_text_cannot_forge_a_placeholder(self):
         self.assertEqual(render_inline("a \x007\x00 b"), "a �7� b")
