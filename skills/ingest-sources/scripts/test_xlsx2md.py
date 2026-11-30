@@ -1046,6 +1046,5 @@ class Xlsx2MdTest(unittest.TestCase):
         self.assertFalse(os.path.exists(jsonl))
 
 
-
 if __name__ == "__main__":
     unittest.main()
