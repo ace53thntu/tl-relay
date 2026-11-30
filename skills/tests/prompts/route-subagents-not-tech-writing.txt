@@ -1,0 +1,2 @@
+expect: technical-writing
+The service overview page in our wiki reads clunky. Sentences run way too long, half of them are passive, and it sounds like a brochure. Can you tighten the prose and fix the voice so it reads like an engineer wrote it?
