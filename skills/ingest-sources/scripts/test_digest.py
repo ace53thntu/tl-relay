@@ -35,7 +35,7 @@ def corrupt_member(path, name):
         fh.write(bytes([byte ^ 0xFF]))
 
 
-def patch_first_entry(path, version=None, bad_name=False):
+def patch_first_entry(path, version=None, bad_name=False, local_bad_name=False):
     with open(path, "rb") as fh:
         b = bytearray(fh.read())
     i = b.find(b"PK\x01\x02")
@@ -44,6 +44,9 @@ def patch_first_entry(path, version=None, bad_name=False):
     if bad_name:
         struct.pack_into("<H", b, i + 8, struct.unpack_from("<H", b, i + 8)[0] | 0x800)
         b[i + 46] = 0xFF
+    if local_bad_name:
+        struct.pack_into("<H", b, 6, struct.unpack_from("<H", b, 6)[0] | 0x800)
+        b[30] = 0xFF
     with open(path, "wb") as fh:
         fh.write(bytes(b))
 
@@ -235,6 +238,14 @@ class DigestTest(unittest.TestCase):
         expected = dg.content_sha256(self.a)
         patch_first_entry(self.a, version=63)
         self.assertEqual(dg.content_sha256(self.a), expected)
+
+    def test_an_undecodable_local_header_name_names_the_member(self):
+        self.write_members(self.a, [("xl/workbook.xml", b"<w/>"), ("b", b"x")])
+        patch_first_entry(self.a, local_bad_name=True)
+        with self.assertRaises(zipfile.BadZipFile) as cm:
+            dg.content_sha256(self.a)
+        self.assertEqual(str(cm.exception), "member 'xl/workbook.xml' cannot be unpacked "
+                                            "('utf-8' codec can't decode byte 0xff in position 0: invalid start byte)")
 
 
 if __name__ == "__main__":

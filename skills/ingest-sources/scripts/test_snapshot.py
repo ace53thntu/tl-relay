@@ -298,6 +298,24 @@ class SnapshotTest(unittest.TestCase):
                     self.assertFalse(os.path.exists(
                         os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "cd.xlsx")))
 
+    def test_an_undecodable_local_header_name_is_refused_and_nothing_is_recorded(self):
+        import zipfile
+        p = os.path.join(self.tmp.name, "lh.xlsx")
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("xl/workbook.xml", b"<w/>")
+        patch_first_entry(p, local_bad_name=True)
+        before = st.load(st.index_path(self.root, "demo"))
+        for extra in ((), ("--check",)):
+            with self.subTest(extra=extra):
+                code, _ = self.run_cli(p, extra=extra)
+                self.assertEqual(code, 1)
+                self.assertEqual(self.last_stderr,
+                                 "snapshot: member 'xl/workbook.xml' cannot be unpacked ('utf-8' codec can't decode "
+                                 "byte 0xff in position 0: invalid start byte)\n")
+                self.assertEqual(st.load(st.index_path(self.root, "demo")), before)
+                self.assertFalse(os.path.exists(
+                    os.path.join(self.root, "raw", "projects", "demo", "2026-08-31", "stories", "lh.xlsx")))
+
 
 if __name__ == "__main__":
     unittest.main()
