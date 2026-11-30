@@ -183,6 +183,33 @@ class RepeatTest(unittest.TestCase):
         self.assert_main_writes_nothing(self.ID_ERR, self.DUP_ID, ["--id-col", "Criterion", "--story-col", "Old ID"])
 
 
+class WriteErrorTest(unittest.TestCase):
+    def run_main(self, jsonl, page):
+        argv = ["x.xlsx", "--mint", "S", "--jsonl", jsonl, "--page", page, "--page-title", "T",
+                "--page-description", "D", "--source-rel", "s.xlsx", "--generated-at", "2026-11-30"]
+        rows = MINT_ROWS
+        with mock.patch.object(g, "read_sheet", return_value=("Sheet1", rows, list(range(1, len(rows) + 1)))):
+            with self.assertRaises(SystemExit) as cm:
+                g.main(argv)
+        return cm.exception.code
+
+    def test_an_unwritable_jsonl_stops_with_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "isdir")
+            os.mkdir(folder)
+            page = os.path.join(d, "r.md")
+            for jsonl, reason in ((os.path.join(d, "no", "r.jsonl"), "No such file or directory"),
+                                  (folder, "Is a directory")):
+                with self.subTest(jsonl=jsonl):
+                    self.assertEqual(self.run_main(jsonl, page), f"gen_register: cannot write {jsonl}: {reason}")
+                    self.assertFalse(os.path.exists(page))
+
+    def test_an_unwritable_page_stops_with_one_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            jsonl, page = os.path.join(d, "r.jsonl"), os.path.join(d, "no", "r.md")
+            self.assertEqual(self.run_main(jsonl, page), f"gen_register: cannot write {page}: No such file or directory")
+
+
 @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
 class RealWorkbookTest(unittest.TestCase):
     raw = os.environ.get("INGEST_LIVE_DIR", "")
