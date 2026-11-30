@@ -184,7 +184,7 @@ def render_inline(text: str) -> str:
         return f"\x00{len(spans) - 1}\x00"
 
     def link(match: re.Match) -> str:
-        url = html.unescape(match.group(2))
+        url = html.unescape(match.group(2)).replace("&amp;", "&")
         if "\x00" in url or not _safe_url(url):
             spans.append(re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], match.group(0)))
             return f"\x00{len(spans) - 1}\x00"
