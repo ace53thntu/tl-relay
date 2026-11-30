@@ -536,12 +536,16 @@ class NulTest(unittest.TestCase):
         self.assertNotIn("\x00", prompt)
 
     def test_task_brief_error_names_the_plan_path(self):
+        from unittest import mock
         with tempfile.TemporaryDirectory() as d:
             plan = pathlib.Path(d) / "plan.md"
-            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n\n```\n```py\n```\n### Task 2: y\n", encoding="utf-8")
-            with self.assertRaises(ValueError) as ctx:
-                plan_html.task_prompts(plan)
-        self.assertIn(str(plan), str(ctx.exception))
+            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n", encoding="utf-8")
+            stub = pathlib.Path(d) / "stub"
+            stub.write_text("printf '%s\\n' \"$1\" >&2\nexit 4\n", encoding="utf-8")
+            with mock.patch.object(plan_html, "TASK_BRIEF", stub):
+                with self.assertRaises(ValueError) as ctx:
+                    plan_html.task_prompts(plan)
+        self.assertEqual(str(ctx.exception), f"task-brief failed for task 1: {plan}")
 
 
 class TableRowPageTest(unittest.TestCase):

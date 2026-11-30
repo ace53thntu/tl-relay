@@ -1250,6 +1250,27 @@ class TaskBriefTests(Case):
         self.assert_brief("3", text, text)
         self.assert_not_found("4", text)
 
+    def test_a_fence_line_with_an_info_string_does_not_close_a_fence(self):
+        for mark, info in (("```", "py"), ("~~~", " note"), ("~~~", "~ py")):
+            text = (
+                f"### Task 3: t\n{mark}\n{mark}{info}\n### Task 4: hidden\n{mark}\n"
+                f"### Task 5: five\n{mark}{info}\nx\n{mark}{mark[0]}\n"
+            )
+            with self.subTest(mark=mark, info=info):
+                self.assert_brief("3", text.split("### Task 5")[0], text)
+                self.assert_not_found("4", text)
+                self.assert_brief("5", "### Task 5" + text.split("### Task 5")[1], text)
+
+    def test_a_heading_after_a_fence_holding_an_info_string_line_ends_the_capture(self):
+        text = "### Task 3: t\n```\n```py\nx\n```\n## Notes\n```\ny\n```\n"
+        self.assert_brief("3", text.split("## Notes")[0], text)
+
+    def test_trailing_whitespace_still_closes_a_fence(self):
+        for tail in ("  ", "\t", "\r", " \r"):
+            text = f"### Task 3: t\n```py\n### Task 4: hidden\n```{tail}\n### Task 5: five\nx\n"
+            with self.subTest(tail=tail):
+                self.assert_brief("5", "### Task 5: five\nx\n", text)
+
     def test_unclosed_tilde_fence_hiding_a_task_heading_exits_4(self):
         plan, out, r = self.brief("3", "### Task 3: three\nbody\n~~~\n### Task 99: hidden\n")
         self.assertEqual((r.code, r.out), (4, ""))
