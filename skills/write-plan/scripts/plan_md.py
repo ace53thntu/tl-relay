@@ -178,7 +178,8 @@ def render_inline(text: str) -> str:
     def link(match: re.Match) -> str:
         url = html.unescape(match.group(2))
         if "\x00" in url or not _safe_url(url):
-            return match.group(1)
+            spans.append(re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], match.group(0)))
+            return f"\x00{len(spans) - 1}\x00"
         label = BOLD.sub(r"<strong>\1</strong>", match.group(1))
         anchor = f'<a href="{html.escape(url, quote=True)}">{label}</a>'
         spans.append(re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], anchor))
