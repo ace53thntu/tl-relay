@@ -407,6 +407,14 @@ class FixWaveAssetsTest(unittest.TestCase):
         self.assertIn('new Intl.DisplayNames([code], { type: "language" }).of(code)', self.js)
         self.assertIn("name.charAt(0).toLocaleUpperCase(code) + name.slice(1)", self.js)
 
+    def test_table_shadows_take_the_surface_colour(self):
+        self.assertRegex(self.css, r"(?m)^:root \{[^}]*--surface: var\(--bg\)")
+        self.assertRegex(self.css, r"\.task-card, \.step-card \{[^}]*--surface: var\(--card\)")
+        self.assertRegex(self.css, r"\.step-card \{ --surface: var\(--bg\); \}")
+        wrap = re.search(r"\.table-wrap \{\s*background:[^}]*\}", self.css).group(0)
+        self.assertEqual(wrap.count("var(--surface)"), 4)
+        self.assertNotIn("var(--bg)", wrap)
+
 
 class ChromeLangTest(unittest.TestCase):
     def setUp(self):

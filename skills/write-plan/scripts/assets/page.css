@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
   --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --card: #f6f8fa;
-  --border: #d1d9e0; --accent: #0969da; --code-bg: #f0f2f5;
+  --border: #d1d9e0; --accent: #0969da; --code-bg: #f0f2f5; --surface: var(--bg);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -22,20 +22,20 @@ code {
 hr { border: 0; border-top: 1px solid var(--border); margin: 2rem 0; }
 blockquote { margin: 1rem 0; padding: 0 1rem; border-left: 4px solid var(--border); color: var(--muted); }
 nav#toc, section#how-to-run, .task-card, .step-card {
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  --surface: var(--card); background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: .5rem 1rem; margin: 1.25rem 0;
 }
 nav#toc h2, section#how-to-run h2 { border: 0; margin-top: .5rem; font-size: 1.1rem; }
 nav#toc ul { list-style: none; padding-left: 0; }
 nav#toc li.task { padding-left: 1.25rem; }
 .task-card > h3 { margin-top: .75rem; }
-.step-card { background: var(--bg); }
+.step-card { --surface: var(--bg); }
 .step-title { font-weight: 600; margin: .5rem 0; }
 .table-wrap, .code { overflow-x: auto; max-width: 100%; margin: 1rem 0; }
 .table-wrap {
   background:
-    linear-gradient(to right, var(--bg), var(--bg)) left center / 1rem 100% no-repeat local,
-    linear-gradient(to left, var(--bg), var(--bg)) right center / 1rem 100% no-repeat local,
+    linear-gradient(to right, var(--surface), var(--surface)) left center / 1rem 100% no-repeat local,
+    linear-gradient(to left, var(--surface), var(--surface)) right center / 1rem 100% no-repeat local,
     linear-gradient(to right, rgba(128, 128, 128, .45), transparent) left center / .7rem 100% no-repeat scroll,
     linear-gradient(to left, rgba(128, 128, 128, .45), transparent) right center / .7rem 100% no-repeat scroll;
   scrollbar-width: thin;
