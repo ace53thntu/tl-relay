@@ -465,3 +465,75 @@ class EmptyItemTest(unittest.TestCase):
     def test_empty_item_after_a_step_renders(self):
         page = plan_html.render_page("# P\n\n## Task 1: x\n\n- [ ] **Step 1: a**\n- \n")
         self.assertIn("<strong>Step 1: a</strong></p><ul><li></li></ul></div>", page)
+
+    def test_nested_empty_item_is_a_nested_list(self):
+        for nested in ("  - ", "  -", "  *"):
+            page = plan_html.render_page(f"# P\n\n- a\n{nested}\n")
+            self.assertIn("<ul><li>a<ul><li></li></ul></li></ul>", page)
+        self.assertIn("<li>a<ol><li></li></ol></li>", plan_html.render_page("# P\n\n- a\n  1. \n"))
+        page = plan_html.render_page("# P\n\n- a\n  -\n  b\n")
+        self.assertIn("<li>a<ul><li></li></ul><p>b</p></li>", page)
+
+    def test_nested_empty_item_stays_out_of_a_step_title(self):
+        page = plan_html.render_page("# P\n\n## Task 1: x\n\n- [ ] **Step 1: a**\n  - \n")
+        self.assertIn("<strong>Step 1: a</strong></p><ul><li></li></ul></div>", page)
+
+    def test_bare_bullet_is_an_item(self):
+        self.assertIn("<ul><li></li></ul>", plan_html.render_page("# P\n\n-\n"))
+        page = plan_html.render_page("# P\n\n- a\n-\n- b\n")
+        self.assertIn("<ul><li>a</li><li></li><li>b</li></ul>", page)
+
+    def test_bare_number_and_bullet_inside_prose_stay_text(self):
+        self.assertIn("<li>see 5.</li>", plan_html.render_page("# P\n\n- see\n  5.\n"))
+        self.assertIn("<p>x\n-\ny</p>", plan_html.render_page("# P\n\nx\n-\ny\n"))
+
+
+class HeadingIdTest(unittest.TestCase):
+    def test_link_target_stays_out_of_the_id(self):
+        page = plan_html.render_page("# P\n\n## See [spec](https://e.com/q) `a<b>`\n")
+        self.assertIn('<h2 id="see-spec-a-b">', page)
+        self.assertIn('href="#see-spec-a-b"', page)
+
+    def test_same_visible_text_still_gets_two_ids(self):
+        page = plan_html.render_page("# P\n\n## [a](x.md)\n\n## [a](y.md)\n")
+        self.assertIn('<h2 id="a">', page)
+        self.assertIn('<h2 id="a-2">', page)
+
+
+class NulTest(unittest.TestCase):
+    def test_code_block_shows_the_replacement_character(self):
+        page = plan_html.render_page("# P\n\n```\na\x00b\n```\n")
+        self.assertNotIn("\x00", page)
+        self.assertIn("<code>a�b</code>", page)
+
+    def test_prompt_given_to_the_page_holds_no_nul(self):
+        page = plan_html.render_page("# P\n\n## Task 1: x\n", prompts={"1": "a\x00b"})
+        self.assertNotIn("\x00", page)
+        self.assertIn('<template class="prompt">a�b</template>', page)
+
+    def test_prompt_keeps_the_text_after_a_nul(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "brief.md"
+            plan.write_text("# P\n\n## Task 1: x\n\nhi a\x00b end\n", encoding="utf-8")
+            self.assertIn("hi a�b end", plan_html.task_prompts(plan)["1"])
+
+    def test_nul_in_global_constraints_is_replaced(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "plan.md"
+            plan.write_text("# P\n\n## Global Constraints\n\n- c\x00d\n\n## Task 1: x\n\nhi\n", encoding="utf-8")
+            prompt = plan_html.task_prompts(plan)["1"]
+        self.assertIn("c�d", prompt)
+        self.assertNotIn("\x00", prompt)
+
+    def test_task_brief_error_names_the_plan_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "plan.md"
+            plan.write_text("# P\n\n## Task 1: x\n\na\x00b\n\n~~~\n```\n### Task 2: y\n~~~\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                plan_html.task_prompts(plan)
+        self.assertIn(str(plan), str(ctx.exception))
+
+
+class TableRowPageTest(unittest.TestCase):
+    def test_separator_only_table_renders_a_header_cell(self):
+        self.assertIn("<th>---</th>", plan_html.render_page("# P\n\n|---|\n"))

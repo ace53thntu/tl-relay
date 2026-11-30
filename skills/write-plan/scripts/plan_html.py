@@ -93,6 +93,10 @@ def _card_heads(blocks: list[Block]) -> dict[int, str]:
     return heads
 
 
+def _plain(text: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", render_inline(text)))
+
+
 def _slug(text: str, used: set[str]) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
     slug, n = base, 2
@@ -115,7 +119,7 @@ def _is_wrap_line(line: str) -> bool:
     text = line.strip()
     return bool(
         line.startswith((" ", "\t")) and text and not text.startswith(("|", ">"))
-        and not (FENCE.match(text) or HEADING.match(text) or RULE.match(text) or ITEM.match(text))
+        and not (FENCE.match(text) or HEADING.match(text) or RULE.match(text) or ITEM.match(line.lstrip()))
     )
 
 
@@ -225,7 +229,7 @@ def _body(
                     close(step_only=True)
             else:
                 close()
-            ident = _slug(b.text, used) if b.level in (2, 3) or is_task else None
+            ident = _slug(_plain(b.text), used) if b.level in (2, 3) or is_task else None
             if b.level == 2 or is_task:
                 toc.append((ident, b.text, is_task))
             if is_task:
@@ -281,7 +285,8 @@ def _toc(entries: list[tuple[str, str, bool]]) -> str:
 
 
 def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
-    markdown = plan_path.read_text(encoding="utf-8")
+    original = plan_path.read_text(encoding="utf-8")
+    markdown = original.replace("\x00", "�")
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     lines = markdown.split("\n")
@@ -302,14 +307,18 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     ids = list(_card_heads(blocks).values())
     prompts: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
+        source = plan_path
+        if markdown != original:
+            source = pathlib.Path(tmp) / "plan.md"
+            source.write_text(markdown, encoding="utf-8")
         for tid in dict.fromkeys(ids):
             out = pathlib.Path(tmp) / "brief.md"
             run = subprocess.run(
-                ["bash", str(TASK_BRIEF), str(plan_path), tid, str(out)],
+                ["bash", str(TASK_BRIEF), str(source), tid, str(out)],
                 capture_output=True, text=True,
             )
             if run.returncode != 0:
-                raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip()}")
+                raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip().replace(str(source), str(plan_path))}")
             prompts[tid] = (
                 PREAMBLE + "\n\n## Global Constraints\n\n" + constraints + "\n\n"
                 + out.read_text(encoding="utf-8")
@@ -366,7 +375,7 @@ def render_page(
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     title = next((b.text for b in blocks if b.kind == "heading" and b.level == 1), "Plan")
-    title_text = html.escape(html.unescape(re.sub(r"<[^>]+>", "", render_inline(title))), quote=False)
+    title_text = html.escape(_plain(title), quote=False)
     h1 = next((i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 1), None)
     first_h2 = next(
         (i for i, b in enumerate(blocks) if b.kind == "heading" and b.level == 2), len(blocks)
@@ -394,7 +403,7 @@ def render_page(
         f"<title>{title_text}</title><style>{css}{lang_css}</style></head><body><main>"
         f"{toggle}{head}{intro_html}{_toc(toc)}{HOW_TO_RUN}{main}"
         f"</main><script>{js}</script></body></html>\n"
-    )
+    ).replace("\x00", "\ufffd")
 
 
 def prose_units(markdown: str) -> list[tuple[str, str]]:

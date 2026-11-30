@@ -10,9 +10,10 @@ from dataclasses import dataclass
 FENCE = re.compile(r"^(`{3,}|~{3,})\s*(.*)$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 RULE = re.compile(r"^---+\s*$")
-ITEM = re.compile(r"^(?:[-*]|\d+\.)\s+(.*)$")
+ITEM = re.compile(r"^(?:(?:[-*]|\d+\.)\s+(.*)|[-*])$")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 BOLD = re.compile(r"(?<![A-Za-z0-9])\*\*(?=\S)(.+?)(?<=\S)\*\*", re.DOTALL)
+DELIMITER = re.compile(r"^:?-+:?$")
 CELL_TOKEN = re.compile(r"\\\||`[^`]*`|\||[^\\|`]+|.")
 LINK = re.compile(r"\[([^\]]+)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)\)")
 
@@ -51,7 +52,7 @@ def split_frontmatter(markdown: str) -> tuple[dict[str, object], str, int]:
 def _is_starter(line: str) -> bool:
     return bool(
         FENCE.match(line) or HEADING.match(line) or RULE.match(line)
-        or ITEM.match(line) or line.startswith(("|", ">"))
+        or (ITEM.match(line) and len(line) > 1) or line.startswith(("|", ">"))
     )
 
 
@@ -79,7 +80,7 @@ def _parse_list(lines: list[str], i: int) -> tuple[list[str], int]:
         cur = lines[i]
         match = ITEM.match(cur)
         if match:
-            items.append(match.group(1))
+            items.append(match.group(1) or "")
             i += 1
             continue
         nxt = i + 1
@@ -131,9 +132,10 @@ def parse_blocks(body: str, first_line: int = 1) -> list[Block]:
             while i < len(lines) and lines[i].startswith("|"):
                 i += 1
             raw = lines[start:i]
-            rows = tuple(
-                _cells(r) for r in raw if not set(r.replace("|", "").strip()) <= set("-: ")
-            )
+            parsed = [_cells(r) for r in raw]
+            if len(parsed) > 1 and all(DELIMITER.match(c) for c in parsed[1]):
+                del parsed[1]
+            rows = tuple(parsed)
             blocks.append(Block("table", "\n".join(raw), rows=rows, line=at))
             continue
         if line.startswith(">"):
@@ -182,7 +184,7 @@ def render_inline(text: str) -> str:
         return f"\x00{len(spans) - 1}\x00"
 
     def link(match: re.Match) -> str:
-        url = html.unescape(match.group(2))
+        url = html.unescape(match.group(2)).replace("&amp;", "&")
         if "\x00" in url or not _safe_url(url):
             spans.append(re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], match.group(0)))
             return f"\x00{len(spans) - 1}\x00"

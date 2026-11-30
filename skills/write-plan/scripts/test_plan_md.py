@@ -176,6 +176,35 @@ class FixWaveInlineTest(unittest.TestCase):
         for url in ("/a/b", "a//b", "https://h//p"):
             self.assertEqual(render_inline(f"[s]({url})"), f'<a href="{url}">s</a>')
 
+    def test_author_typed_amp_in_a_url_is_one_ampersand(self):
+        href = '<a href="https://x/?a=1&amp;b=2">s</a>'
+        self.assertEqual(render_inline("[s](https://x/?a=1&amp;b=2)"), href)
+        self.assertEqual(render_inline("[s](https://x/?a=1&b=2)"), href)
+
+    def test_only_one_amp_level_is_decoded(self):
+        self.assertEqual(
+            render_inline("[s](java&amp;#9;script:x)"), '<a href="java&amp;#9;script:x">s</a>'
+        )
+        self.assertEqual(render_inline("[s](&amp;amp;x)"), '<a href="&amp;amp;x">s</a>')
+
+
+class TableRowTest(unittest.TestCase):
+    def rows(self, markdown):
+        return parse_blocks(markdown)[0].rows
+
+    def test_dash_row_in_the_body_is_kept(self):
+        self.assertEqual(
+            self.rows("| A | B |\n|---|:-:|\n| - | - |\n| x | y |"),
+            (("A", "B"), ("-", "-"), ("x", "y")),
+        )
+
+    def test_blank_header_row_is_kept(self):
+        self.assertEqual(self.rows("| | |\n|---|---|\n| a | b |"), (("", ""), ("a", "b")))
+
+    def test_first_row_is_never_the_delimiter(self):
+        self.assertEqual(self.rows("|---|"), (("---",),))
+        self.assertEqual(self.rows("|---|\n| a |"), (("---",), ("a",)))
+
 
 if __name__ == "__main__":
     unittest.main()
