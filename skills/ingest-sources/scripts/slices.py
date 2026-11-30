@@ -95,8 +95,12 @@ def main(argv=None):
         print(f"slices: cannot read {path}: {e}", file=sys.stderr)
         return 1
     result = make_slices(registers[0], pairs, registers[1], unclaimed, a.count)
-    with open(a.out, "w", encoding="utf-8") as fh:
-        json.dump(result, fh, indent=2, ensure_ascii=False)
+    try:
+        with open(a.out, "w", encoding="utf-8") as fh:
+            json.dump(result, fh, indent=2, ensure_ascii=False)
+    except OSError as e:
+        print(f"slices: cannot write {a.out}: {e.strerror or e}", file=sys.stderr)
+        return 1
     print(json.dumps([{"name": s["name"], "new": len(s["new_ids"]), "rule_on": len(s["rule_on"])} for s in result]))
     return 0
 

@@ -254,6 +254,15 @@ class SlicesMainTest(unittest.TestCase):
         code, _, _ = self.run_main()
         self.assertEqual(code, 0)
 
+    def test_main_reports_an_unwritable_out(self):
+        folder = os.path.join(os.path.dirname(self.new), "isdir")
+        os.mkdir(folder)
+        for out, reason in ((os.path.join(os.path.dirname(self.new), "no", "slices.json"), "No such file or directory"),
+                            (folder, "Is a directory")):
+            with self.subTest(out=out):
+                self.out = out
+                self.assertEqual(self.run_main(), (1, "", f"slices: cannot write {out}: {reason}\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

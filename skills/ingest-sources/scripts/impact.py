@@ -74,9 +74,13 @@ def main(argv=None):
     with open(a.ids_file, encoding="utf-8") as fh:
         ids = [line.strip() for line in fh if line.strip().rstrip("*")]
     hits = scan(a.root, ids) if ids else []
-    with open(a.out, "w", encoding="utf-8") as fh:
-        fh.write("page\tsection\tids\n")
-        fh.write("".join(f"{page}\t{section}\t{','.join(found)}\n" for page, section, found in hits))
+    try:
+        with open(a.out, "w", encoding="utf-8") as fh:
+            fh.write("page\tsection\tids\n")
+            fh.write("".join(f"{page}\t{section}\t{','.join(found)}\n" for page, section, found in hits))
+    except OSError as e:
+        print(f"impact: cannot write {a.out}: {e.strerror or e}", file=sys.stderr)
+        return 1
     print(json.dumps({"sections": len(hits), "pages": len({h[0] for h in hits})}))
     return 0
 

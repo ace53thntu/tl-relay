@@ -620,6 +620,20 @@ class AssembleTest(unittest.TestCase):
             self.assertEqual(len(err.splitlines()), 1)
             self.assertTrue(err.startswith(f"assemble: cannot read {os.path.join(d, 'new.jsonl')}: "))
 
+    def test_main_reports_an_unwritable_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_ws(d)
+            folder = os.path.join(d, "isdir")
+            os.mkdir(folder)
+            missing = os.path.join(d, "no", "x")
+            ok_out, ok_ids = os.path.join(d, "adjudication.json"), os.path.join(d, "ids.txt")
+            for out, ids_out, bad, reason in ((missing, ok_ids, missing, "No such file or directory"),
+                                              (folder, ok_ids, folder, "Is a directory"),
+                                              (ok_out, missing, missing, "No such file or directory")):
+                with self.subTest(bad=bad, second=bad == ids_out):
+                    self.assertEqual(run_main(["--ws", d, "--out", out, "--ids-out", ids_out]),
+                                     (1, "", f"assemble: cannot write {bad}: {reason}\n"))
+
 
 if __name__ == "__main__":
     unittest.main()
