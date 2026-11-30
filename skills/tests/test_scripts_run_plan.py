@@ -1014,9 +1014,16 @@ class TaskBriefTests(Case):
         r = self.run_script("task-brief", [plan, task, out], cwd=self.plain)
         return plan, out, r
 
-    def assert_brief(self, task, expected, text=PLAN):
+    def info_warning(self, plan, line, opened):
+        return (
+            f"task-brief: warning: line {line} of {plan} carries an info string inside the code "
+            f"fence opened at line {opened}, so it does not close that fence; check both lines, "
+            "because a wrong fence can hide, fold or cut short a task\n"
+        )
+
+    def assert_brief(self, task, expected, text=PLAN, info=None):
         plan, out, r = self.brief(task, text)
-        self.assertEqual((r.code, r.err), (0, ""))
+        self.assertEqual((r.code, r.err), (0, self.info_warning(plan, *info) if info else ""))
         self.assertEqual(out.read_bytes(), expected.encode())
         self.assertEqual(r.out, f"wrote {out}: {expected.count(chr(10))} lines\n")
 
@@ -1257,13 +1264,79 @@ class TaskBriefTests(Case):
                 f"### Task 5: five\n{mark}{info}\nx\n{mark}{mark[0]}\n"
             )
             with self.subTest(mark=mark, info=info):
-                self.assert_brief("3", text.split("### Task 5")[0], text)
-                self.assert_not_found("4", text)
+                self.assert_brief("3", text.split("### Task 5")[0], text, info=(3, 2))
+                r = self.assert_not_found("4", text)
+                self.assertTrue(r.err.startswith(self.info_warning(self.plain / "plan.md", 3, 2)), r.err)
                 self.assert_brief("5", "### Task 5" + text.split("### Task 5")[1], text)
 
     def test_a_heading_after_a_fence_holding_an_info_string_line_ends_the_capture(self):
         text = "### Task 3: t\n```\n```py\nx\n```\n## Notes\n```\ny\n```\n"
-        self.assert_brief("3", text.split("## Notes")[0], text)
+        self.assert_brief("3", text.split("## Notes")[0], text, info=(3, 2))
+
+    def test_a_missing_close_before_an_info_string_block_warns(self):
+        text = "### Task 3: t\n```\ncode\n### Task 4: four\n```py\nx\n```py\ny\n```\n"
+        self.assert_brief("3", text, text, info=(5, 2))
+        plan, out, r = self.brief("4", text)
+        self.assertEqual(r.code, 3)
+        self.assertEqual(
+            r.err,
+            self.info_warning(plan, 5, 2)
+            + f"task 4 not found in {plan} (no heading matching 'Task 4')\n",
+        )
+
+    def test_an_info_string_line_outside_the_brief_does_not_warn(self):
+        text = "### Task 3: t\nx\n### Task 4: four\n```\n```py\n```\n"
+        self.assert_brief("3", "### Task 3: t\nx\n", text)
+
+    def test_an_info_string_line_in_a_longer_fence_does_not_warn(self):
+        text = "### Task 3: t\n````md\n```py\nx\n```\n~~~~py\n````\n"
+        self.assert_brief("3", text, text)
+
+    def test_an_info_string_line_drops_the_complete_brief_claim(self):
+        text = "### Task 3: t\n```\nc\n``` <!-- end -->\ntail\n"
+        plan, out, r = self.brief("3", text)
+        self.assertEqual(r.code, 0)
+        self.assertEqual(
+            r.err,
+            self.info_warning(plan, 4, 2)
+            + f"task-brief: warning: the code fence opened at line 2 of {plan} never closes\n",
+        )
+        self.assertEqual(out.read_text(), text)
+
+    def test_an_info_string_line_in_an_earlier_task_does_not_silence_a_later_one(self):
+        block = "```\n```py\n```\n"
+        text = f"### Task 3: t\n{block}### Task 4: four\n{block}"
+        self.assert_brief("4", f"### Task 4: four\n{block}", text, info=(7, 6))
+
+    def test_an_info_string_line_in_an_earlier_task_keeps_the_complete_brief_claim(self):
+        plan, out, r = self.brief("4", "### Task 3: t\n```\n```py\n```\n### Task 4: four\n```\nx\n")
+        self.assertEqual(r.code, 0)
+        self.assertEqual(
+            r.err,
+            f"task-brief: warning: the code fence opened at line 6 of {plan} never closes; "
+            "it hides no Task heading, so this brief is complete\n",
+        )
+
+    def test_an_info_string_line_keeps_the_hidden_heading_message(self):
+        plan, out, r = self.brief("99", "## Intro\n```\n```py\n### Task 99: hidden\n")
+        self.assertEqual((r.code, r.out), (3, ""))
+        self.assertEqual(
+            r.err,
+            self.info_warning(plan, 3, 2)
+            + f"task-brief: the code fence opened at line 2 of {plan} never closes, so no Task "
+            "heading after it can be seen; close that fence in the plan and rerun\n"
+            f"task 99 not found in {plan} (no heading matching 'Task 99')\n",
+        )
+
+    def test_an_info_string_line_warns_before_an_unclosed_fence_exits_4(self):
+        plan, out, r = self.brief("3", "### Task 3: t\n```\n```py\n### Task 4: hidden\n")
+        self.assertEqual((r.code, r.out), (4, ""))
+        self.assertEqual(
+            r.err,
+            self.info_warning(plan, 3, 2)
+            + f"task-brief: the code fence opened at line 2 of {plan} never closes, so no Task "
+            "heading after it can be seen; close that fence in the plan and rerun\n",
+        )
 
     def test_trailing_whitespace_still_closes_a_fence(self):
         for tail in ("  ", "\t", "\r", " \r"):
