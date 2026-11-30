@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -958,6 +959,22 @@ class Xlsx2MdTest(unittest.TestCase):
         text = self.convert_with(self.change_after_first_read(self.path, lambda: os.remove(self.path)))
         self.assertIn(f"sha256 `{want}`", text)
         self.assertIn("| x |", text)
+
+    def test_a_negative_member_offset_stops_with_one_line(self):
+        path = os.path.join(self.tmp.name, "neg.xlsx")
+        out = os.path.join(self.tmp.name, "neg.md")
+        make_xlsx(path, [("Summary", [["x"]])])
+        with open(path, "rb") as fh:
+            b = bytearray(fh.read())
+        e = b.rfind(b"PK")
+        off = struct.unpack_from("<I", b, e + 16)[0]
+        struct.pack_into("<I", b, e + 16, off + e)
+        with open(path, "wb") as fh:
+            fh.write(bytes(b))
+        text = self.stop_text(lambda: x.main([path, "--out", out]))
+        self.assertTrue(text.startswith("xlsx2md: neg.xlsx: part 'xl/workbook.xml' cannot be unpacked ("), text)
+        self.assertTrue(text.endswith(")"), text)
+        self.assertFalse(os.path.exists(out))
 
     def test_a_read_error_without_strerror_shows_its_text(self):
         real_open = open

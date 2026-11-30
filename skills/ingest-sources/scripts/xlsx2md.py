@@ -87,7 +87,8 @@ def si_text(si):
     return "".join(parts)
 
 
-UNPACK_ERRORS = ((zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError)
+UNPACK_ERRORS = ((zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError,
+                  ValueError)
                  + ((lzma.LZMAError,) if lzma else ()))
 
 
