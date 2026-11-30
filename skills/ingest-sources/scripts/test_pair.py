@@ -2,9 +2,11 @@ import contextlib
 import io
 import json
 import os
+import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pair as pr
@@ -192,6 +194,76 @@ class MainWriteErrorTest(unittest.TestCase):
                 with self.subTest(bad=bad, second=bad == unc):
                     self.assertEqual(self.run_main(d, out, unc),
                                      (1, "", f"pair: cannot write {bad}: {reason}\n"))
+
+    def write_old(self, *paths):
+        for path in paths:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("old\n")
+
+    def assert_old_and_no_temp(self, d, *paths):
+        for path in paths:
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "old\n")
+        self.assertEqual([n for n in os.listdir(d) if n.endswith(".tmp")], [])
+
+    def test_a_failed_unclaimed_keeps_the_old_pairs_tsv(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "pairs.tsv")
+            folder = os.path.join(d, "isdir")
+            os.mkdir(folder)
+            self.write_old(out)
+            for unc, reason in ((os.path.join(d, "no", "unclaimed.txt"), "No such file or directory"),
+                                (folder, "Is a directory")):
+                with self.subTest(unc=unc):
+                    self.assertEqual(self.run_main(d, out, unc), (1, "", f"pair: cannot write {unc}: {reason}\n"))
+                    self.assert_old_and_no_temp(d, out)
+
+    def test_a_write_failing_partway_keeps_both_old_outputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, unc = os.path.join(d, "pairs.tsv"), os.path.join(d, "unclaimed.txt")
+            self.write_old(out, unc)
+            real_open = open
+
+            class FullDisk:
+                def __init__(self, fh):
+                    self.fh = fh
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    self.fh.close()
+
+                def write(self, text):
+                    self.fh.write(text[:1])
+                    raise OSError(28, "No space left on device")
+
+                def close(self):
+                    self.fh.close()
+
+            def opener(path, *args, **kwargs):
+                fh = real_open(path, *args, **kwargs)
+                return FullDisk(fh) if os.path.basename(path).startswith(".unclaimed.txt.") else fh
+
+            with mock.patch.object(pr, "open", opener, create=True):
+                result = self.run_main(d, out, unc)
+            self.assertEqual(result, (1, "", f"pair: cannot write {unc}: No space left on device\n"))
+            self.assert_old_and_no_temp(d, out, unc)
+
+    def test_a_successful_run_leaves_umask_mode_and_no_temp(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, unc = os.path.join(d, "pairs.tsv"), os.path.join(d, "unclaimed.txt")
+            mask = os.umask(0)
+            os.umask(mask)
+            self.assertEqual(self.run_main(d, out, unc)[0], 0)
+            for path in (out, unc):
+                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o666 & ~mask)
+            with open(out, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "new_id\told_id\tkind\trule_changed\tratio\nS-01-AC1\tUS-01-AC1a\tscenario\tyes\t1.0\n"
+                                 "S-02-AC1\tUS-01-AC2a\tsimilar\tno\t0.905\nS-03-AC1\t\t\t\t0.0\n")
+            with open(unc, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "US-16-AC1a\n")
+            self.assertEqual([n for n in os.listdir(d) if n.endswith(".tmp")], [])
 
 
 if __name__ == "__main__":

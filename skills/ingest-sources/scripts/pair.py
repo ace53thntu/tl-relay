@@ -2,9 +2,11 @@
 """Pair the criteria of a new register revision with the old one. The counts are hints for readers."""
 import argparse
 import difflib
+import errno
 import json
 import os
 import re
+import secrets
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -56,6 +58,41 @@ def pair(old, new, threshold=0.55):
     return rows, [o["id"] for o in old if o["id"] not in claimed]
 
 
+def write_outputs(outputs):
+    for path, _ in outputs:
+        if os.path.isdir(path):
+            return path, os.strerror(errno.EISDIR)
+    created = []
+    failure = None
+    staged = []
+    try:
+        for path, text in outputs:
+            tmp = os.path.join(os.path.dirname(path) or ".", f".{os.path.basename(path)}.{secrets.token_hex(4)}.tmp")
+            try:
+                with open(tmp, "x", encoding="utf-8") as fh:
+                    created.append(tmp)
+                    fh.write(text)
+            except OSError as e:
+                failure = (path, e.strerror or e)
+                break
+            staged.append((tmp, path))
+        if failure is None:
+            for tmp, path in staged:
+                try:
+                    os.replace(tmp, path)
+                except OSError as e:
+                    failure = (path, e.strerror or e)
+                    break
+    finally:
+        if failure is not None:
+            for tmp in created:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+    return failure
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--old", required=True)
@@ -78,19 +115,11 @@ def main(argv=None):
         print(f"pair: cannot read {path}: {e}", file=sys.stderr)
         return 1
     rows, unclaimed = pair(*registers)
-    try:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            fh.write("new_id\told_id\tkind\trule_changed\tratio\n")
-            for r in rows:
-                fh.write(f"{r['new_id']}\t{r['old_id']}\t{r['kind']}\t{r['rule_changed']}\t{r['ratio']}\n")
-    except OSError as e:
-        print(f"pair: cannot write {a.out}: {e.strerror or e}", file=sys.stderr)
-        return 1
-    try:
-        with open(a.unclaimed, "w", encoding="utf-8") as fh:
-            fh.write("".join(i + "\n" for i in unclaimed))
-    except OSError as e:
-        print(f"pair: cannot write {a.unclaimed}: {e.strerror or e}", file=sys.stderr)
+    out_text = "new_id\told_id\tkind\trule_changed\tratio\n" + "".join(
+        f"{r['new_id']}\t{r['old_id']}\t{r['kind']}\t{r['rule_changed']}\t{r['ratio']}\n" for r in rows)
+    failed = write_outputs([(a.out, out_text), (a.unclaimed, "".join(i + "\n" for i in unclaimed))])
+    if failed:
+        print(f"pair: cannot write {failed[0]}: {failed[1]}", file=sys.stderr)
         return 1
     print(json.dumps({
         "paired_scenario": sum(r["kind"] == "scenario" for r in rows),
