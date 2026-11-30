@@ -188,7 +188,7 @@ def render_inline(text: str) -> str:
         spans.append(re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], anchor))
         return f"\x00{len(spans) - 1}\x00"
 
-    out = CODE_SPAN.sub(stash, html.escape(text, quote=False))
+    out = CODE_SPAN.sub(stash, html.escape(text.replace("\x00", "\ufffd"), quote=False))
     out = BOLD.sub(r"<strong>\1</strong>", LINK.sub(link, out))
     return re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], out)
 

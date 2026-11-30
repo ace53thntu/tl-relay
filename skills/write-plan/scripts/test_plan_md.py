@@ -156,6 +156,10 @@ class FixWaveInlineTest(unittest.TestCase):
                 seen = re.sub(r"[\t\n\r]", "", html.unescape(href)).strip("".join(map(chr, range(0x21))))
                 self.assertNotRegex(seen, r"(?i)^javascript:")
 
+    def test_nul_in_text_cannot_forge_a_placeholder(self):
+        self.assertEqual(render_inline("a \x007\x00 b"), "a �7� b")
+        self.assertEqual(render_inline("`a` \x000\x00"), "<code>a</code> �0�")
+
 
 if __name__ == "__main__":
     unittest.main()
