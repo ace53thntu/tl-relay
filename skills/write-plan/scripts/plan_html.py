@@ -314,6 +314,9 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
             )
             if run.returncode != 0:
                 raise ValueError(f"task-brief failed for task {tid}: {run.stderr.strip()}")
+            for line in run.stderr.splitlines():
+                if line.startswith("task-brief: warning:"):
+                    print(f"plan_html: task {tid}: {line}", file=sys.stderr)
             prompts[tid] = (
                 PREAMBLE + "\n\n## Global Constraints\n\n" + constraints + "\n\n"
                 + out.read_text(encoding="utf-8")

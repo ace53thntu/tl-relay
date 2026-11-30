@@ -568,3 +568,61 @@ class TitlePlacementTest(unittest.TestCase):
     def test_second_h1_before_the_first_h2_stays_in_the_intro(self):
         page = plan_html.render_page("# P\n\ni\n\n# Q\n\n## A\n")
         self.assertIn("<h1>P</h1><p>i</p><h1>Q</h1>", page)
+
+
+class BriefWarningTest(unittest.TestCase):
+    BLOCK = "```\n```py\ny\n```\n"
+
+    def run_main(self, text, *flags):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "plan.md"
+            plan.write_text(text, encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                code = plan_html.main([str(plan), *flags])
+            page = plan.with_suffix(".html")
+            return code, err.getvalue(), plan, page.read_text(encoding="utf-8") if page.exists() else ""
+
+    def warning(self, tid, plan, line, opened):
+        return (
+            f"plan_html: task {tid}: task-brief: warning: line {line} of {plan} carries an info "
+            f"string inside the code fence opened at line {opened}, so it does not close that "
+            "fence; check both lines, because a wrong fence can hide, fold or cut short a task\n"
+        )
+
+    def test_a_task_brief_warning_prints_with_its_task(self):
+        code, err, plan, page = self.run_main(f"# P\n\n## S\n\n### Task 1: a\n\n{self.BLOCK}\n### Task 2: b\n\nx\n")
+        self.assertEqual((code, err), (0, self.warning("1", plan, 8, 7)))
+        self.assertEqual(page.count('<button class="copy-prompt"'), 2)
+        self.assertNotIn("task-brief: warning", page)
+        self.assertNotIn(str(plan), page)
+
+    def test_each_warned_task_prints_its_own_line(self):
+        code, err, plan, page = self.run_main(
+            f"# P\n\n## S\n\n### Task 1: a\n\n{self.BLOCK}\n### Task 2: b\n\n{self.BLOCK}"
+        )
+        self.assertEqual((code, err), (0, self.warning("1", plan, 8, 7) + self.warning("2", plan, 15, 14)))
+
+    def test_every_warning_of_one_task_prints_and_other_stderr_does_not(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            stub = pathlib.Path(d) / "stub"
+            stub.write_text(
+                "printf '%s\\n' 'task-brief: warning: one' 'bash: warning: setlocale: x' 'task-brief: warning: two' >&2\n"
+                "printf 'brief\\n' >\"$3\"\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(plan_html, "TASK_BRIEF", stub):
+                code, err, plan, page = self.run_main("# P\n\n## S\n\n### Task 1: a\n\nx\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            err, "plan_html: task 1: task-brief: warning: one\nplan_html: task 1: task-brief: warning: two\n"
+        )
+
+    def test_a_clean_plan_prints_no_warning(self):
+        code, err, plan, page = self.run_main(FIXTURE)
+        self.assertEqual((code, err), (0, ""))
+
+    def test_list_prose_prints_no_warning(self):
+        code, err, plan, page = self.run_main(f"# P\n\n## S\n\n### Task 1: a\n\n{self.BLOCK}", "--list-prose")
+        self.assertEqual((code, err, page), (0, "", ""))
