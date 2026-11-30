@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -907,19 +908,68 @@ class Xlsx2MdTest(unittest.TestCase):
             self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", out])),
                              f"xlsx2md: cannot write {out}: boom")
 
-    def test_an_input_gone_before_the_digest_stops_with_one_line(self):
+    def change_after_first_read(self, path, change):
+        real_open = open
+        state = {"done": False}
+
+        def opener(file, mode="r", *args, **kwargs):
+            if file == path and "b" in mode and not state["done"]:
+                state["done"] = True
+                with real_open(file, "rb") as fh:
+                    data = fh.read()
+                change()
+                return io.BytesIO(data)
+            return real_open(file, mode, *args, **kwargs)
+
+        return opener
+
+    def convert_with(self, opener):
         out = os.path.join(self.tmp.name, "w.md")
-        real_read_sheet = x.read_sheet
+        with mock.patch("builtins.open", opener), mock.patch("io.open", opener):
+            self.assertEqual(x.main([self.path, "--out", out]), 0)
+        with open(out, encoding="utf-8") as fh:
+            return fh.read()
 
-        def read_then_remove(path, sheet=None):
-            result = real_read_sheet(path, sheet)
-            os.remove(path)
-            return result
+    def test_main_opens_the_workbook_once(self):
+        real_open = open
+        seen = []
 
-        with mock.patch.object(x, "read_sheet", read_then_remove):
-            self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", out])),
-                             "xlsx2md: w.xlsx: No such file or directory")
-        self.assertFalse(os.path.exists(out))
+        def opener(file, *args, **kwargs):
+            if file == self.path:
+                seen.append(file)
+            return real_open(file, *args, **kwargs)
+
+        self.convert_with(opener)
+        self.assertEqual(len(seen), 1)
+
+    def test_the_stamp_names_the_bytes_converted_when_the_file_changes(self):
+        with open(self.path, "rb") as fh:
+            want = hashlib.sha256(fh.read()).hexdigest()
+        other = os.path.join(self.tmp.name, "other.xlsx")
+        make_xlsx(other, [("Summary", [["changed"]])])
+        text = self.convert_with(self.change_after_first_read(self.path, lambda: os.replace(other, self.path)))
+        self.assertIn(f"sha256 `{want}`", text)
+        self.assertIn("| x |", text)
+        self.assertNotIn("changed", text)
+
+    def test_a_file_removed_after_the_read_still_converts(self):
+        with open(self.path, "rb") as fh:
+            want = hashlib.sha256(fh.read()).hexdigest()
+        text = self.convert_with(self.change_after_first_read(self.path, lambda: os.remove(self.path)))
+        self.assertIn(f"sha256 `{want}`", text)
+        self.assertIn("| x |", text)
+
+    def test_a_read_error_without_strerror_shows_its_text(self):
+        real_open = open
+
+        def opener(file, *args, **kwargs):
+            if file == self.path:
+                raise OSError("boom")
+            return real_open(file, *args, **kwargs)
+
+        with mock.patch("builtins.open", opener), mock.patch("io.open", opener):
+            self.assertEqual(self.stop_text(lambda: x.main([self.path, "--out", os.path.join(self.tmp.name, "w.md")])),
+                             "xlsx2md: w.xlsx: boom")
 
 
 if __name__ == "__main__":

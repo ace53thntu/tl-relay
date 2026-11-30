@@ -5,6 +5,7 @@ import collections
 import contextlib
 import datetime
 import hashlib
+import io
 import os
 import re
 import sys
@@ -127,11 +128,12 @@ def read_part(z, part):
 
 
 @contextlib.contextmanager
-def open_package(path):
-    name = os.path.basename(path)
+def open_package(source, name=None):
+    if name is None:
+        name = os.path.basename(source)
     try:
         try:
-            z = zipfile.ZipFile(path)
+            z = zipfile.ZipFile(source)
         except OSError as e:
             raise SystemExit(f"xlsx2md: {name}: {e.strerror or e}")
         with z:
@@ -339,15 +341,19 @@ def cell_value(c, strings, shapes=(), epoch=EPOCH_1900):
 
 def read_sheet(path, sheet=None):
     with open_package(path) as z:
-        parts = sheet_parts(z)
-        match = parts[:1] if sheet is None else [p for p in parts if p[0] == sheet]
-        if not match:
-            raise SystemExit(f"xlsx2md: no sheet named {sheet!r}; sheets are {[p[0] for p in parts]}")
-        name, part = match[0]
-        strings = shared_strings(z)
-        shapes = date_shapes(z)
-        epoch = workbook_epoch(z)
-        root = read_part(z, part)
+        return sheet_rows(z, sheet)
+
+
+def sheet_rows(z, sheet):
+    parts = sheet_parts(z)
+    match = parts[:1] if sheet is None else [p for p in parts if p[0] == sheet]
+    if not match:
+        raise SystemExit(f"xlsx2md: no sheet named {sheet!r}; sheets are {[p[0] for p in parts]}")
+    name, part = match[0]
+    strings = shared_strings(z)
+    shapes = date_shapes(z)
+    epoch = workbook_epoch(z)
+    root = read_part(z, part)
     rows, numbers, by_number, number = [], [], {}, 0
     for row in root.iter(M + "row"):
         if row.get("r") and not is_row_number(row.get("r")):
@@ -412,13 +418,15 @@ def main(argv=None):
         with open_package(a.xlsx) as z:
             print("\n".join(n for n, _ in sheet_parts(z)))
         return 0
-    name, rows, _ = read_sheet(a.xlsx, a.sheet)
+    base = os.path.basename(a.xlsx)
     try:
         with open(a.xlsx, "rb") as fh:
-            digest = hashlib.sha256(fh.read()).hexdigest()
+            data = fh.read()
     except OSError as e:
-        raise SystemExit(f"xlsx2md: {os.path.basename(a.xlsx)}: {e.strerror or e}")
-    base = os.path.basename(a.xlsx)
+        raise SystemExit(f"xlsx2md: {base}: {e.strerror or e}")
+    digest = hashlib.sha256(data).hexdigest()
+    with open_package(io.BytesIO(data), base) as z:
+        name, rows, _ = sheet_rows(z, a.sheet)
     text = (f"# {os.path.splitext(base)[0]}\n\nConverted from `{base}`, sheet `{name}`, sha256 `{digest}`.\n\n"
             + to_markdown(rows))
     if a.out:
