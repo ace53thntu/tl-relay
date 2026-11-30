@@ -139,14 +139,15 @@ def main(argv=None):
     cols = {"number": a.number_col, "title": a.title_col, "impact": a.impact_col,
             "scenario": a.scenario_col, "rule": a.rule_col}
     blocks, criteria, skipped = build(rows, cols, mint=a.mint, id_col=a.id_col, story_col=a.story_col, numbers=numbers)
+    if a.page:
+        missing = [f for f in ("page_title", "page_description", "source_rel", "generated_at") if not getattr(a, f)]
+        if missing:
+            raise SystemExit("gen_register: --page also needs " + ", ".join("--" + m.replace("_", "-") for m in missing))
     try:
         write_jsonl(a.jsonl, criteria)
     except OSError as e:
         raise SystemExit(f"gen_register: cannot write {a.jsonl}: {e.strerror or e}")
     if a.page:
-        missing = [f for f in ("page_title", "page_description", "source_rel", "generated_at") if not getattr(a, f)]
-        if missing:
-            raise SystemExit("gen_register: --page also needs " + ", ".join("--" + m.replace("_", "-") for m in missing))
         dq = lambda s: json.dumps(s, ensure_ascii=False)  # noqa: E731
         front = ("---\ntype: Design Spec\n"
                  f"title: {dq(a.page_title)}\ndescription: {dq(a.page_description)}\nstatus: draft\n"

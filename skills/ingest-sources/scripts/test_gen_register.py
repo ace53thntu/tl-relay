@@ -210,6 +210,21 @@ class WriteErrorTest(unittest.TestCase):
             self.assertEqual(self.run_main(jsonl, page), f"gen_register: cannot write {page}: No such file or directory")
 
 
+    def test_a_page_without_its_companions_leaves_the_jsonl_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            jsonl, page = os.path.join(d, "r.jsonl"), os.path.join(d, "r.md")
+            with open(jsonl, "w", encoding="utf-8") as fh:
+                fh.write("old\n")
+            rows = MINT_ROWS
+            with mock.patch.object(g, "read_sheet", return_value=("Sheet1", rows, list(range(1, len(rows) + 1)))):
+                with self.assertRaises(SystemExit) as cm:
+                    g.main(["x.xlsx", "--mint", "S", "--jsonl", jsonl, "--page", page])
+            self.assertEqual(cm.exception.code, "gen_register: --page also needs --page-title, --page-description, --source-rel, --generated-at")
+            with open(jsonl, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "old\n")
+            self.assertFalse(os.path.exists(page))
+
+
 @unittest.skipUnless(os.environ.get("INGEST_LIVE_DIR"), "set INGEST_LIVE_DIR to read the story workbooks")
 class RealWorkbookTest(unittest.TestCase):
     raw = os.environ.get("INGEST_LIVE_DIR", "")
