@@ -843,10 +843,10 @@ class Xlsx2MdTest(unittest.TestCase):
         folder = os.path.join(self.tmp.name, "dir.xlsx")
         os.mkdir(folder)
         cases = [(missing, "No such file or directory"), (folder, "Is a directory")]
-        if os.geteuid() != 0:
-            noperm = os.path.join(self.tmp.name, "noperm.xlsx")
-            make_xlsx(noperm, [("S", [["No."]])])
-            os.chmod(noperm, 0)
+        noperm = os.path.join(self.tmp.name, "noperm.xlsx")
+        make_xlsx(noperm, [("S", [["No."]])])
+        os.chmod(noperm, 0)
+        if not os.access(noperm, os.R_OK):
             cases.append((noperm, "Permission denied"))
         return cases
 
