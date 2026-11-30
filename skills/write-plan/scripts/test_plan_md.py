@@ -100,6 +100,10 @@ class FixWaveInlineTest(unittest.TestCase):
     def test_bold_spans_a_line_break(self):
         self.assertEqual(render_inline("**a\nb**"), "<strong>a\nb</strong>")
 
+    def test_stray_bold_marker_does_not_pair_with_a_later_line(self):
+        self.assertEqual(render_inline("a ** b\nc **d**"), "a ** b\nc <strong>d</strong>")
+        self.assertEqual(render_inline("x **\n**y**"), "x **\n<strong>y</strong>")
+
 
 if __name__ == "__main__":
     unittest.main()
