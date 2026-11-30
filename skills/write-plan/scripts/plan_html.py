@@ -31,6 +31,7 @@ HOW_TO_RUN = (
 )
 
 
+ANCHOR_TAG = re.compile(r"</?a\b[^>]*>")
 LANG_CODE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,15}$")
 
 
@@ -273,7 +274,7 @@ def _body(
 
 def _toc(entries: list[tuple[str, str, bool]]) -> str:
     items = "".join(
-        f'<li class="{"task" if t else "sec"}"><a href="#{i}">{_prose(text)}</a></li>'
+        f'<li class="{"task" if t else "sec"}"><a href="#{i}">{ANCHOR_TAG.sub("", _prose(text))}</a></li>'
         for i, text, t in entries
     )
     return f'<nav id="toc"><h2 lang="en">Contents</h2><ul>{items}</ul></nav>'

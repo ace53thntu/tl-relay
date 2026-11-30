@@ -444,3 +444,13 @@ class ServerTitleTest(unittest.TestCase):
     def test_title_escapes_text_once(self):
         page = plan_html.render_page("# a < b & `c<d>`\n")
         self.assertIn("<title>a &lt; b &amp; c&lt;d&gt;</title>", page)
+
+
+class TocAnchorTest(unittest.TestCase):
+    def test_heading_link_stays_in_the_heading_but_not_in_the_toc(self):
+        page = plan_html.render_page("# P\n\n## See [spec](spec.md)\n")
+        nav, body = page.split("</nav>", 1)
+        nav = nav[nav.index('<nav id="toc">'):]
+        self.assertNotIn('href="spec.md"', nav)
+        self.assertIn(">See spec</a></li>", nav)
+        self.assertIn('<a href="spec.md">spec</a>', body)
