@@ -1,0 +1,2 @@
+expect: explore-codebase
+How does the invoicing service work out the late-payment surcharge? Nobody ever ran any code graph tool over that repo, so there is no index to lean on. I just need to understand where the number comes from and which rules feed it.
