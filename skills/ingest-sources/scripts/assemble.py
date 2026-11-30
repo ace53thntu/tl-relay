@@ -2,10 +2,12 @@
 """Merge reader slice tables and prove every criterion was ruled on exactly once."""
 import argparse
 import csv
+import errno
 import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -147,6 +149,39 @@ def pending(ws):
     return {"inputs_sha256": digest, "pending": [n for n in slice_names(ws) if stale_files(ws, digest, n)]}
 
 
+def write_outputs(outputs):
+    for path, _ in outputs:
+        if os.path.isdir(path):
+            return path, os.strerror(errno.EISDIR)
+    created = []
+    staged = []
+    done = False
+    try:
+        for path, text in outputs:
+            tmp = os.path.join(os.path.dirname(path) or ".", f".{os.path.basename(path)}.{secrets.token_hex(4)}.tmp")
+            try:
+                with open(tmp, "x", encoding="utf-8") as fh:
+                    created.append(tmp)
+                    fh.write(text)
+            except OSError as e:
+                return path, e.strerror or e
+            staged.append((tmp, path))
+        for tmp, path in staged:
+            try:
+                os.replace(tmp, path)
+            except OSError as e:
+                return path, e.strerror or e
+        done = True
+    finally:
+        if not done:
+            for tmp in created:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+    return None
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--ws", required=True)
@@ -212,18 +247,11 @@ def main(argv=None):
         print("\n".join(errors), file=sys.stderr)
         return 1
     ids = ids_to_scan(rows, old_story)
-    try:
-        with open(a.out, "w", encoding="utf-8") as fh:
-            json.dump({"inputs_sha256": digest, "counts": counts, "old": len(old), "new": len(new), "rows": rows,
-                       "findings": [os.path.join(a.ws, f"findings-{n}.md") for n in names]}, fh, indent=2, ensure_ascii=False)
-    except OSError as e:
-        print(f"assemble: cannot write {a.out}: {e.strerror or e}", file=sys.stderr)
-        return 1
-    try:
-        with open(a.ids_out, "w", encoding="utf-8") as fh:
-            fh.write("".join(i + "\n" for i in ids))
-    except OSError as e:
-        print(f"assemble: cannot write {a.ids_out}: {e.strerror or e}", file=sys.stderr)
+    out_text = json.dumps({"inputs_sha256": digest, "counts": counts, "old": len(old), "new": len(new), "rows": rows,
+                           "findings": [os.path.join(a.ws, f"findings-{n}.md") for n in names]}, indent=2, ensure_ascii=False)
+    failure = write_outputs([(a.out, out_text), (a.ids_out, "".join(i + "\n" for i in ids))])
+    if failure:
+        print(f"assemble: cannot write {failure[0]}: {failure[1]}", file=sys.stderr)
         return 1
     print(json.dumps({"counts": counts, "old": len(old), "new": len(new), "ids_to_scan": len(ids)}))
     return 0
