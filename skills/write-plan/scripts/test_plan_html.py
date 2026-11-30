@@ -392,6 +392,10 @@ class FixWaveAssetsTest(unittest.TestCase):
     def test_apply_sets_the_root_lang(self):
         self.assertIn('root.setAttribute("lang", code);', self.js)
 
+    def test_apply_sets_the_title_from_the_visible_h1(self):
+        self.assertIn('var h1 = document.querySelector("main h1");', self.js)
+        self.assertIn("if (h1) document.title = h1.innerText.trim();", self.js)
+
     def test_table_cell_code_stays_on_one_line(self):
         block = re.search(r"td code, th code \{([^}]*)\}", self.css)
         self.assertIsNotNone(block)

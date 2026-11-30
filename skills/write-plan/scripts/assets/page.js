@@ -32,6 +32,8 @@ document.addEventListener("click", function (event) {
     Array.prototype.forEach.call(buttons, function (b) {
       b.setAttribute("aria-pressed", String(b.getAttribute("data-set-lang") === code));
     });
+    var h1 = document.querySelector("main h1");
+    if (h1) document.title = h1.innerText.trim();
   }
   var saved = null;
   try { saved = localStorage.getItem("plan-lang"); } catch (e) {}
