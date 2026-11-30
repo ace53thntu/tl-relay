@@ -146,8 +146,10 @@ def open_package(source, name=None):
                 if counts[member] > 1:
                     raise PackageError(f"member {member!r} appears {counts[member]} times")
             yield z
-    except zipfile.BadZipFile:
-        raise SystemExit(f"xlsx2md: {name} is not an xlsx (zip) file")
+    except zipfile.BadZipFile as e:
+        if str(e) == "File is not a zip file":
+            raise SystemExit(f"xlsx2md: {name} is not an xlsx (zip) file")
+        raise SystemExit(f"xlsx2md: {name} is not an xlsx (zip) file ({e})")
     except PackageError as e:
         raise SystemExit(f"xlsx2md: {name}: {e}")
 
