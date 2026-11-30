@@ -34,7 +34,11 @@ def content_sha256(path):
         return file_sha256(path)
     h = hashlib.sha256()
     total = 0
-    with zipfile.ZipFile(path) as z:
+    try:
+        z = zipfile.ZipFile(path)
+    except (NotImplementedError, ValueError) as e:
+        raise zipfile.BadZipFile(f"package cannot be opened ({e})")
+    with z:
         n = len(z.infolist())
         if n > MAX_MEMBERS:
             raise zipfile.BadZipFile(f"package has {n} members, past the limit of {MAX_MEMBERS}")

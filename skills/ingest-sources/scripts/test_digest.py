@@ -1,5 +1,6 @@
 import hashlib
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -32,6 +33,19 @@ def corrupt_member(path, name):
         byte = fh.read(1)[0]
         fh.seek(start)
         fh.write(bytes([byte ^ 0xFF]))
+
+
+def patch_first_entry(path, version=None, bad_name=False):
+    with open(path, "rb") as fh:
+        b = bytearray(fh.read())
+    i = b.find(b"PK\x01\x02")
+    if version is not None:
+        struct.pack_into("<H", b, i + 6, version)
+    if bad_name:
+        struct.pack_into("<H", b, i + 8, struct.unpack_from("<H", b, i + 8)[0] | 0x800)
+        b[i + 46] = 0xFF
+    with open(path, "wb") as fh:
+        fh.write(bytes(b))
 
 
 class DigestTest(unittest.TestCase):
@@ -201,6 +215,26 @@ class DigestTest(unittest.TestCase):
 
     def test_the_real_member_limit_is_100000(self):
         self.assertEqual(dg.MAX_MEMBERS, 100_000)
+
+    def test_an_unopenable_central_directory_is_refused(self):
+        cases = [
+            ({"version": 90}, "package cannot be opened (zip file version 9.0)"),
+            ({"bad_name": True},
+             "package cannot be opened ('utf-8' codec can't decode byte 0xff in position 0: invalid start byte)"),
+        ]
+        for patch, message in cases:
+            with self.subTest(message=message):
+                self.write_members(self.a, [("xl/workbook.xml", b"<w/>"), ("b", b"x")])
+                patch_first_entry(self.a, **patch)
+                with self.assertRaises(zipfile.BadZipFile) as cm:
+                    dg.content_sha256(self.a)
+                self.assertEqual(str(cm.exception), message)
+
+    def test_a_version_6_3_entry_keeps_its_digest(self):
+        self.write_members(self.a, [("xl/workbook.xml", b"<w/>"), ("b", b"x")])
+        expected = dg.content_sha256(self.a)
+        patch_first_entry(self.a, version=63)
+        self.assertEqual(dg.content_sha256(self.a), expected)
 
 
 if __name__ == "__main__":
