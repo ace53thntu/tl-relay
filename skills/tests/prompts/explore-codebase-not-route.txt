@@ -1,0 +1,2 @@
+expect: route-subagents
+Quick question before I start anything: which model tier and effort level should the cheap lookup helpers run on? Nothing needs reading yet, I only want the sizing decided so I can budget the session.
