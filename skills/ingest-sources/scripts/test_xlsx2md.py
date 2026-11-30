@@ -1025,6 +1025,26 @@ class Xlsx2MdTest(unittest.TestCase):
                     self.assertEqual(self.stop_text(run), f"xlsx2md: {stem}.xlsx: {reason}")
             self.assertFalse(os.path.exists(out))
 
+    def test_a_damaged_zip_names_its_reason(self):
+        import gen_register as g
+        path = self.package()
+        out, jsonl = os.path.join(self.tmp.name, "b.md"), os.path.join(self.tmp.name, "b.jsonl")
+        with open(path, "rb") as fh:
+            b = bytearray(fh.read())
+        i = b.find(b"PK\x01\x02")
+        b[i:i + 4] = b"PK\x00\x00"
+        with open(path, "wb") as fh:
+            fh.write(bytes(b))
+        for entry, run in (("read_sheet", lambda: x.read_sheet(path)),
+                           ("--list", lambda: x.main([path, "--list"])),
+                           ("--out", lambda: x.main([path, "--out", out])),
+                           ("gen_register", lambda: g.main([path, "--mint", "S", "--jsonl", jsonl]))):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.stop_text(run),
+                                 "xlsx2md: b.xlsx is not an xlsx (zip) file (Bad magic number for central directory)")
+        self.assertFalse(os.path.exists(out))
+        self.assertFalse(os.path.exists(jsonl))
+
 
 if __name__ == "__main__":
     unittest.main()
