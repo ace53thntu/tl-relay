@@ -147,7 +147,7 @@ def parse_blocks(body: str, first_line: int = 1) -> list[Block]:
             start = i
             items, i = _parse_list(lines, i)
             blocks.append(
-                Block("list", "\n".join(lines[start:i]).rstrip(), items=tuple(items), line=at)
+                Block("list", "\n".join(lines[start:i]), items=tuple(items), line=at)
             )
             continue
         start = i
@@ -159,9 +159,12 @@ def parse_blocks(body: str, first_line: int = 1) -> list[Block]:
 
 
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+NETWORK_PATH = re.compile(r"[/\\]{2}")
 
 
 def _safe_url(url: str) -> bool:
+    if not url or NETWORK_PATH.match(url):
+        return False
     if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
         return False
     found = SCHEME.match(url)
