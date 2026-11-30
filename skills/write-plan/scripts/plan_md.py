@@ -158,11 +158,14 @@ def parse_blocks(body: str, first_line: int = 1) -> list[Block]:
     return blocks
 
 
+SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+
+
 def _safe_url(url: str) -> bool:
-    if url.startswith(("http://", "https://", "#")):
-        return True
-    head = url.split("/", 1)[0]
-    return ":" not in head
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+        return False
+    found = SCHEME.match(url)
+    return found is None or found.group(0)[:-1].lower() in ("http", "https")
 
 
 def render_inline(text: str) -> str:
@@ -185,7 +188,7 @@ def render_inline(text: str) -> str:
         spans.append(re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], anchor))
         return f"\x00{len(spans) - 1}\x00"
 
-    out = CODE_SPAN.sub(stash, html.escape(text, quote=False))
+    out = CODE_SPAN.sub(stash, html.escape(text.replace("\x00", "\ufffd"), quote=False))
     out = BOLD.sub(r"<strong>\1</strong>", LINK.sub(link, out))
     return re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], out)
 
