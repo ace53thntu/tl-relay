@@ -147,7 +147,7 @@ def parse_blocks(body: str, first_line: int = 1) -> list[Block]:
             start = i
             items, i = _parse_list(lines, i)
             blocks.append(
-                Block("list", "\n".join(lines[start:i]).rstrip(), items=tuple(items), line=at)
+                Block("list", "\n".join(lines[start:i]), items=tuple(items), line=at)
             )
             continue
         start = i

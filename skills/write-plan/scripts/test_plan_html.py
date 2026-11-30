@@ -454,3 +454,14 @@ class TocAnchorTest(unittest.TestCase):
         self.assertNotIn('href="spec.md"', nav)
         self.assertIn(">See spec</a></li>", nav)
         self.assertIn('<a href="spec.md">spec</a>', body)
+
+
+class EmptyItemTest(unittest.TestCase):
+    def test_list_holding_only_an_empty_item_renders(self):
+        self.assertIn("<ul><li></li></ul>", plan_html.render_page("# P\n\n- \n"))
+        self.assertIn("<ol><li></li></ol>", plan_html.render_page("# P\n\n1. \n"))
+        self.assertIn("<ul><li></li></ul><p>x</p>", plan_html.render_page("# P\n\n- \n\nx\n"))
+
+    def test_empty_item_after_a_step_renders(self):
+        page = plan_html.render_page("# P\n\n## Task 1: x\n\n- [ ] **Step 1: a**\n- \n")
+        self.assertIn("<strong>Step 1: a</strong></p><ul><li></li></ul></div>", page)
