@@ -1724,6 +1724,25 @@ class TaskBriefTests(Case):
                          + f"task-brief: warning: the code fence opened at line 12 of {plan} never closes\n")
         self.assertEqual(out.read_bytes(), b"## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\nopen\n")
 
+    def assert_brief_in_c_and_utf8(self, expected, text):
+        for locale in ("C", "C.UTF-8"):
+            with self.subTest(locale=locale):
+                self.env["LC_ALL"] = locale
+                probe = subprocess.run([self.bash, "-c", ":"], env=self.env, capture_output=True)
+                if probe.stderr:
+                    self.skipTest(f"{locale} is not installed")
+                self.assert_brief("1", expected, text)
+
+    def test_bom_before_a_task_heading_on_line_1_is_ignored(self):
+        self.assert_brief_in_c_and_utf8("## Task 1: a\nbody\n", "\ufeff## Task 1: a\nbody\n")
+
+    def test_bom_before_the_constraints_heading_on_line_1_is_ignored(self):
+        text = "\ufeff## Global Constraints\n\n- c\n\n## Task 1: a\nbody\n"
+        self.assert_brief_in_c_and_utf8("## Global Constraints\n\n- c\n\n## Task 1: a\nbody\n", text)
+
+    def test_bom_before_a_title_leaves_the_brief_unchanged(self):
+        self.assert_brief_in_c_and_utf8("## Task 1: a\nbody\n", "\ufeff# P\n\n## Task 1: a\nbody\n")
+
 
 class ReviewPackageTests(Case):
     def history(self):

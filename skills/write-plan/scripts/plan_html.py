@@ -306,7 +306,7 @@ def hidden_tasks(markdown: str) -> list[tuple[str, int, int]]:
 
 
 def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
-    markdown = plan_path.read_text(encoding="utf-8").replace("\x00", "�")
+    markdown = plan_path.read_text(encoding="utf-8-sig").replace("\x00", "�")
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
     ids = list(_card_heads(blocks).values())
@@ -437,7 +437,7 @@ def main(argv: list[str]) -> int:
         return 2
     if list_prose:
         try:
-            units = prose_units(plan.read_text(encoding="utf-8"))
+            units = prose_units(plan.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as exc:
             print(f"plan_html: {exc}", file=sys.stderr)
             return 2
@@ -453,7 +453,7 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
     try:
         extras = json.loads(extras_path.read_text(encoding="utf-8")) if extras_path else None
-        markdown = plan.read_text(encoding="utf-8")
+        markdown = plan.read_text(encoding="utf-8-sig")
         page = render_page(markdown, prompts=task_prompts(plan) if can_prompt else None, extras=extras)
     except (OSError, ValueError) as exc:
         print(f"plan_html: {exc}", file=sys.stderr)
