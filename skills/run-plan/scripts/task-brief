@@ -59,6 +59,12 @@ function id_of(s,    r) {
   sub(/^#+[ \t]+Task[ \t]+/, "", r)
   return match(r, /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*/) ? substr(r, 1, RLENGTH) : ""
 }
+function heading_text(s,    r) {
+  r = s
+  sub(/^#+[ \t]+/, "", r)
+  sub(/[ \t\r#]+$/, "", r)
+  return tolower(r)
+}
 function is_sub_task(id,    tail) {
   tail = substr(id, length(want) + 1, 1)
   return substr(id, 1, length(want)) == want && tail ~ /^[A-Za-z.]$/
@@ -100,16 +106,36 @@ BEGIN {
       if (capturing && id ~ /[0-9]/) { pend_n++; pend_id[pend_n] = id; pend_line[pend_n] = NR }
     }
   } else {
+    is_task = 0
     if ($0 ~ task_word) {
       id = id_of($0)
-      if (id ~ /[0-9]/) { visible[id] = 1; on_task_heading(id, level_of($0)) }
+      if (id ~ /[0-9]/) { visible[id] = 1; is_task = 1; on_task_heading(id, level_of($0)) }
+    }
+    if ($0 ~ /^#+[ \t]/) {
+      if (collecting && (is_task || level_of($0) <= cons_level)) collecting = 0
+      if (!cons_seen && heading_text($0) == "global constraints") {
+        cons_seen = 1; collecting = 1; cons_level = level_of($0); skip_store = 1
+      }
     }
     if (capturing && $0 ~ /^#+[ \t]/ && !($0 ~ task_word && id_of($0) ~ /[0-9]/) && level_of($0) <= start_depth) capturing = 0
     if (n_shaped < 5 && $0 ~ /^#+[ \t]+[^ \t]+[ \t]+[A-Za-z0-9.]*[0-9]/) shaped[++n_shaped] = $0
   }
-  if (capturing) print
+  if (collecting && !skip_store) cons[++n_cons] = $0
+  skip_store = 0
+  if (capturing) task_lines[++n_task] = $0
 }
 END {
+  if (found) {
+    first = 1; last = n_cons
+    while (first <= last && length(cons[first]) == 0) first++
+    while (last >= first && length(cons[last]) == 0) last--
+    if (first <= last) {
+      print "## Global Constraints\n"
+      for (k = first; k <= last; k++) print cons[k]
+      print ""
+    }
+    for (k = 1; k <= n_task; k++) print task_lines[k]
+  }
   info = found ? brief_info : plan_info
   info_open = found ? brief_info_open : plan_info_open
   err = "cat >&2"

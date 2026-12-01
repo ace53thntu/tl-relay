@@ -120,7 +120,7 @@ Each entry's pinning test lands in the task that owns it, in that task's step st
 
 ## Task template
 
-`task-brief` in run-plan extracts each `### Task N:` section. Keep the other labels and list prefixes exact as well, since they are the plan convention. Paths go in backticks. A `Modify:` path carries a `:<start>-<end>` line range.
+`task-brief` in run-plan extracts each `### Task N:` section and puts the plan's `## Global Constraints` section above it. Keep the other labels and list prefixes exact as well, since they are the plan convention. Paths go in backticks. A `Modify:` path carries a `:<start>-<end>` line range.
 
 `**Interfaces:**` holds two lines:
 
@@ -263,7 +263,7 @@ Render with `python3 <skill dir>/scripts/plan_html.py <saved path>`. When it exi
 
 **Render warning.** A render that exits 0 can still print a line that starts with `plan_html: task <N>: task-brief: warning:`. You check each warned task before the hand-off. This covers every render, a caller-gated revision included.
 
-- **Check.** Run `bash <skill dir>/../run-plan/scripts/task-brief <saved path> <N> <scratch file>`. Compare that brief with the task's section. The brief must end at the section's last line and hold nothing after it. The task's page card must hold one `step-title` entry for each section step, and no other.
+- **Check.** Run `bash <skill dir>/../run-plan/scripts/task-brief <saved path> <N> <scratch file>`. Compare that brief with the task's section. After its `## Global Constraints` block, the brief must match the section, end at the section's last line and hold nothing after it. The task's page card must hold one `step-title` entry for each section step, and no other.
 - **Match.** When both checks hold, leave the plan as it is.
 - **Mismatch.** Repair the plan yourself, even when a caller gates it. Add, lengthen, swap or remove only the wrong fence's markers. Keep every content line inside its block. Render again, as after any plan revision. Then check each repaired task, each task the repair restores and each task still warned. A mismatch or a non-zero exit after a repair is a failed repair. The repair starts no second self-review. After a second failed repair of one task, report a failed plan with its fence and path, then stop.
 - **Hand-off.** Hand off, or return the plan path, only when every checked task matches. Never leave a mismatch to the caller or to `run-plan`. Never edit the page by hand.

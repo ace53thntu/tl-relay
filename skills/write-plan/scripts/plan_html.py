@@ -309,21 +309,6 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     markdown = plan_path.read_text(encoding="utf-8").replace("\x00", "�")
     _, body, first = split_frontmatter(markdown)
     blocks = parse_blocks(body, first)
-    lines = markdown.split("\n")
-    constraints = ""
-    for i, b in enumerate(blocks):
-        if b.kind == "heading" and b.text.strip().lower() == "global constraints":
-            heads = _card_heads(blocks)
-            end = next(
-                (
-                    n.line
-                    for n in blocks[i + 1:]
-                    if n.kind == "heading" and (n.level <= b.level or n.line in heads)
-                ),
-                len(lines) + 1,
-            )
-            constraints = "\n".join(lines[b.line:end - 1]).strip("\n")
-            break
     ids = list(_card_heads(blocks).values())
     prompts: dict[str, str] = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -338,10 +323,7 @@ def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
             for line in run.stderr.splitlines():
                 if line.startswith("task-brief: warning:"):
                     print(f"plan_html: task {tid}: {line}", file=sys.stderr)
-            prompts[tid] = (
-                PREAMBLE + "\n\n## Global Constraints\n\n" + constraints + "\n\n"
-                + out.read_text(encoding="utf-8")
-            )
+            prompts[tid] = PREAMBLE + "\n\n" + out.read_text(encoding="utf-8")
     return prompts
 
 
