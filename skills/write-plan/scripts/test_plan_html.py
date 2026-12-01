@@ -678,6 +678,8 @@ class BriefWarningTest(unittest.TestCase):
             "```\n### Task N: sample\n```\n",
             "````md\n### Task 9: sample\n````\n",
             "~~~~\n### Task 9: sample\n~~~~\n",
+            "````md\n  ````md\n### Task 9: sample\n````\n",
+            "### Task 2: b\n\n#### Task 2.a: c\n\n```\n### Task 2.a: sample\n```\n",
         ):
             with self.subTest(block=block):
                 code, err, plan, page = self.run_main(f"# P\n\n{block}\n### Task 1: a\n\nx\n")

@@ -1301,6 +1301,13 @@ class TaskBriefTests(Case):
         text = "### Task 1: a\n````md\nx\n```\n### Task 2: b\n````md\ny\n````\n"
         self.assert_brief("1", text, text, info=(6, 2), hidden=[("2", 5, 2)])
 
+    def test_a_task_hidden_in_the_constraints_warns(self):
+        head = "## Global Constraints\n\n- c\n\n```\nx\n\n### Task 1: a\n\n```\n\n"
+        text = head + "### Task 2: b\nbody\n"
+        self.assert_brief("2", text, text, hidden=[("1", 8, 5)])
+        plan, out, r = self.brief("1", text)
+        self.assertEqual((r.code, r.err), (3, f"task 1 not found in {plan} (no heading matching 'Task 1')\n"))
+
     def test_a_crlf_plan_warns_about_a_hidden_task(self):
         text = "### Task 1: a\r\n```\r\n### Task 2: b\r\n```\r\n"
         self.assert_brief("1", text, text, hidden=[("2", 3, 2)])
