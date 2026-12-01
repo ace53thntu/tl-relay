@@ -261,6 +261,13 @@ Run `python3 <skill dir>/scripts/plan_html.py <saved path> --list-prose`, then t
 
 Render with `python3 <skill dir>/scripts/plan_html.py <saved path>`. When it exits non-zero, fix the reported error and render again before the hand-off. Render again after every plan revision, such as gate fixes. When `lang` is set, run `--list-prose` again first and translate the new hashes. A revision that changes the tasks also refreshes `flow`.
 
+**Render warning.** A render that exits 0 can still print a line that starts with `plan_html: task <N>: task-brief: warning:`. You check each warned task before the hand-off. This covers every render, a caller-gated revision included.
+
+- **Check.** Run `bash <skill dir>/../run-plan/scripts/task-brief <saved path> <N> <scratch file>`. Compare that brief with the task's section. The brief must end at the section's last line and hold nothing after it. The task's page card must hold one `step-title` entry for each section step, and no other.
+- **Match.** When both checks hold, leave the plan as it is.
+- **Mismatch.** Repair the plan yourself, even when a caller gates it. Add, lengthen, swap or remove only the wrong fence's markers. Keep every content line inside its block. Render again, as after any plan revision. Then check each repaired task, each task the repair restores and each task still warned. A mismatch or a non-zero exit after a repair is a failed repair. The repair starts no second self-review. After a second failed repair of one task, report a failed plan with its fence and path, then stop.
+- **Hand-off.** Hand off, or return the plan path, only when every checked task matches. Never leave a mismatch to the caller or to `run-plan`. Never edit the page by hand.
+
 Publish the page as an Artifact only when the person asks. First check it in a browser at desktop and phone width, in light and dark themes.
 
 When the invoking skill states that the caller gates the plan itself, skip the review message and the REQUIRED line below. Instead, return the saved plan path to the caller. The caller decides when `run-plan` starts. You save and self-review a plan the caller revises. You also render the page and name its path. Render it again on every revision pass.
