@@ -180,6 +180,7 @@ class PlanMarkingTest(unittest.TestCase):
                      "code and knowledge alike",
                      "`**Implementer:** sonnet — <reason>`",
                      "| `sensitive` |", "| `workflow` |", "| `coupled` |", "| `open test` |", "| `command` |",
+                     "no command it can run proves the same assertions", "The task must edit a file OpenCode denies",
                      "No other reason counts", "a knowledge task in a listed repo is always `opencode`",
                      "An order, price or ERP field is not payment code.",
                      "or are a schema or data migration", "A field edit inside an existing transaction does not count.",
@@ -205,6 +206,7 @@ class PlanMarkingTest(unittest.TestCase):
         self.assertIn("**Implementer:** opencode", gate)
         self.assertIn("Claude `model:`", t[t.index("## Model parameter"):t.index("## Design-doc lane")])
         for rule in ("The gate checks every `**Implementer:**` mark both ways",
+                     "An `**Implementer:**` line on a design-document task.", "on a code task where a reason holds",
                      "`sonnet` on a knowledge task", "with no reason", "missing from the plan's `affects:`", "A missing line", "`sonnet — <reason>`",
                      "when a table reason holds for a code task, else `**Implementer:** opencode`.",
                      "outside a listed repo"):

@@ -57,8 +57,9 @@ Before the first implementer, a fresh subagent reads the plan. It reports contra
 
 The gate checks every `**Implementer:**` mark both ways, against "Implementer line" in `write-plan`. A listed repo is in `implementers.opencode.repos` and in the plan's `affects:`. Each of these is a finding:
 
+- An `**Implementer:**` line on a design-document task. The line is removed, and no rule below applies to that task.
 - In a listed repo, `sonnet` on a knowledge task, or on a code task with no reason, with a reason outside the table, or with a reason that does not hold. The mark becomes `sonnet — <reason>` when a table reason holds for a code task, else `**Implementer:** opencode`.
-- In a listed repo, `**Implementer:** opencode` where a reason holds. The mark becomes `sonnet — <reason>`.
+- In a listed repo, `**Implementer:** opencode` on a code task where a reason holds. The mark becomes `sonnet — <reason>`.
 - A missing line on a code or knowledge task in a listed repo. The line gets the mark the two rules above give.
 - A task that changes a repo missing from the plan's `affects:`. The repo is added to `affects:`, then the rules above apply.
 - `**Implementer:** opencode` outside a listed repo. The mark becomes `sonnet`.

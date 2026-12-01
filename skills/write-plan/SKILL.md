@@ -194,7 +194,7 @@ In a listed repo, every task a subagent builds carries the line, code and knowle
 | `workflow` | The task changes Temporal workflow code, activity options or worker registration. It also holds when the task adds or changes a lock, a transaction boundary or other concurrency control. A field edit inside an existing transaction does not count. |
 | `coupled` | The task changes the behaviour of more than one use case, and no split leaves each part with its own passing test. A call-site edit does not count as a use case. |
 | `open test` | The assertions depend on what the implementer finds, so the plan cannot write them. |
-| `command` | OpenCode cannot run a command that proves the task. The command is one OpenCode denies, such as `gh`, `curl` or `env`, or it needs an inherited variable beyond PATH, HOME and TMPDIR. |
+| `command` | The task must edit a file OpenCode denies: `.env`, `.env.*`, `*.pem`, `*.key` or `.npmrc`. It also holds when OpenCode cannot run the commands that prove the task, and no command it can run proves the same assertions. OpenCode denies commands such as `gh`, `curl` or `env`, and passes no inherited variable beyond PATH, HOME and TMPDIR. |
 
 A task without the line runs on Sonnet. A design-document task carries no `**Implementer:**` line. The design-doc lane of `route-subagents` picks its writer.
 
