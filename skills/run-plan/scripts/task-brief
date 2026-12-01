@@ -82,6 +82,7 @@ BEGIN {
   task_word = "^#+[ \t]+Task[ \t]"
 }
 {
+  if (NR == 1) sub("^\357\273\277", "")
   if ($0 ~ /^(```|~~~)/) {
     fence_char = substr($0, 1, 1)
     match($0, fence_char == "~" ? "^~+" : "^`+")
