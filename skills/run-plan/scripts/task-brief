@@ -117,8 +117,8 @@ BEGIN {
 END {
   if (found) {
     first = 1; last = n_cons
-    while (first <= last && length(cons[first]) == 0) first++
-    while (last >= first && length(cons[last]) == 0) last--
+    while (first <= last && (cons[first] == "" || cons[first] == "\r")) first++
+    while (last >= first && (cons[last] == "" || cons[last] == "\r")) last--
     if (first <= last) {
       print "## Global Constraints\n"
       for (k = first; k <= last; k++) print cons[k]
