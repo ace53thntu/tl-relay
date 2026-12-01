@@ -226,6 +226,14 @@ class PlanMarkingTest(unittest.TestCase):
         self.assertIn("The task's `**Implementer:**` mark picks the implementer", run_plan)
         self.assertNotIn("`sonnet` for code", run_plan)
 
+    def test_tl_implement_follows_the_mark_and_checks_it_in_its_gate(self):
+        t = (SKILLS / "tl-implement/SKILL.md").read_text()
+        self.assertIn("| implementer | Per the task's `**Implementer:**` mark; Sonnet in step 6 |", t)
+        self.assertIn("`run-plan`: one implementer per task, per its mark,", t)
+        self.assertNotIn("Sonnet implementers", t)
+        gate = t[t.index("### Step 3, plan gate"):t.index("### Step 4, build")]
+        self.assertIn("It checks every `**Implementer:**` mark both ways, per the plan gate in `route-subagents`.", gate)
+
 
 class ConfigDocsTest(unittest.TestCase):
     def test_config_md_documents_keys_and_console_settings(self):

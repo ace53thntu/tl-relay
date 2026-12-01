@@ -15,7 +15,7 @@ gate. The operator reads one document, the head, and approves or vetoes items.
 | --- | --- | --- | --- |
 | `tech-lead` | Main session | Orchestrates, rules on non-key items, renders the head, asks the operator | Writes product code |
 | plan gate | Opus, high effort | Reads the plan against the row's page; finds contradictions, missing steps, unbuilt dependencies | Edits the plan |
-| implementer | Sonnet | One plan task per subagent, test first | Decides a key-class item |
+| implementer | Per the task's `**Implementer:**` mark; Sonnet in step 6 | One plan task per subagent, test first | Decides a key-class item |
 | code reviewer | Opus, high effort | `/code-review` per `review-change` | Fixes code |
 | `qa-conformance` | `opus` | One row per rule: code location, test name, verdict | Reviews style or finds general bugs |
 | `temporal-code-reviewer` | `opus` | Reviews Temporal code in the diff against the rule set | Runs when the diff has no Temporal code, or when the session lists neither `temporal:temporal-developer` nor `temporal-developer` |
@@ -81,7 +81,7 @@ Advance `step` only when the step's output exists and its human action is done.
 | 1 | Start | tech-lead | Run state, worktree and branch | — |
 | 2 | Plan | tech-lead → `write-plan`, spec = the row's page | Plan file | — |
 | 3 | Plan gate | Opus plan gate | Findings; plan revised, at most 2 rounds | Ask-rule questions only |
-| 4 | Build | `run-plan`: Sonnet implementers, `test-first`, per-task and final `review-change` | Commits on the branch, ledger | — |
+| 4 | Build | `run-plan`: one implementer per task, per its mark, `test-first`, per-task and final `review-change` | Commits on the branch, ledger | — |
 | 5 | Conformance | `qa-conformance`, plus `temporal-code-reviewer` when it applies | Conformance table, Temporal findings | Answers a signed-page-is-wrong question; answers the Temporal review question once per run |
 | 6 | Fix loop | implementer fixes, step 5 reruns, at most 3 rounds per pass | Commits | Ask-rule questions only |
 | 7 | Knowledge refresh | tech-lead | Corrected pages in the repo's own `_knowledge/` bundle and `**Refresh**` log lines, on the same branch | — |
@@ -113,7 +113,8 @@ Invoke `write-plan` with the row's page (an LLD page or `schema-changes.md`) as 
 ### Step 3, plan gate
 
 A fresh Opus subagent at high effort reads the plan and the rule set. With no subagent tool, the main session runs the gate. It reports contradictions with the pages,
-missing steps and steps that depend on something the plan never builds. The tech lead adjudicates.
+missing steps and steps that depend on something the plan never builds. It checks every `**Implementer:**` mark both ways, per the plan gate in `route-subagents`.
+The tech lead adjudicates.
 
 - At most 2 rounds. A failed round sends the plan back through `write-plan` with the findings, again stating that the caller gates the plan itself.
 - After round 2, remaining items become Ask-rule questions or agent decisions.
