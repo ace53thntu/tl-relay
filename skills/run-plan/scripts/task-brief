@@ -137,11 +137,20 @@ END {
     }
     for (k = 1; k <= n_task; k++) print task_lines[k]
   }
-  info = found ? brief_info : plan_info
-  info_open = found ? brief_info_open : plan_info_open
-  if (found && cons_info && (!info || cons_info < info)) { info = cons_info; info_open = cons_info_open }
   err = "cat >&2"
-  if (info) print "task-brief: warning: line " info " of " ENVIRON["TASK_BRIEF_PLAN"] " carries an info string inside the code fence opened at line " info_open ", so it does not close that fence; check both lines, because a wrong fence can hide, fold or cut short a task" | err
+  if (found) {
+    n_info = 0
+    if (brief_info) { info_line[++n_info] = brief_info; info_from[n_info] = brief_info_open }
+    if (cons_info && cons_info != brief_info) { info_line[++n_info] = cons_info; info_from[n_info] = cons_info_open }
+    if (n_info == 2 && info_line[2] < info_line[1]) {
+      tmp = info_line[1]; info_line[1] = info_line[2]; info_line[2] = tmp
+      tmp = info_from[1]; info_from[1] = info_from[2]; info_from[2] = tmp
+    }
+  } else if (plan_info) {
+    n_info = 1; info_line[1] = plan_info; info_from[1] = plan_info_open
+  }
+  info = n_info ? info_line[1] : ""
+  for (k = 1; k <= n_info; k++) print "task-brief: warning: line " info_line[k] " of " ENVIRON["TASK_BRIEF_PLAN"] " carries an info string inside the code fence opened at line " info_from[k] ", so it does not close that fence; check both lines, because a wrong fence can hide, fold or cut short a task" | err
   for (k = 1; found && k <= kept_n; k++) {
     if (visible[kept_id[k]]) continue
     printed_hidden = 1
