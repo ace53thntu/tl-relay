@@ -84,7 +84,7 @@ class PortableRunPlanTest(unittest.TestCase):
         self.assertLess(step.index("- **Brief.**"), start)
         self.assertLess(start, end)
         rule = " ".join(step[start:end].split())
-        for needle in ("`task-brief: warning:`", "`Ruling:`", "exits 0", "before dispatch", "last line", "nothing after it", "each wrong fence the warnings name", "names every warning", "swap or remove", "kept as sample text", "each task not yet dispatched", "Compare this task's brief", "waits for its own dispatch", "one repair round", "stop condition 5", "Never edit the brief by hand", "reruns only on resume"):
+        for needle in ("`task-brief: warning:`", "`Ruling:`", "exits 0", "before dispatch", "last line", "nothing after it", "each wrong fence the warnings name", "names every warning", "swap or remove", "kept as sample text", "each task not yet dispatched", "Compare this task's brief", "waits for its own dispatch", "then dispatch this task", "one repair round", "stop condition 5", "Never edit the brief by hand", "reruns only on resume"):
             self.assertIn(needle, rule)
 
 
