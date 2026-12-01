@@ -161,7 +161,7 @@ Every later turn re-reads them. Pass artifacts as files instead.
 **You do**
 
 - **Brief.** `bash scripts/task-brief -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE N` writes the plan's Global Constraints and the task's full text to its own file and prints the path. Requirements come from that file alone.
-- **Brief warning.** When `task-brief` exits 0 with a `task-brief: warning:` line on stderr, check the brief before dispatch. A warning that calls the brief complete counts too. Compare the brief with that task's section in the plan. After its `## Global Constraints` block, the brief must match the section, end at the section's last line and hold nothing after it.
+- **Brief warning.** When `task-brief` exits 0 with a `task-brief: warning:` line on stderr, check the brief before dispatch. A warning that calls the brief complete counts too. Compare the brief with the plan. Its `## Global Constraints` block must match the plan's Global Constraints section. After that block, the brief must match the task's section, end at the section's last line and hold nothing after it.
   - **Match.** Write a `Ruling:` line that names the warning, then dispatch. Leave the plan as it is.
   - **Mismatch.** Repair the plan: add, lengthen or swap only that block's fence markers, and keep every line inside it. Write a `Ruling:` line that names the fence. Run `task-brief` again and compare again. A mismatch or a non-zero exit after one repair is stop condition 5.
   - **After a repair.** Remove `Own plan gate: ran`, per Setup step 9; the gate reruns only on resume. When the plan has an `.html` page beside it, render it again with `scripts/plan_html.py` of `write-plan`.
