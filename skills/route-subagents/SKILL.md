@@ -43,7 +43,7 @@ One page is one task. Pages that must change together share one task, with one f
 |---|---|---|---|
 | 1 | Scout | `model: haiku`, one question each | `path:line` hits or a value table, from the code index first; no verdict on any claim |
 | 2 | Synthesizer | `model: opus`, one per page | The fact sheet: each claim, its verdict and its `path:line` evidence |
-| 3 | Writer | `implementers.opencode.model` | The task's pages, each written from its fact sheet alone. The controller puts every fact sheet, in full, in the `--context-file`, or in the prompt of a Sonnet writer. The code the brief names is for the Scouts |
+| 3 | Writer | `implementers.opencode.model` | The task's pages, each written from its fact sheet alone. The controller puts every fact sheet, in full, in the `--context-file`, or gives a Sonnet writer their paths. The code the brief names is for the Scouts |
 | 4 | Reviewer | `model: opus`, `effort: high` | Findings on the page against the fact sheet and the code |
 
 - The main session adjudicates only a dispute between the fact sheet and the reviewer.
@@ -57,7 +57,7 @@ Before the first implementer, a fresh subagent reads the plan. It reports contra
 
 The gate checks every `**Implementer:**` mark both ways, against "Implementer line" in `write-plan`. A listed repo is in `implementers.opencode.repos` and in the plan's `affects:`. Each of these is a finding:
 
-- In a listed repo, `sonnet` on a knowledge task, or on a code task with no reason, with a reason outside the table, or with a reason that does not hold. The mark becomes `**Implementer:** opencode`.
+- In a listed repo, `sonnet` on a knowledge task, or on a code task with no reason, with a reason outside the table, or with a reason that does not hold. The mark becomes `sonnet — <reason>` when a table reason holds for a code task, else `**Implementer:** opencode`.
 - In a listed repo, `**Implementer:** opencode` where a reason holds. The mark becomes `sonnet — <reason>`.
 - A missing line on a code or knowledge task in a listed repo. The line gets the mark the two rules above give.
 - A task that changes a repo missing from the plan's `affects:`. The repo is added to `affects:`, then the rules above apply.

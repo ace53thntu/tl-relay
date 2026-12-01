@@ -206,6 +206,7 @@ class PlanMarkingTest(unittest.TestCase):
         self.assertIn("Claude `model:`", t[t.index("## Model parameter"):t.index("## Design-doc lane")])
         for rule in ("The gate checks every `**Implementer:**` mark both ways",
                      "`sonnet` on a knowledge task", "with no reason", "missing from the plan's `affects:`", "A missing line", "`sonnet — <reason>`",
+                     "when a table reason holds for a code task, else `**Implementer:** opencode`.",
                      "outside a listed repo"):
             self.assertIn(rule, gate)
         self.assertNotIn("four rules", gate)
