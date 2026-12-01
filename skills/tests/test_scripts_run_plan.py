@@ -1659,10 +1659,10 @@ class TaskBriefTests(Case):
         self.assert_brief("1", "## Global Constraints\n\n- c\n\n```bash\necho hi\n```text\n\n## Review Focus\n\n- rf\n\n"
                                "```\n\n### Task 1: a\nbody\n", text, info=(9, 7))
 
-    def test_constraints_info_line_before_the_task_one_is_reported(self):
+    def test_constraints_and_task_info_lines_both_warn(self):
         text = ("# P\n\n## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n")
-        self.assert_brief("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n",
-                          text, info=(7, 5))
+        self.assert_brief_infos("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n",
+                                text, [(7, 5), (14, 12)])
 
     def test_unclosed_fence_in_trailing_constraints_warns(self):
         text = "# P\n\n### Task 1: a\nbody\n\n## Global Constraints\n\n- c\n\n```bash\necho open\n"
@@ -1673,10 +1673,10 @@ class TaskBriefTests(Case):
         self.assertEqual(out.read_bytes(), b"## Global Constraints\n\n- c\n\n```bash\necho open\n\n### Task 1: a\nbody\n\n")
         self.assertEqual(r.out, f"wrote {out}: 10 lines\n")
 
-    def test_task_info_line_before_trailing_constraints_one_is_reported(self):
+    def test_task_and_trailing_constraints_info_lines_both_warn(self):
         text = ("# P\n\n### Task 1: a\n\n```py\ny\n```text\n```\n\n## Global Constraints\n\n```bash\nx\n```text\n```\n")
-        self.assert_brief("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n\n",
-                          text, info=(7, 5))
+        self.assert_brief_infos("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n\n",
+                                text, [(7, 5), (14, 12)])
 
     def test_info_line_and_unclosed_fence_in_trailing_constraints_both_warn(self):
         text = "# P\n\n### Task 1: a\nbody\n\n## Global Constraints\n\n```bash\nx\n```text\n"
@@ -1690,6 +1690,39 @@ class TaskBriefTests(Case):
     def test_closed_fence_in_the_constraints_raises_no_warning(self):
         text = "# P\n\n## Global Constraints\n\n```bash\nx\n```\n\n### Task 1: a\nbody\n"
         self.assert_brief("1", "## Global Constraints\n\n```bash\nx\n```\n\n### Task 1: a\nbody\n", text)
+
+    def assert_brief_infos(self, task, expected, text, infos):
+        plan, out, r = self.brief(task, text)
+        self.assertEqual((r.code, r.err), (0, "".join(self.info_warning(plan, *i) for i in infos)))
+        self.assertEqual(out.read_bytes(), expected.encode())
+        self.assertEqual(r.out, f"wrote {out}: {expected.count(chr(10))} lines\n")
+
+    def test_harmless_constraints_closer_does_not_hide_a_damaging_task_closer(self):
+        text = ("# P\n\n## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n\n"
+                "### Notes\n\nnote\n\n```\n\n### Task 2: b\nz\n")
+        self.assert_brief_infos("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n\n"
+                                     "### Notes\n\nnote\n\n```\n\n", text, [(7, 5), (14, 12)])
+
+    def test_constraints_nested_in_the_task_warn_once(self):
+        text = "# P\n\n### Task 1: a\n\n#### Global Constraints\n\n```bash\nx\n```text\n```\n\nbody\n"
+        self.assert_brief_infos("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\nbody\n\n### Task 1: a\n\n#### Global Constraints\n\n"
+                                     "```bash\nx\n```text\n```\n\nbody\n", text, [(9, 7)])
+
+    def test_missing_task_reports_only_the_plan_wide_info_line(self):
+        text = ("# P\n\n```bash\na\n```text\n```\n\n## Global Constraints\n\n```bash\nx\n```text\n```\n\n"
+                "### Task 1: a\nbody\n")
+        plan, out, r = self.brief("9", text)
+        self.assertEqual(r.code, 3, r.err)
+        self.assertEqual(r.err, self.info_warning(plan, 5, 3)
+                         + f"task 9 not found in {plan} (no heading matching 'Task 9')\n")
+
+    def test_constraints_info_line_drops_the_complete_clause_from_an_open_task_fence(self):
+        text = "# P\n\n## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\nopen\n"
+        plan, out, r = self.brief("1", text)
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(r.err, self.info_warning(plan, 7, 5)
+                         + f"task-brief: warning: the code fence opened at line 12 of {plan} never closes\n")
+        self.assertEqual(out.read_bytes(), b"## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\nopen\n")
 
 
 class ReviewPackageTests(Case):
