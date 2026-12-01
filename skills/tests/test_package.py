@@ -20,14 +20,13 @@ def _edit_job(text, job, old, new):
     return head + sep + tail[:end].replace(old, new) + tail[end:]
 
 
-CI_JOBS = ("suites", "python-versions", "macos-system-python")
+CI_JOBS = ("suites", "python-versions")
 CI_SUITE_NEEDLES = ("skills/tests", "maintainer/runtime/tests", "maintainer/hooks/tests/run.sh",
                     "skills/$s/scripts", "maintainer/skills/retro/scripts",
                     "skills/technical-writing/vale/test.sh", "cp maintainer/ci/stub-claude",
                     '-z "${CLAUDE_STUB_LOG:-}"')
 CI_EXEMPT = {
     "python-versions": ("maintainer/hooks/tests/run.sh", "skills/technical-writing/vale/test.sh"),
-    "macos-system-python": ("skills/technical-writing/vale/test.sh",),
 }
 
 
@@ -180,8 +179,8 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(ci_needle_problems(text), [])
 
     def test_ci_needles_catch_a_step_dropped_from_one_job(self):
-        text = _edit_job(_workflow(), "macos-system-python", "maintainer/runtime/tests", "maintainer/runtime/gone")
-        self.assertEqual(ci_needle_problems(text), ["macos-system-python lacks maintainer/runtime/tests"])
+        text = _edit_job(_workflow(), "suites", "maintainer/runtime/tests", "maintainer/runtime/gone")
+        self.assertEqual(ci_needle_problems(text), ["suites lacks maintainer/runtime/tests"])
 
     def test_ci_needles_catch_a_stub_step_dropped_from_one_job(self):
         text = _edit_job(_workflow(), "python-versions", "cp maintainer/ci/stub-claude", "true")
@@ -190,15 +189,15 @@ class PackageTest(unittest.TestCase):
     def test_ci_needles_hold_a_new_job_to_every_suite(self):
         text = _workflow() + "\n  lint:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n"
         problems = ci_needle_problems(text)
-        self.assertEqual(problems[0], "jobs are suites, python-versions, macos-system-python, lint")
+        self.assertEqual(problems[0], "jobs are suites, python-versions, lint")
         self.assertIn("lint lacks skills/tests", problems)
         self.assertIn("lint lacks skills/technical-writing/vale/test.sh", problems)
 
     def test_ci_needles_catch_a_stale_exemption(self):
-        text = _workflow().replace("\n  macos-system-python:\n", "\n  macos:\n")
+        text = _workflow().replace("\n  python-versions:\n", "\n  versions:\n")
         problems = ci_needle_problems(text)
-        self.assertIn("exemption names a missing job: macos-system-python", problems)
-        self.assertIn("macos lacks skills/technical-writing/vale/test.sh", problems)
+        self.assertIn("exemption names a missing job: python-versions", problems)
+        self.assertIn("versions lacks skills/technical-writing/vale/test.sh", problems)
 
 
 if __name__ == "__main__":
