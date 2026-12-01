@@ -44,6 +44,22 @@ def ci_jobs(text):
     return jobs
 
 
+def ci_run_text(body):
+    lines = []
+    block = None
+    for line in body.splitlines():
+        if block is not None and (not line.strip() or len(line) - len(line.lstrip()) > block):
+            lines.append(line)
+            continue
+        block = None
+        m = re.match(r"^( *(?:- )?)run: *(.*)$", line)
+        if m and m.group(2).startswith(("|", ">")):
+            block = len(m.group(1))
+        elif m:
+            lines.append(m.group(2))
+    return "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+
+
 def ci_needle_problems(text):
     jobs = ci_jobs(text)
     problems = []
@@ -53,8 +69,9 @@ def ci_needle_problems(text):
         if job not in jobs:
             problems.append("exemption names a missing job: %s" % job)
     for job, body in jobs.items():
+        commands = ci_run_text(body)
         for needle in CI_SUITE_NEEDLES:
-            if needle not in body and needle not in CI_EXEMPT.get(job, ()):
+            if needle not in commands and needle not in CI_EXEMPT.get(job, ()):
                 problems.append("%s lacks %s" % (job, needle))
     return problems
 
@@ -185,6 +202,28 @@ class PackageTest(unittest.TestCase):
     def test_ci_needles_catch_a_stub_step_dropped_from_one_job(self):
         text = _edit_job(_workflow(), "python-versions", "cp maintainer/ci/stub-claude", "true")
         self.assertEqual(ci_needle_problems(text), ["python-versions lacks cp maintainer/ci/stub-claude"])
+
+    def test_ci_needles_catch_a_dropped_one_line_run_under_a_kept_step_name(self):
+        text = _edit_job(_workflow(), "suites", '"$GITHUB_WORKSPACE/skills/tests"', '"$GITHUB_WORKSPACE/gone"')
+        self.assertIn("- name: skills/tests", ci_jobs(text)["suites"])
+        self.assertEqual(ci_needle_problems(text), ["suites lacks skills/tests"])
+
+    def test_ci_needles_catch_a_dropped_block_run_under_a_kept_step_name(self):
+        text = _edit_job(_workflow(), "python-versions", '"$GITHUB_WORKSPACE/maintainer/runtime/tests"',
+                         '"$GITHUB_WORKSPACE/gone"')
+        self.assertIn("- name: maintainer/runtime/tests", ci_jobs(text)["python-versions"])
+        self.assertEqual(ci_needle_problems(text), ["python-versions lacks maintainer/runtime/tests"])
+
+    def test_ci_needles_skip_a_commented_out_run_line(self):
+        line = 'python -m unittest discover -s "$GITHUB_WORKSPACE/maintainer/skills/retro/scripts"'
+        text = _edit_job(_workflow(), "python-versions", line, "# " + line)
+        self.assertEqual(ci_needle_problems(text), ["python-versions lacks maintainer/skills/retro/scripts"])
+
+    def test_ci_needles_read_a_run_key_that_opens_its_step(self):
+        step = "      - name: Vale gate\n        if: ${{ !cancelled() }}\n        run: sh"
+        text = _edit_job(_workflow(), "suites", step, "      - run: sh")
+        self.assertNotIn("Vale gate", text)
+        self.assertEqual(ci_needle_problems(text), [])
 
     def test_ci_needles_hold_a_new_job_to_every_suite(self):
         text = _workflow() + "\n  lint:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n"
