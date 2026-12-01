@@ -86,20 +86,30 @@ BEGIN {
     fence_char = substr($0, 1, 1)
     match($0, fence_char == "~" ? "^~+" : "^`+")
     if (!in_fence) {
-      in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; hid = 0
+      in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; hid = 0; pend_n = 0; wrong = 0
     } else if (fence_char == open_char && RLENGTH >= fence_len && substr($0, RLENGTH + 1) ~ /^[ \t\r]*$/) {
       in_fence = 0
+      if (fence_len == 3 || wrong) {
+        for (k = 1; k <= pend_n; k++) {
+          kept_n++; kept_id[kept_n] = pend_id[k]; kept_line[kept_n] = pend_line[k]; kept_open[kept_n] = open_line
+        }
+      }
     } else if (fence_char == open_char && RLENGTH >= fence_len) {
+      wrong = 1
       if (!plan_info) { plan_info = NR; plan_info_open = open_line }
       if (capturing && !brief_info) { brief_info = NR; brief_info_open = open_line }
     }
   } else if (in_fence) {
-    if ($0 ~ task_word) hid = 1
+    if ($0 ~ task_word) {
+      hid = 1
+      id = id_of($0)
+      if ((capturing || collecting) && id ~ /[0-9]/) { pend_n++; pend_id[pend_n] = id; pend_line[pend_n] = NR }
+    }
   } else {
     is_task = 0
     if ($0 ~ task_word) {
       id = id_of($0)
-      if (id ~ /[0-9]/) { is_task = 1; on_task_heading(id, level_of($0)) }
+      if (id ~ /[0-9]/) { visible[id] = 1; is_task = 1; on_task_heading(id, level_of($0)) }
     }
     if ($0 ~ /^#+[ \t]/) {
       if (collecting && (is_task || level_of($0) <= cons_level)) collecting = 0
@@ -130,6 +140,11 @@ END {
   info_open = found ? brief_info_open : plan_info_open
   err = "cat >&2"
   if (info) print "task-brief: warning: line " info " of " ENVIRON["TASK_BRIEF_PLAN"] " carries an info string inside the code fence opened at line " info_open ", so it does not close that fence; check both lines, because a wrong fence can hide, fold or cut short a task" | err
+  for (k = 1; found && k <= kept_n; k++) {
+    if (visible[kept_id[k]]) continue
+    printed_hidden = 1
+    print "task-brief: warning: the Task " kept_id[k] " heading at line " kept_line[k] " of " ENVIRON["TASK_BRIEF_PLAN"] " is inside the code fence opened at line " kept_open[k] ", so it starts no task; close that fence before the heading unless the heading is sample text" | err
+  }
   outcome = ""
   if (in_fence && hid) {
     if (capturing) outcome = "stop"
@@ -146,7 +161,7 @@ END {
 
   fence = "the code fence opened at line " open_line " of " ENVIRON["TASK_BRIEF_PLAN"] " never closes"
   text["stop"] = text["hidden"] = "task-brief: " fence ", so no Task heading after it can be seen; close that fence in the plan and rerun"
-  text["warn"] = "task-brief: warning: " fence (info ? "" : "; it hides no Task heading, so this brief is complete")
+  text["warn"] = "task-brief: warning: " fence (info || printed_hidden ? "" : "; it hides no Task heading, so this brief is complete")
   text["hint"] = "task-brief: no task headings found. Task headings must use the English word \"Task\" (\"### Task 1: ...\"), even when the rest of the plan is in another language. Headings shaped like tasks:"
   print text[outcome] | err
   for (k = 1; outcome == "hint" && k <= n_shaped; k++) print "  " shaped[k] | err

@@ -284,6 +284,27 @@ def _toc(entries: list[tuple[str, str, bool]]) -> str:
     return f'<nav id="toc"><h2 lang="en">Contents</h2><ul>{items}</ul></nav>'
 
 
+def hidden_tasks(markdown: str) -> list[tuple[str, int, int]]:
+    _, body, first = split_frontmatter(markdown)
+    blocks = parse_blocks(body, first)
+    lines = markdown.split("\n")
+    visible = {task_id(b.text) for b in blocks if b.kind == "heading"}
+    found = []
+    for b in blocks:
+        if b.kind != "code":
+            continue
+        mark = FENCE.match(lines[b.line - 1]).group(1)
+        text = b.text.split("\n")
+        if len(mark) != 3 and not any(t.startswith(mark) for t in text):
+            continue
+        for n, t in enumerate(text, b.line + 1):
+            m = HEADING.match(t)
+            tid = task_id(m.group(2)) if m else None
+            if tid is not None and tid not in visible:
+                found.append((tid, n, b.line))
+    return found
+
+
 def task_prompts(plan_path: pathlib.Path) -> dict[str, str]:
     markdown = plan_path.read_text(encoding="utf-8").replace("\x00", "�")
     _, body, first = split_frontmatter(markdown)
@@ -432,13 +453,18 @@ def main(argv: list[str]) -> int:
               file=sys.stderr)
     try:
         extras = json.loads(extras_path.read_text(encoding="utf-8")) if extras_path else None
-        page = render_page(
-            plan.read_text(encoding="utf-8"), prompts=task_prompts(plan) if can_prompt else None,
-            extras=extras
-        )
+        markdown = plan.read_text(encoding="utf-8")
+        page = render_page(markdown, prompts=task_prompts(plan) if can_prompt else None, extras=extras)
     except (OSError, ValueError) as exc:
         print(f"plan_html: {exc}", file=sys.stderr)
         return 2
+    for tid, line, opened in hidden_tasks(markdown):
+        print(
+            f"plan_html: warning: the Task {tid} heading at line {line} of {plan} is inside the code "
+            f"fence opened at line {opened}, so the page shows no task for it; close that fence "
+            "before the heading unless the heading is sample text",
+            file=sys.stderr,
+        )
     out.write_text(page, encoding="utf-8")
     return 0
 

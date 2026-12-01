@@ -636,6 +636,66 @@ class BriefWarningTest(unittest.TestCase):
             err, "plan_html: task 1: task-brief: warning: one\nplan_html: task 1: task-brief: warning: two\n"
         )
 
+    def hidden(self, tid, plan, line, opened):
+        return (
+            f"plan_html: warning: the Task {tid} heading at line {line} of {plan} is inside the code "
+            f"fence opened at line {opened}, so the page shows no task for it; close that fence "
+            "before the heading unless the heading is sample text\n"
+        )
+
+    def test_a_task_hidden_before_the_first_task_prints(self):
+        code, err, plan, page = self.run_main(
+            "---\ntype: P\n---\n\n# P\n\n## S\n\n```bash\nls\n\n### Task 1: a\n\n```py\nx\n```\n\n### Task 2: b\n\ny\n"
+        )
+        self.assertEqual((code, err), (0, self.hidden("1", plan, 12, 9)))
+        self.assertEqual(page.count('<button class="copy-prompt"'), 1)
+
+    def test_a_wrong_four_marker_fence_that_hides_a_task_prints(self):
+        code, err, plan, page = self.run_main(
+            "# P\n\n````md\nx\n\n### Task 1: a\n\n````md\nq\n````\n\n### Task 2: b\n\ny\n"
+        )
+        self.assertEqual((code, err), (0, self.hidden("1", plan, 6, 3)))
+
+    def test_a_plan_whose_every_task_is_hidden_prints_each(self):
+        code, err, plan, page = self.run_main(
+            "# P\n\n```\nls\n\n### Task 1: a\n\n```\nx\n```\n\n### Task 2: b\n\n```\n"
+        )
+        self.assertEqual((code, err), (0, self.hidden("1", plan, 6, 3) + self.hidden("2", plan, 12, 10)))
+
+    def test_a_task_hidden_in_another_task_prints_both_warnings(self):
+        code, err, plan, page = self.run_main("# P\n\n### Task 1: a\n\n```\nx\n\n### Task 2: b\n\n```\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            err,
+            f"plan_html: task 1: task-brief: warning: the Task 2 heading at line 8 of {plan} is inside "
+            "the code fence opened at line 5, so it starts no task; close that fence before the "
+            "heading unless the heading is sample text\n" + self.hidden("2", plan, 8, 5),
+        )
+
+    def test_sample_task_headings_print_no_warning(self):
+        for block in (
+            "```\n### Task 1: sample\n```\n",
+            "```\n### Task N: sample\n```\n",
+            "````md\n### Task 9: sample\n````\n",
+            "~~~~\n### Task 9: sample\n~~~~\n",
+            "````md\n  ````md\n### Task 9: sample\n````\n",
+            "### Task 2: b\n\n#### Task 2.a: c\n\n```\n### Task 2.a: sample\n```\n",
+        ):
+            with self.subTest(block=block):
+                code, err, plan, page = self.run_main(f"# P\n\n{block}\n### Task 1: a\n\nx\n")
+                self.assertEqual((code, err), (0, ""))
+
+    def test_a_hidden_task_prints_without_task_brief(self):
+        from unittest import mock
+        with mock.patch.object(plan_html, "TASK_BRIEF", HERE / "gone"):
+            code, err, plan, page = self.run_main("# P\n\n```\n### Task 1: a\n```\n")
+        self.assertEqual(code, 0)
+        self.assertTrue(err.endswith(self.hidden("1", plan, 4, 3)), err)
+
+    def test_list_prose_prints_no_hidden_task(self):
+        code, err, plan, page = self.run_main("# P\n\n```\n### Task 1: a\n```\n", "--list-prose")
+        self.assertEqual((code, err, page), (0, "", ""))
+
     def test_a_clean_plan_prints_no_warning(self):
         code, err, plan, page = self.run_main(FIXTURE)
         self.assertEqual((code, err), (0, ""))
