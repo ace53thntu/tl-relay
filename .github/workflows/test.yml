@@ -211,9 +211,19 @@ jobs:
           done
           node=$(command -v node || true)
           echo "node -> ${node:-missing}"
+          cache=${RUNNER_TOOL_CACHE:-unset}
           case "$node" in
-            ''|/usr/bin/*|/bin/*) echo "node should come from setup-node"; status=1 ;;
+            "$cache"/node/*) ;;
+            *) echo "node should come from setup-node"; status=1 ;;
           esac
+          if [ -n "$node" ]; then
+            ver=$(node --version 2>&1 || true)
+            echo "node version: $ver"
+            case "$ver" in
+              v24.*) ;;
+              *) echo "node should be v24"; status=1 ;;
+            esac
+          fi
           jq --version
           bash --version | head -1
           exit $status
