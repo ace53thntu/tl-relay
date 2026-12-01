@@ -256,3 +256,15 @@ class PlanHtmlDocsTest(unittest.TestCase):
                        "return the saved plan path to the caller",
                        ):
             self.assertIn(needle, save)
+
+    def test_a_render_warning_is_checked_before_the_hand_off(self):
+        t = (SKILLS / "write-plan/SKILL.md").read_text()
+        save = t[t.index("## Save and hand-off"):]
+        start, end = save.index("**Render warning.**"), save.index("Publish the page as an Artifact")
+        self.assertLess(save.index("Render with `python3"), start)
+        self.assertLess(start, end)
+        rule = " ".join(save[start:end].split())
+        for needle in ("exits 0", "`plan_html: task <N>: task-brief: warning:`",
+                       "Leave the plan as it is.", "even when a caller gates it",
+                       "only when every checked task matches"):
+            self.assertIn(needle, rule)
