@@ -1653,6 +1653,44 @@ class TaskBriefTests(Case):
         text = "# P\n\n## Global Constraints\n  \n- c\n\t\n## Task 1: a\nbody\n"
         self.assert_brief("1", "## Global Constraints\n\n  \n- c\n\t\n\n## Task 1: a\nbody\n", text)
 
+    def test_info_string_closer_in_the_constraints_warns(self):
+        text = ("# P\n\n## Global Constraints\n\n- c\n\n```bash\necho hi\n```text\n\n## Review Focus\n\n- rf\n\n"
+                "```\n\n### Task 1: a\nbody\n")
+        self.assert_brief("1", "## Global Constraints\n\n- c\n\n```bash\necho hi\n```text\n\n## Review Focus\n\n- rf\n\n"
+                               "```\n\n### Task 1: a\nbody\n", text, info=(9, 7))
+
+    def test_constraints_info_line_before_the_task_one_is_reported(self):
+        text = ("# P\n\n## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n")
+        self.assert_brief("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n",
+                          text, info=(7, 5))
+
+    def test_unclosed_fence_in_trailing_constraints_warns(self):
+        text = "# P\n\n### Task 1: a\nbody\n\n## Global Constraints\n\n- c\n\n```bash\necho open\n"
+        plan, out, r = self.brief("1", text)
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(r.err, f"task-brief: warning: the code fence opened at line 10 of {plan} never closes, "
+                                "so the Global Constraints block in this brief ends inside it\n")
+        self.assertEqual(out.read_bytes(), b"## Global Constraints\n\n- c\n\n```bash\necho open\n\n### Task 1: a\nbody\n\n")
+        self.assertEqual(r.out, f"wrote {out}: 10 lines\n")
+
+    def test_task_info_line_before_trailing_constraints_one_is_reported(self):
+        text = ("# P\n\n### Task 1: a\n\n```py\ny\n```text\n```\n\n## Global Constraints\n\n```bash\nx\n```text\n```\n")
+        self.assert_brief("1", "## Global Constraints\n\n```bash\nx\n```text\n```\n\n### Task 1: a\n\n```py\ny\n```text\n```\n\n",
+                          text, info=(7, 5))
+
+    def test_info_line_and_unclosed_fence_in_trailing_constraints_both_warn(self):
+        text = "# P\n\n### Task 1: a\nbody\n\n## Global Constraints\n\n```bash\nx\n```text\n"
+        plan, out, r = self.brief("1", text)
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(r.err, self.info_warning(plan, 10, 8)
+                         + f"task-brief: warning: the code fence opened at line 8 of {plan} never closes, "
+                         "so the Global Constraints block in this brief ends inside it\n")
+        self.assertEqual(out.read_bytes(), b"## Global Constraints\n\n```bash\nx\n```text\n\n### Task 1: a\nbody\n\n")
+
+    def test_closed_fence_in_the_constraints_raises_no_warning(self):
+        text = "# P\n\n## Global Constraints\n\n```bash\nx\n```\n\n### Task 1: a\nbody\n"
+        self.assert_brief("1", "## Global Constraints\n\n```bash\nx\n```\n\n### Task 1: a\nbody\n", text)
+
 
 class ReviewPackageTests(Case):
     def history(self):

@@ -86,7 +86,7 @@ BEGIN {
     fence_char = substr($0, 1, 1)
     match($0, fence_char == "~" ? "^~+" : "^`+")
     if (!in_fence) {
-      in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; hid = 0; pend_n = 0; wrong = 0
+      in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; open_in_cons = collecting; hid = 0; pend_n = 0; wrong = 0
     } else if (fence_char == open_char && RLENGTH >= fence_len && substr($0, RLENGTH + 1) ~ /^[ \t\r]*$/) {
       in_fence = 0
       if (fence_len == 3 || wrong) {
@@ -98,6 +98,7 @@ BEGIN {
       wrong = 1
       if (!plan_info) { plan_info = NR; plan_info_open = open_line }
       if (capturing && !brief_info) { brief_info = NR; brief_info_open = open_line }
+      if (collecting && !cons_info) { cons_info = NR; cons_info_open = open_line }
     }
   } else if (in_fence) {
     if ($0 ~ task_word) {
@@ -138,6 +139,7 @@ END {
   }
   info = found ? brief_info : plan_info
   info_open = found ? brief_info_open : plan_info_open
+  if (found && cons_info && (!info || cons_info < info)) { info = cons_info; info_open = cons_info_open }
   err = "cat >&2"
   if (info) print "task-brief: warning: line " info " of " ENVIRON["TASK_BRIEF_PLAN"] " carries an info string inside the code fence opened at line " info_open ", so it does not close that fence; check both lines, because a wrong fence can hide, fold or cut short a task" | err
   for (k = 1; found && k <= kept_n; k++) {
@@ -145,6 +147,7 @@ END {
     printed_hidden = 1
     print "task-brief: warning: the Task " kept_id[k] " heading at line " kept_line[k] " of " ENVIRON["TASK_BRIEF_PLAN"] " is inside the code fence opened at line " kept_open[k] ", so it starts no task; close that fence before the heading unless the heading is sample text" | err
   }
+  if (found && in_fence && !capturing && open_in_cons) print "task-brief: warning: the code fence opened at line " open_line " of " ENVIRON["TASK_BRIEF_PLAN"] " never closes, so the Global Constraints block in this brief ends inside it" | err
   outcome = ""
   if (in_fence && hid) {
     if (capturing) outcome = "stop"
