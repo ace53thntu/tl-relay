@@ -194,18 +194,19 @@ In a listed repo, every task a subagent builds carries the line, code and knowle
 | `workflow` | The task changes Temporal workflow code, activity options or worker registration. It also holds when the task adds or changes a lock, a transaction boundary or other concurrency control. A field edit inside an existing transaction does not count. |
 | `coupled` | The task changes the behaviour of more than one use case, and no split leaves each part with its own passing test. A call-site edit does not count as a use case. |
 | `open test` | The assertions depend on what the implementer finds, so the plan cannot write them. |
+| `command` | OpenCode cannot run a command that proves the task. The command is one OpenCode denies, such as `gh`, `curl` or `env`, or it needs an inherited variable beyond PATH, HOME and TMPDIR. |
 
 A task without the line runs on Sonnet. A design-document task carries no `**Implementer:**` line. The design-doc lane of `route-subagents` picks its writer.
 
-A step for the operator or the controller is not a task: it goes in a controller stage, with no mark. So does a command OpenCode denies, such as `git push`, `gh`, `curl` or `env`, or one that needs an environment variable beyond PATH, HOME and TMPDIR.
+A step for the operator or the controller is not a task: it goes in a controller stage, with no mark.
 
 Cut a code task this way:
 
-- It is one use case, or one function or script behaviour. A use case is one endpoint, handler, job or command. A configuration or CI change is its own task.
+- It is one use case, or one function or script behaviour. A use case is one endpoint, handler, job or command. A configuration or CI change that stands alone is its own task.
 - It holds its tests and the code that unit runs through. A shared file, such as module wiring or a shared DTO, joins only for the lines that unit needs. All files sit in one repo.
 - A task that changes a function's or script's behaviour lists each call site in its repo as a `Modify:` entry with its line range, in whatever module it sits.
 - When a later task consumes an interface, `Produces:` carries its exact signature, in whatever module the consumer sits.
-- A schema migration is its own `sonnet — sensitive` task, before the slice that uses it.
+- A schema migration is its own task, before the slice that uses it. In a listed repo, its mark is `sonnet — sensitive`.
 
 Cut a knowledge task this way:
 
