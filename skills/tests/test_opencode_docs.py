@@ -269,7 +269,7 @@ class PlanHtmlDocsTest(unittest.TestCase):
                        "end at the section's last line and hold nothing after it",
                        "one `step-title` entry for each section step, and no other",
                        "When both checks hold, leave the plan as it is.",
-                       "even when a caller gates it", "only the wrong fence's markers",
+                       "even when a caller gates it", "only the markers of each wrong fence",
                        "Keep every content line inside its block.",
                        "A mismatch or a non-zero exit after a repair is a failed repair.",
                        "The repair starts no second self-review.",
