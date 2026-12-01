@@ -91,6 +91,23 @@ class PromptTest(unittest.TestCase):
             self.assertTrue(self.prompts["1"].startswith(plan_html.PREAMBLE + "\n\n## Global Constraints\n\n"))
             self.assertTrue(self.prompts["1"].endswith(out.read_text()))
 
+    def test_prompt_is_the_preamble_then_the_brief(self):
+        import subprocess
+        brief = HERE.parent.parent / "run-plan" / "scripts" / "task-brief"
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / "b.md"
+            subprocess.run(["bash", str(brief), str(HERE / "fixtures" / "plan.md"), "1", str(out)], check=True,
+                           capture_output=True)
+            self.assertEqual(self.prompts["1"], plan_html.PREAMBLE + "\n\n" + out.read_text())
+        self.assertEqual(self.prompts["1"].count("## Global Constraints"), 1)
+
+    def test_plan_without_constraints_gets_no_constraints_heading(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_text("# P\n\n## Task 1: x\n\nhi\n", encoding="utf-8")
+            prompt = plan_html.task_prompts(plan)["1"]
+        self.assertEqual(prompt, plan_html.PREAMBLE + "\n\n## Task 1: x\n\nhi\n")
+
     def test_prompt_carries_the_constraints_body_only(self):
         self.assertIn("- Tests run with **unittest**.", self.prompts["1"])
         self.assertNotIn("### Task 2", self.prompts["1"].split("### Task 1")[0])

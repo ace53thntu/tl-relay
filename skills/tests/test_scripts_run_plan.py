@@ -1574,6 +1574,31 @@ class TaskBriefTests(Case):
         (self.plain / "soft.md").symlink_to(self.plan())
         self.assert_refuses_plan_as_outfile("3", "soft.md")
 
+    def test_brief_starts_with_the_global_constraints(self):
+        text = ("# P\n\n## Global Constraints\n\n- one\n\n### Paths\n\nsub\n\n---\n\nrule after\n\n"
+                "## Review Focus\n\n- focus\n\n### Task 1: a\none body\n\n### Task 2: b\ntwo body\n")
+        self.assert_brief("1", "## Global Constraints\n\n- one\n\n### Paths\n\nsub\n\n---\n\nrule after\n\n"
+                               "### Task 1: a\none body\n\n", text)
+
+    def test_constraints_stop_at_a_deeper_task_heading(self):
+        text = "# P\n\n### global constraints  \n\n- c\n\n#### Task 1: a\nbody\n"
+        self.assert_brief("1", "## Global Constraints\n\n- c\n\n#### Task 1: a\nbody\n", text)
+
+    def test_constraints_after_the_tasks_still_lead_the_brief(self):
+        text = "# P\n\n## Task 1: a\nbody\n\n## Global Constraints\n\n- late\n"
+        self.assert_brief("1", "## Global Constraints\n\n- late\n\n## Task 1: a\nbody\n\n", text)
+
+    def test_fenced_constraints_heading_is_not_a_section(self):
+        text = "# P\n\n```\n## Global Constraints\n- fake\n```\n\n### Task 1: a\nbody\n"
+        self.assert_brief("1", "### Task 1: a\nbody\n", text)
+
+    def test_empty_constraints_section_adds_nothing(self):
+        text = "# P\n\n## Global Constraints\n\n## Task 1: a\nbody\n"
+        self.assert_brief("1", "## Task 1: a\nbody\n", text)
+
+    def test_missing_task_leaves_no_brief_even_with_constraints(self):
+        self.assert_not_found("9", "# P\n\n## Global Constraints\n\n- c\n\n## Task 1: a\nbody\n")
+
 
 class ReviewPackageTests(Case):
     def history(self):
