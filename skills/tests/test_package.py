@@ -57,7 +57,7 @@ def ci_run_text(body):
             block = len(m.group(1))
         elif m:
             lines.append(m.group(2))
-    return "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+    return "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in lines)
 
 
 def ci_needle_problems(text):
@@ -218,6 +218,17 @@ class PackageTest(unittest.TestCase):
         line = 'python -m unittest discover -s "$GITHUB_WORKSPACE/maintainer/skills/retro/scripts"'
         text = _edit_job(_workflow(), "python-versions", line, "# " + line)
         self.assertEqual(ci_needle_problems(text), ["python-versions lacks maintainer/skills/retro/scripts"])
+
+    def test_ci_needles_skip_a_trailing_comment(self):
+        line = "sh skills/technical-writing/vale/test.sh"
+        text = _edit_job(_workflow(), "suites", line, "true # " + line)
+        self.assertEqual(ci_needle_problems(text), ["suites lacks skills/technical-writing/vale/test.sh"])
+
+    def test_ci_needles_end_a_block_at_the_next_key_of_its_step(self):
+        step = "      - name: Vale gate\n        if: ${{ !cancelled() }}\n        run: sh skills/technical-writing/vale/test.sh"
+        text = _edit_job(_workflow(), "suites", step,
+                         "      - run: |\n          true\n        name: skills/technical-writing/vale/test.sh")
+        self.assertEqual(ci_needle_problems(text), ["suites lacks skills/technical-writing/vale/test.sh"])
 
     def test_ci_needles_read_a_run_key_that_opens_its_step(self):
         step = "      - name: Vale gate\n        if: ${{ !cancelled() }}\n        run: sh"
