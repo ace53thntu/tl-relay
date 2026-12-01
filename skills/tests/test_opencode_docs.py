@@ -204,6 +204,26 @@ class PlanMarkingTest(unittest.TestCase):
         gate = t[t.index("## Plan gate"):t.index("## Implementer readiness")]
         self.assertIn("**Implementer:** opencode", gate)
         self.assertIn("Claude `model:`", t[t.index("## Model parameter"):t.index("## Design-doc lane")])
+        for rule in ("The gate checks every `**Implementer:**` mark both ways",
+                     "`sonnet` on a knowledge task", "with no reason", "missing from the plan's `affects:`", "A missing line", "`sonnet — <reason>`",
+                     "outside a listed repo"):
+            self.assertIn(rule, gate)
+        self.assertNotIn("four rules", gate)
+        roles = t[t.index("## Roles in the code lane"):t.index("## Model parameter")]
+        self.assertLess(roles.index("| OpenCode implementer |"), roles.index("| Sonnet implementer |"))
+        self.assertIn("Default in a listed repo", roles)
+        lane = t[t.index("## Knowledge lane"):t.index("## Plan gate")]
+        self.assertIn("Pages that must change together share one task", lane)
+        self.assertIn("A task that also changes code or tests takes the code lane.", lane)
+        excuses = t[t.index("## Excuses and answers"):]
+        for rule in ("Sonnet is safer", "so skip the gate.", "The rest keep their marks."):
+            self.assertIn(rule, excuses)
+        self.assertEqual(excuses.count("No `opencode` mark"), 1)
+        self.assertNotIn("The rest stay on Sonnet.", excuses)
+        self.assertIn("every fact sheet, in full, in the `--context-file`", lane)
+        run_plan = (SKILLS / "run-plan/SKILL.md").read_text()
+        self.assertIn("The task's `**Implementer:**` mark picks the implementer", run_plan)
+        self.assertNotIn("`sonnet` for code", run_plan)
 
 
 class ConfigDocsTest(unittest.TestCase):
