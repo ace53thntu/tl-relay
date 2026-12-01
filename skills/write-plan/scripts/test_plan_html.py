@@ -125,6 +125,29 @@ class PromptTest(unittest.TestCase):
             self.assertEqual(plan_html.main([str(plan)]), 0)
             self.assertEqual((pathlib.Path(d) / "p.html").read_text().count('class="copy-prompt"'), 2)
 
+    def test_bom_plan_gets_a_prompt_for_a_task_on_line_1(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_bytes("\ufeff## Task 1: x\n\nhi\n".encode())
+            prompt = plan_html.task_prompts(plan)["1"]
+        self.assertEqual(prompt, plan_html.PREAMBLE + "\n\n## Task 1: x\n\nhi\n")
+
+    def test_main_gives_a_bom_plan_its_copy_prompt(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_bytes("\ufeff## Task 1: x\n\nhi\n".encode())
+            self.assertEqual(plan_html.main([str(plan)]), 0)
+            self.assertEqual((pathlib.Path(d) / "p.html").read_text().count('class="copy-prompt"'), 1)
+
+    def test_list_prose_of_a_bom_plan_carries_no_bom(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = pathlib.Path(d) / "p.md"
+            plan.write_bytes("\ufeffIntro line.\n\n## Task 1: x\n\nhi\n".encode())
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(plan_html.main([str(plan), "--list-prose"]), 0)
+        self.assertNotIn("\ufeff", out.getvalue())
+        self.assertIn("Intro line.", out.getvalue())
 
 class WideningTest(unittest.TestCase):
     PLAN = (
