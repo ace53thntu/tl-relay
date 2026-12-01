@@ -46,7 +46,7 @@ def ci_jobs(text):
 
 def ci_run_text(body):
     skipped = re.compile(r"^\s*(#|(-\s+)?name:)")
-    return "".join(line for line in body.splitlines(keepends=True) if not skipped.match(line))
+    return "".join(re.sub(r"\s#.*", "", line) for line in body.splitlines(keepends=True) if not skipped.match(line))
 
 
 def ci_needle_problems(text):
@@ -213,6 +213,11 @@ class PackageTest(unittest.TestCase):
         line = 'run: /usr/bin/python3 -m unittest discover -s "$GITHUB_WORKSPACE/maintainer/runtime/tests"'
         text = _edit_job(_workflow(), "suites", line, "# " + line)
         self.assertEqual(ci_needle_problems(text), ["suites lacks maintainer/runtime/tests"])
+
+    def test_ci_needles_ignore_a_trailing_comment(self):
+        line = "sh skills/technical-writing/vale/test.sh"
+        text = _edit_job(_workflow(), "suites", line, "true # " + line)
+        self.assertEqual(ci_needle_problems(text), ["suites lacks skills/technical-writing/vale/test.sh"])
 
 
 if __name__ == "__main__":
