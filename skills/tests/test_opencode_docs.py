@@ -265,6 +265,15 @@ class PlanHtmlDocsTest(unittest.TestCase):
         self.assertLess(start, end)
         rule = " ".join(save[start:end].split())
         for needle in ("exits 0", "`plan_html: task <N>: task-brief: warning:`",
-                       "Leave the plan as it is.", "even when a caller gates it",
-                       "only when every checked task matches"):
+                       "run-plan/scripts/task-brief <saved path> <N> <scratch file>",
+                       "end at the section's last line and hold nothing after it",
+                       "show as a step on the page, outside any code block",
+                       "When both checks hold, leave the plan as it is.",
+                       "even when a caller gates it", "only the wrong fence's markers",
+                       "Keep every content line inside its block.",
+                       "A mismatch or a non-zero exit after a repair is a failed repair.",
+                       "The repair starts no second self-review.",
+                       "After a second failed repair of one task",
+                       "only when every checked task matches", "Never edit the page by hand.",
+                       ):
             self.assertIn(needle, rule)

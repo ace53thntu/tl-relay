@@ -263,9 +263,9 @@ Render with `python3 <skill dir>/scripts/plan_html.py <saved path>`. When it exi
 
 **Render warning.** A render that exits 0 can still print a line that starts with `plan_html: task <N>: task-brief: warning:`. You check each warned task before the hand-off. This covers every render, a caller-gated revision included.
 
-- **Check.** Run `bash <skill dir>/../run-plan/scripts/task-brief <saved path> <N> <scratch file>`. Compare that brief with the task's section. The brief must end at the section's last line and hold nothing after it.
-- **Match.** Leave the plan as it is.
-- **Mismatch.** Repair the plan yourself, even when a caller gates it. Add, lengthen, swap or remove only the wrong fence's markers. Keep every content line inside its block. Render again, as after any plan revision. Then check each repaired task, each task the repair restores and each task still warned. The repair starts no second self-review. After a second failed repair of one task, report the fence and stop.
+- **Check.** Run `bash <skill dir>/../run-plan/scripts/task-brief <saved path> <N> <scratch file>`. Compare that brief with the task's section. The brief must end at the section's last line and hold nothing after it. Every step of the section must show as a step on the page, outside any code block.
+- **Match.** When both checks hold, leave the plan as it is.
+- **Mismatch.** Repair the plan yourself, even when a caller gates it. Add, lengthen, swap or remove only the wrong fence's markers. Keep every content line inside its block. Render again, as after any plan revision. Then check each repaired task, each task the repair restores and each task still warned. A mismatch or a non-zero exit after a repair is a failed repair. The repair starts no second self-review. After a second failed repair of one task, report the fence and the plan path, then stop.
 - **Hand-off.** Hand off, or return the plan path, only when every checked task matches. Never leave a mismatch to the caller or to `run-plan`. Never edit the page by hand.
 
 Publish the page as an Artifact only when the person asks. First check it in a browser at desktop and phone width, in light and dark themes.
