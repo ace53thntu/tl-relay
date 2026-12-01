@@ -267,7 +267,7 @@ class PlanHtmlDocsTest(unittest.TestCase):
         for needle in ("exits 0", "`plan_html: task <N>: task-brief: warning:`",
                        "run-plan/scripts/task-brief <saved path> <N> <scratch file>",
                        "end at the section's last line and hold nothing after it",
-                       "show as a step on the page, outside any code block",
+                       "one `step-title` entry for each section step, and no other",
                        "When both checks hold, leave the plan as it is.",
                        "even when a caller gates it", "only the wrong fence's markers",
                        "Keep every content line inside its block.",
