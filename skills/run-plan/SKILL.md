@@ -160,8 +160,8 @@ Every later turn re-reads them. Pass artifacts as files instead.
 
 **You do**
 
-- **Brief.** `bash scripts/task-brief -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE N` writes the task's full text to its own file and prints the path. Requirements come from that file alone.
-- **Brief warning.** When `task-brief` exits 0 with a `task-brief: warning:` line on stderr, check the brief before dispatch. A warning that calls the brief complete counts too. Compare the brief with that task's section in the plan. The brief must end at the section's last line and hold nothing after it.
+- **Brief.** `bash scripts/task-brief -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE N` writes the plan's Global Constraints and the task's full text to its own file and prints the path. Requirements come from that file alone.
+- **Brief warning.** When `task-brief` exits 0 with a `task-brief: warning:` line on stderr, check the brief before dispatch. A warning that calls the brief complete counts too. Compare the brief with that task's section in the plan. After its `## Global Constraints` block, the brief must match the section, end at the section's last line and hold nothing after it.
   - **Match.** Write a `Ruling:` line that names the warning, then dispatch. Leave the plan as it is.
   - **Mismatch.** Repair the plan: add, lengthen or swap only that block's fence markers, and keep every line inside it. Write a `Ruling:` line that names the fence. Run `task-brief` again and compare again. A mismatch or a non-zero exit after one repair is stop condition 5.
   - **After a repair.** Remove `Own plan gate: ran`, per Setup step 9; the gate reruns only on resume. When the plan has an `.html` page beside it, render it again with `scripts/plan_html.py` of `write-plan`.
@@ -197,7 +197,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 - **Exact values in the prompt.** Numbers, magic strings, signatures and test cases appear in the brief and nowhere else.
 - **The plan file.** The implementer reads its brief. Opening the full plan is not its job.
-- **Pasted history**, such as "state after Tasks 1-3". The observed cost: a 42k-character dispatch, 99% of it old summaries. Limit the prompt to this task, the interfaces it touches and the global constraints.
+- **Pasted history**, such as "state after Tasks 1-3". The observed cost: a 42k-character dispatch, 99% of it old summaries. Limit the prompt to this task and the interfaces it touches; the brief already carries the plan's Global Constraints.
 - **Dropping the no-subagents clause.** The template keeps the implementer from spawning helpers or a reviewer. You review after the report, outside the design-doc lane. Each worker-spawned reviewer seen so far repeated your task review, one extra seat per task.
 
 ### Step 2 — Read the status
