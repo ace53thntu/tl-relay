@@ -1599,6 +1599,18 @@ class TaskBriefTests(Case):
     def test_missing_task_leaves_no_brief_even_with_constraints(self):
         self.assert_not_found("9", "# P\n\n## Global Constraints\n\n- c\n\n## Task 1: a\nbody\n")
 
+    def test_crlf_blank_lines_around_the_constraints_are_trimmed(self):
+        text = "# P\r\n\r\n## Global Constraints\r\n\r\n- a\r\n\r\n- b\r\n\r\n## Task 1: a\r\nbody\r\n"
+        self.assert_brief("1", "## Global Constraints\n\n- a\r\n\r\n- b\r\n\n## Task 1: a\r\nbody\r\n", text)
+
+    def test_crlf_empty_constraints_section_adds_nothing(self):
+        text = "# P\r\n\r\n## Global Constraints\r\n\r\n## Task 1: a\r\nbody\r\n"
+        self.assert_brief("1", "## Task 1: a\r\nbody\r\n", text)
+
+    def test_whitespace_only_lines_around_the_constraints_stay(self):
+        text = "# P\n\n## Global Constraints\n  \n- c\n\t\n## Task 1: a\nbody\n"
+        self.assert_brief("1", "## Global Constraints\n\n  \n- c\n\t\n\n## Task 1: a\nbody\n", text)
+
 
 class ReviewPackageTests(Case):
     def history(self):
