@@ -44,6 +44,11 @@ def ci_jobs(text):
     return jobs
 
 
+def ci_run_text(body):
+    skipped = re.compile(r"^\s*(#|(-\s+)?name:)")
+    return "".join(line for line in body.splitlines(keepends=True) if not skipped.match(line))
+
+
 def ci_needle_problems(text):
     jobs = ci_jobs(text)
     problems = []
@@ -53,8 +58,9 @@ def ci_needle_problems(text):
         if job not in jobs:
             problems.append("exemption names a missing job: %s" % job)
     for job, body in jobs.items():
+        run_text = ci_run_text(body)
         for needle in CI_SUITE_NEEDLES:
-            if needle not in body and needle not in CI_EXEMPT.get(job, ()):
+            if needle not in run_text and needle not in CI_EXEMPT.get(job, ()):
                 problems.append("%s lacks %s" % (job, needle))
     return problems
 
@@ -198,6 +204,15 @@ class PackageTest(unittest.TestCase):
         problems = ci_needle_problems(text)
         self.assertIn("exemption names a missing job: python-versions", problems)
         self.assertIn("versions lacks skills/technical-writing/vale/test.sh", problems)
+
+    def test_ci_needles_ignore_a_kept_step_name(self):
+        text = _edit_job(_workflow(), "python-versions", '"$GITHUB_WORKSPACE/skills/tests"', '"$GITHUB_WORKSPACE/skills/gone"')
+        self.assertEqual(ci_needle_problems(text), ["python-versions lacks skills/tests"])
+
+    def test_ci_needles_ignore_a_commented_out_run_line(self):
+        line = 'run: /usr/bin/python3 -m unittest discover -s "$GITHUB_WORKSPACE/maintainer/runtime/tests"'
+        text = _edit_job(_workflow(), "suites", line, "# " + line)
+        self.assertEqual(ci_needle_problems(text), ["suites lacks maintainer/runtime/tests"])
 
 
 if __name__ == "__main__":
