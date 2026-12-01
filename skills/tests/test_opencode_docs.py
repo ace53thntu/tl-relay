@@ -174,15 +174,28 @@ class PlanMarkingTest(unittest.TestCase):
     def test_template_carries_the_implementer_line_after_interfaces(self):
         t = (SKILLS / "write-plan/SKILL.md").read_text()
         self.assertLess(t.index("**Interfaces:**", t.index("### Task N:")), t.index("**Implementer:**"))
-        for rule in ("one vertical slice of exactly one use case",
-                     "or one function or script behaviour.",
-                     "joins only for the lines that unit needs. When the task changes a function's or script's behaviour, its call sites in the task's repo join the slice. Each joins only for the lines the change needs. The task lists each call site as a `Modify:` entry with its line range. If a call site lies in another use case or module, the task stays `sonnet`. All files sit in one repo.",
-                     "A schema migration is its own `sonnet` task, before the slice that uses it.",
-                     "exact test code", "auth, secrets, payment or data-migration",
-                     "implementers.opencode.repos"):
-            self.assertIn(rule, t)
-        self.assertNotIn("at most 3 files", t)
-        self.assertNotIn("such as one endpoint, handler, job or command", t)
+        section = t[t.index("### Implementer line"):t.index("## Step content")]
+        for rule in ("| Listed: in `implementers.opencode.repos` and in the plan's `affects:` | `**Implementer:** opencode` |",
+                     "| Any other, or no `implementers.opencode` in the workspace config | `**Implementer:** sonnet`, no reason needed |",
+                     "code and knowledge alike",
+                     "`**Implementer:** sonnet — <reason>`",
+                     "| `sensitive` |", "| `workflow` |", "| `coupled` |", "| `open test` |",
+                     "No other reason counts", "a knowledge task in a listed repo is always `opencode`",
+                     "An order, price or ERP field is not payment code.",
+                     "or are a schema or data migration", "A field edit inside an existing transaction does not count.",
+                     "A call-site edit does not count as a use case.",
+                     "A step for the operator or the controller is not a task",
+                     "A schema migration is its own `sonnet — sensitive` task, before the slice that uses it.",
+                     "one use case, or one function or script behaviour",
+                     "in whatever module it sits",
+                     "Pages that must change together share one task.",
+                     "A task that also changes code or tests is a code task",
+                     "A design-document task carries no `**Implementer:**` line.",
+                     "A task without the line runs on Sonnet."):
+            self.assertIn(rule, section)
+        for gone in ("the task stays `sonnet`", "No later task in another module consumes",
+                     "Mark `opencode` only when", "at most 3 files"):
+            self.assertNotIn(gone, t)
 
     def test_route_subagents_has_opencode_row_gate_check_and_scoped_tier_rule(self):
         t = (SKILLS / "route-subagents/SKILL.md").read_text()

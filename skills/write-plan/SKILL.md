@@ -143,7 +143,7 @@ Blocks inside a task run: heading, `**Files:**`, `**Interfaces:**`, `**Implement
 - Consumes: `normalize_whitespace(text: str) -> str` from Task 1
 - Produces: `slugify(title: str) -> str`, lowercase words joined by hyphens
 
-**Implementer:** sonnet
+**Implementer:** opencode
 
 - [ ] **Step 1: Add a test that fails**
 
@@ -179,22 +179,41 @@ git commit -m "feat: add slugify"
 
 ### Implementer line
 
-`**Implementer:**` takes `sonnet` or `opencode`. A missing line means `sonnet`. Mark `opencode` only when all of these hold:
+The task's repo picks the default:
 
-- The workspace config has `implementers.opencode`, and the task's repo is in `implementers.opencode.repos`.
-- The task is one vertical slice of exactly one use case, or one function or script behaviour. A use case here is one endpoint, handler, job or command. The slice holds its tests and the code that unit runs through. A shared file, such as module wiring or a shared DTO, joins only for the lines that unit needs. When the task changes a function's or script's behaviour, its call sites in the task's repo join the slice. Each joins only for the lines the change needs. The task lists each call site as a `Modify:` entry with its line range. If a call site lies in another use case or module, the task stays `sonnet`. All files sit in one repo.
-- The task carries exact test code and exact commands.
-- No later task in another module consumes an interface this task produces.
-- The task touches no auth, secrets, payment or data-migration code. A schema migration is its own `sonnet` task, before the slice that uses it.
+| Repo | Mark |
+|---|---|
+| Listed: in `implementers.opencode.repos` and in the plan's `affects:` | `**Implementer:** opencode` |
+| Any other, or no `implementers.opencode` in the workspace config | `**Implementer:** sonnet`, no reason needed |
 
-A knowledge-page task follows its own rules, and the five rules above do not apply to it. Mark it `opencode` when all of these hold:
+In a listed repo, every task a subagent builds carries the line, code and knowledge alike. There, Sonnet needs a reason from this table, written `**Implementer:** sonnet — <reason>`. No other reason counts, and the reasons apply to code tasks only: a knowledge task in a listed repo is always `opencode`.
 
-- The workspace config has `implementers.opencode`, and the task's repo is in `implementers.opencode.repos`.
-- The task's only `Create:` or `Modify:` entries are one page in that repo's knowledge directory and its `log.md` line.
-- The page is generated or verified from code that already exists.
-- The proving command is the repo's knowledge lint.
+| Reason | Holds when |
+|---|---|
+| `sensitive` | The changed lines implement, configure, remove or relax authentication, authorization, secret handling or payment, or are a schema or data migration. An existing guard applied unchanged to a new endpoint does not count. An order, price or ERP field is not payment code. |
+| `workflow` | The task changes Temporal workflow code, activity options or worker registration. It also holds when the task adds or changes a lock, a transaction boundary or other concurrency control. A field edit inside an existing transaction does not count. |
+| `coupled` | The task changes the behaviour of more than one use case, and no split leaves each part with its own passing test. A call-site edit does not count as a use case. |
+| `open test` | The assertions depend on what the implementer finds, so the plan cannot write them. |
 
-Its brief names the page, the pinned SHAs and the code to read. It carries no verdict on any claim: the knowledge lane in `route-subagents` builds the fact sheet at run time. A task that also changes code follows the five rules above.
+A task without the line runs on Sonnet. A design-document task carries no `**Implementer:**` line. The design-doc lane of `route-subagents` picks its writer.
+
+A step for the operator or the controller is not a task: it goes in a controller stage, with no mark. So does a command OpenCode denies, such as `git push`, `gh`, `curl` or `env`, or one that needs an environment variable beyond PATH, HOME and TMPDIR.
+
+Cut a code task this way:
+
+- It is one use case, or one function or script behaviour. A use case is one endpoint, handler, job or command. A configuration or CI change is its own task.
+- It holds its tests and the code that unit runs through. A shared file, such as module wiring or a shared DTO, joins only for the lines that unit needs. All files sit in one repo.
+- A task that changes a function's or script's behaviour lists each call site in its repo as a `Modify:` entry with its line range, in whatever module it sits.
+- When a later task consumes an interface, `Produces:` carries its exact signature, in whatever module the consumer sits.
+- A schema migration is its own `sonnet — sensitive` task, before the slice that uses it.
+
+Cut a knowledge task this way:
+
+- It writes pages in the repo's knowledge directory, generated or verified from code that already exists. Its only other file is `log.md`.
+- One page is one task. Pages that must change together share one task. Pages change together when the lint fails, or a claim is wrong, until all of them change.
+- Its proving command is the repo's knowledge lint.
+- Its brief names each page, the pinned SHAs and the code to read. It carries no verdict on any claim: the knowledge lane in `route-subagents` builds the fact sheets at run time.
+- A task that also changes code or tests is a code task, such as a sample payload file with its test. Split off each page that its test does not read.
 
 ## Step content
 
