@@ -15,7 +15,7 @@ The main session plans and adjudicates. Subagents type, and every dispatch names
 | Planner and controller | the main session | Reads the code, finds the mismatch, writes the plan and each task prompt |
 | Plan gate | `model: opus`, `effort: high` | Reads the plan before the first implementer |
 | OpenCode implementer | `.tl-relay/config.yaml` `implementers.opencode.model` | Default in a listed repo: one `**Implementer:** opencode` task per `opencode_implement.py` run |
-| Sonnet implementer | `model: sonnet`, `effort: medium` | One task marked `sonnet` or without a mark, one task per subagent |
+| Sonnet implementer | `model: sonnet`, `effort: medium` | One task marked `sonnet` or without a mark per subagent, or one batch of plain-`sonnet` or unmarked tasks per `batching.md` in `run-plan` |
 | Code reviewer | `model: opus`, `effort: high`, per `review-change` | Reviews the diff; `review-change` owns rounds and findings |
 
 ## Model parameter
