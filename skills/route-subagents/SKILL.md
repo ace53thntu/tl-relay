@@ -14,8 +14,8 @@ The main session plans and adjudicates. Subagents type, and every dispatch names
 | Scout | per `explore-codebase` | Sweeps files the code index does not hold |
 | Planner and controller | the main session | Reads the code, finds the mismatch, writes the plan and each task prompt |
 | Plan gate | `model: opus`, `effort: high` | Reads the plan before the first implementer |
-| Implementer | `model: sonnet`, `effort: medium` | Writes the code, one task per subagent |
-| OpenCode implementer | `.tl-relay/config.yaml` `implementers.opencode.model` | One `**Implementer:** opencode` task per `opencode_implement.py` run |
+| OpenCode implementer | `.tl-relay/config.yaml` `implementers.opencode.model` | Default in a listed repo: one `**Implementer:** opencode` task per `opencode_implement.py` run |
+| Sonnet implementer | `model: sonnet`, `effort: medium` | One task marked `sonnet` or without a mark, one task per subagent |
 | Code reviewer | `model: opus`, `effort: high`, per `review-change` | Reviews the diff; `review-change` owns rounds and findings |
 
 ## Model parameter
@@ -37,13 +37,13 @@ It applies when the deliverable is an HLD, HLA, LLD, spec, spike, tech-debt prop
 
 It applies when the deliverable is a page in a repository's knowledge directory, generated or verified from code that already exists. A design document never takes it.
 
-One page is one task. Its roles run in this order:
+One page is one task. Pages that must change together share one task, with one fact sheet per page. A task that also changes code or tests takes the code lane. The roles run in this order:
 
 | Step | Role | Dispatch | Returns |
 |---|---|---|---|
 | 1 | Scout | `model: haiku`, one question each | `path:line` hits or a value table, from the code index first; no verdict on any claim |
 | 2 | Synthesizer | `model: opus`, one per page | The fact sheet: each claim, its verdict and its `path:line` evidence |
-| 3 | Writer | `implementers.opencode.model` | The page, written from the fact sheet alone |
+| 3 | Writer | `implementers.opencode.model` | The task's pages, each written from its fact sheet alone. The controller puts every fact sheet, in full, in the `--context-file`, or gives a Sonnet writer their paths. The code the brief names is for the Scouts |
 | 4 | Reviewer | `model: opus`, `effort: high` | Findings on the page against the fact sheet and the code |
 
 - The main session adjudicates only a dispute between the fact sheet and the reviewer.
@@ -55,7 +55,14 @@ One page is one task. Its roles run in this order:
 
 Before the first implementer, a fresh subagent reads the plan. It reports contradictions, missing steps, and steps that depend on something the plan never builds. The main session adjudicates each finding.
 
-The gate also checks each `**Implementer:** opencode` mark against the four rules and the `implementers.opencode.repos` list in write-plan. A task that fails a rule goes back to `sonnet`.
+The gate checks every `**Implementer:**` mark both ways, against "Implementer line" in `write-plan`. A listed repo is in `implementers.opencode.repos` and in the plan's `affects:`. Each of these is a finding:
+
+- An `**Implementer:**` line on a design-document task. The line is removed, and no rule below applies to that task.
+- In a listed repo, `sonnet` on a knowledge task, or on a code task with no reason, with a reason outside the table, or with a reason that does not hold. The mark becomes `sonnet — <reason>` when a table reason holds for a code task, else `**Implementer:** opencode`.
+- In a listed repo, `**Implementer:** opencode` on a code task where a reason holds. The mark becomes `sonnet — <reason>`.
+- A missing line on a code or knowledge task in a listed repo. The line gets the mark the two rules above give.
+- A task that changes a repo missing from the plan's `affects:`. The repo is added to `affects:`, then the rules above apply.
+- `**Implementer:** opencode` outside a listed repo. The mark becomes `sonnet`.
 
 ## Implementer readiness and escalation
 
@@ -75,10 +82,12 @@ A debugging thread that loops twice without progress stops iterating in its own 
 | "Docs are cheap, so Sonnet can write them." | No test catches a design-doc defect. The writer is Opus. |
 | "Run code review on each page to be safe." | The design-doc lane runs no code review. The plan gate still runs. |
 | "The plan is short, so skip the gate." | The gate runs before the first implementer on every plan. |
-| "Sonnet is struggling, so move everything to Opus." | Escalate the task that failed twice. The rest stay on Sonnet. |
+| "Sonnet is struggling, so move everything to Opus." | Escalate the task that failed twice. The rest keep their marks. |
 | "Pin a model version for consistency." | The parameter takes a tier only. |
 | "Keep it moving, dispatch the vague task." | A task without files, change and command goes back to the planner. |
 | "The scout can say which claims are true." | The scout returns evidence. The synthesizer gives every verdict. |
-| "No `opencode` mark, so OpenCode is out." | The knowledge lane takes its writer from the config, not from a mark. |
+| "No `opencode` mark, so OpenCode is out." | In a listed repo, the gate adds the missing mark. Without one, `run-plan` dispatches Sonnet. |
+| "Sonnet is safer, and the mark is always allowed." | In a listed repo, `sonnet` needs a reason from the table. Review, two attempts and the fallback carry the risk. |
+| "A call site sits in another module, so Sonnet." | A call site joins the task's `Modify:` entries. It never picks the model. |
 | "Knowledge pages are docs, so the design-doc lane applies." | That lane lists design documents. A page built from code takes the knowledge lane. |
 | "One more fix in this context will work." | Two loops end the thread. Hand the planner the whole picture. |

@@ -326,7 +326,7 @@ With bounded stretches, you notice a stuck or lost child within minutes.
 
 The routing section governs every model choice.
 
-- The deliverable picks the implementer model: `sonnet` for code, `opus` for a design doc.
+- The task's `**Implementer:**` mark picks the implementer: `opencode`, or `sonnet` when it says so or is missing. A design doc takes `opus`.
 - The `opencode` implementer runs through `opencode_implement.py` and has its own rules in `route-subagents`.
 - Each dispatch names its model. Leave it out and the subagent inherits the session's model.
 - `review-change` chooses its own model for reviews.
