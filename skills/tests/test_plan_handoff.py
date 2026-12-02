@@ -98,5 +98,22 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("| The final review runs first, unless final-review.md's one-task skip applies |", skill)
         self.assertIn("branch-wide review or its one-task skip, one fix wave at most, then the finish", skill)
 
+    def test_a_one_task_plans_task_review_reads_the_spec_and_the_plan(self):
+        skill = (ROOT / "skills/run-plan/SKILL.md").read_text()
+        row = ("| Spec and plan | One-task plan only: the path of the spec the plan names, marked binding,"
+               " and the plan path. With no reachable spec, the plan path alone |")
+        self.assertIn(row, skill)
+        self.assertLess(skill.index("| Prior findings |"), skill.index(row))
+        self.assertLess(skill.index(row), skill.index("The reviewer reads the global-constraints block most closely."))
+        scope = "In a one-task plan, also tell the reviewer: a spec requirement nothing implements is a `scope` finding."
+        self.assertIn("and a requirement nothing implements. " + scope, skill)
+        final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
+        relies = "The skip relies on that task review: SKILL.md Step 3 gave it the plan and any reachable spec."
+        self.assertIn(relies, final)
+        self.assertLess(final.index("The ledger proves the last two"), final.index(relies))
+        self.assertLess(final.index(relies), final.index("Triage each `minor (deferred)` line yourself."))
+        fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("with the inputs from its Inputs section. In a one-task plan, also pass the spec and plan from SKILL.md Step 3.", fix_loop)
+
 if __name__ == "__main__":
     unittest.main()

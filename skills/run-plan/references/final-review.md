@@ -12,6 +12,8 @@ In the design-doc lane there is no final review. Go straight to Finish.
 
 The ledger proves the last two: the task's `complete (commits <base7>..<head7>` line matches the merge base and `HEAD`, and the task has no `fix round`, `opencode attempt 2 started` or `fallback to sonnet` line.
 
+The skip relies on that task review: SKILL.md Step 3 gave it the plan and any reachable spec.
+
 Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferred)` line must be fixed before merge, do not skip: run step 1 onward. Otherwise write one `Ruling:` line per minor, then write `Final: skipped — task review covered <base7>..<head7>` to the ledger. Go to Finish.
 
 1. **Range.** Compute the branch's merge base, for example `git -C <worktree> merge-base HEAD "$(git -C <worktree> symbolic-ref --short refs/remotes/origin/HEAD)"`. If origin/HEAD is unset, run `git -C <worktree> remote set-head origin --auto` once, then rerun.
