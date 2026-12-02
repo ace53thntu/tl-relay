@@ -8,3 +8,5 @@ Read this when run-plan tasks repeat one small edit across files. Examples: a on
 - Do not split such a batch into one subagent per task.
 - A task that calls for its own judgment still gets its own dispatch.
 - So does a task with its own tests or its own review surface.
+- A batch holds only tasks marked plain `sonnet` or carrying no mark. A `sonnet — <reason>` task runs alone, because its reason asks for its own review.
+- A task whose mark is `**Implementer:** opencode` never joins a batch. Attempts, ledger lines and fallback count per task, so it runs alone.

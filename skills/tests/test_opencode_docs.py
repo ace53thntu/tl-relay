@@ -169,6 +169,12 @@ class RunPlanRulesTest(unittest.TestCase):
         cap_row = next(l for l in f.splitlines() if l.startswith("| Findings still open"))
         self.assertIn("OpenCode cleanup failed:", cap_row)
 
+    def test_batching_keeps_one_implementer(self):
+        t = self.read("run-plan/references/batching.md")
+        for s in ("- A batch holds only tasks marked plain `sonnet` or carrying no mark. A `sonnet — <reason>` task runs alone, because its reason asks for its own review.",
+                  "- A task whose mark is `**Implementer:** opencode` never joins a batch. Attempts, ledger lines and fallback count per task, so it runs alone."):
+            self.assertIn(s, t)
+
 
 class PlanMarkingTest(unittest.TestCase):
     def test_template_carries_the_implementer_line_after_interfaces(self):
