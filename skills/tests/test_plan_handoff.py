@@ -73,5 +73,30 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertEqual(tuple(re.findall(r"`(\w+)`", line)), ("contract", "data_model", "architecture", "security_release", "timeline"))
 
 
+    def test_final_review_skips_a_one_task_plan_its_task_review_covered(self):
+        text = (ROOT / "skills/run-plan/references/final-review.md").read_text()
+        for s in ("- the plan has exactly one task;",
+                  "- that task's review ran one round, with no fix round, no second OpenCode attempt and no fallback to Sonnet;",
+                  "- that round's range base is the branch's merge base, computed as in step 1, and its head is the current `HEAD`.",
+                  "and the task has no `fix round`, `opencode attempt 2 started` or `fallback to sonnet` line.",
+                  "If you rule that a `minor (deferred)` line must be fixed before merge, do not skip: run step 1 onward.",
+                  "Final: skipped — task review covered <base7>..<head7>",
+                  'list each `minor (deferred)` line under "Deferred minors"',
+                  "or it was skipped, by the design-doc lane or by the one-task skip."):
+            self.assertIn(s, text)
+        self.assertLess(text.index("**Skip.**"), text.index("1. **Range.**"))
+        self.assertLess(text.index("write one `Ruling:` line per minor"), text.index("then write `Final: skipped"))
+
+    def test_a_skipped_final_review_is_done_and_its_minors_triaged(self):
+        resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
+        self.assertIn("  Final: skipped — …\n", resuming)
+        self.assertIn("- A `Final: skipped` line proves the final review is done. No fix wave starts.", resuming)
+        fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("When final-review.md's one-task skip applies, you triage it instead, with one `Ruling:` line per minor.", fix_loop)
+        skill = (ROOT / "skills/run-plan/SKILL.md").read_text()
+        self.assertIn("unless a one-task plan's single task-review round already covered it", skill)
+        self.assertIn("| The final review runs first, unless final-review.md's one-task skip applies |", skill)
+        self.assertIn("branch-wide review or its one-task skip, one fix wave at most, then the finish", skill)
+
 if __name__ == "__main__":
     unittest.main()

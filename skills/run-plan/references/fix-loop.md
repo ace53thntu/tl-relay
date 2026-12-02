@@ -28,7 +28,7 @@ The escalation follows the escalation rule in `route-subagents`: Sonnet has fail
 
 1. **Adjudicate.** Weigh every finding, every round. Push back on a wrong one with your reasoning, and log the decision.
 2. **Divert.** Three kinds of finding skip the loop entirely:
-   - **Minor, unless it is `scope`.** Log it on discovery as `Task <N>: minor (deferred): <one-liner>`. Later, the final whole-branch review triages that list before merge. Nobody reads an un-triaged roll-up, which makes it a silent discard.
+   - **Minor, unless it is `scope`.** Log it on discovery as `Task <N>: minor (deferred): <one-liner>`. Later, the final whole-branch review triages that list before merge. When final-review.md's one-task skip applies, you triage it instead, with one `Ruling:` line per minor. Nobody reads an un-triaged roll-up, which makes it a silent discard.
    - **`plan-mandated`, or in conflict with the plan text.** You rule; the spec outranks the plan text. The ruling enters the ledger before any action.
    - **`pre-existing`.** It keeps its severity and never blocks, Minor or not. Record it once, per SKILL.md step 5, in the round that first reports it. It gets no `minor (deferred)` line and appears in no fix message.
 3. **Send the fix message.** Everything left goes in it, plus the instance rule: fix every instance of the same pattern within the files the task touches. Outside those files, the fixer lists instances in its report and leaves them unfixed.

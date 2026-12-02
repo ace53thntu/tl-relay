@@ -6,7 +6,7 @@ description: Use when this session must execute an implementation plan and a fre
 # run-plan
 
 run-plan carries a written plan through this session: a new implementer subagent takes each task, and one `review-change` round checks it.
-After the last task, one broad `review-change` covers the whole branch, and the design-doc lane skips both kinds of review.
+After the last task, one broad `review-change` covers the whole branch, unless a one-task plan's single task-review round already covered it. The design-doc lane skips both kinds of review.
 
 **The routing section** means the `route-subagents` skill. **REQUIRED SUB-SKILL:** read it before the first dispatch.
 **The design-doc lane** is the lane that section defines. Wherever it applies below, task review and final review drop out.
@@ -317,8 +317,8 @@ With bounded stretches, you notice a stuck or lost child within minutes.
 
 | When | Do |
 |---|---|
-| The last task is complete | Follow [references/final-review.md](references/final-review.md): branch-wide review, one fix wave at most, then the finish |
-| Finishing outside the design-doc lane | The final review runs first |
+| The last task is complete | Follow [references/final-review.md](references/final-review.md): branch-wide review or its one-task skip, one fix wave at most, then the finish |
+| Finishing outside the design-doc lane | The final review runs first, unless final-review.md's one-task skip applies |
 | Pushing or opening a PR | Only on the operator's word |
 | Pushing to a remote | Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged |
 
