@@ -243,6 +243,12 @@ class PlanMarkingTest(unittest.TestCase):
         self.assertIn("The task's `**Implementer:**` mark picks the implementer", run_plan)
         self.assertNotIn("`sonnet` for code", run_plan)
 
+    def test_sonnet_row_allows_one_batch(self):
+        t = (SKILLS / "route-subagents/SKILL.md").read_text()
+        roles = t[t.index("## Roles in the code lane"):t.index("## Model parameter")]
+        self.assertIn("| Sonnet implementer | `model: sonnet`, `effort: medium` | One task marked `sonnet` or without a mark per subagent, or one batch of plain-`sonnet` or unmarked tasks per `batching.md` in `run-plan` |", roles)
+        self.assertNotIn("one task per subagent", roles)
+
     def test_tl_implement_follows_the_mark_and_checks_it_in_its_gate(self):
         t = (SKILLS / "tl-implement/SKILL.md").read_text()
         self.assertIn("| implementer | Per the task's `**Implementer:**` mark; Sonnet in step 6 |", t)
