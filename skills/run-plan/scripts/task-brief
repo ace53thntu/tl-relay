@@ -77,6 +77,15 @@ function on_task_heading(id, depth) {
     capturing = 0
   }
 }
+function near_warning(line, opened) {
+  return "task-brief: warning: line " line " of " ENVIRON["TASK_BRIEF_PLAN"] " looks like a closer for the code fence opened at line " opened " but is shorter or uses the other marker, so it does not close that fence; check both lines, because a wrong fence can hide, fold or cut short a task"
+}
+function say_open_near() {
+  if (in_fence && near && !open_near_said) {
+    print near_warning(near, open_line) | err
+    open_near_said = 1
+  }
+}
 BEGIN {
   want = n ""
   task_word = "^#+[ \t]+Task[ \t]"
@@ -87,12 +96,13 @@ BEGIN {
     fence_char = substr($0, 1, 1)
     match($0, fence_char == "~" ? "^~+" : "^`+")
     if (!in_fence) {
-      in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; open_in_cons = collecting; hid = 0; pend_n = 0; wrong = 0
+      in_fence = 1; open_char = fence_char; fence_len = RLENGTH; open_line = NR; open_in_cons = collecting; hid = 0; pend_n = 0; wrong = 0; near = 0; inner = 0; hid_want = 0
     } else if (fence_char == open_char && RLENGTH >= fence_len && substr($0, RLENGTH + 1) ~ /^[ \t\r]*$/) {
       in_fence = 0
+      if (near && hid_want && !plan_near) { plan_near = near; plan_near_open = open_line }
       if (fence_len == 3 || wrong) {
         for (k = 1; k <= pend_n; k++) {
-          kept_n++; kept_id[kept_n] = pend_id[k]; kept_line[kept_n] = pend_line[k]; kept_open[kept_n] = open_line
+          kept_n++; kept_id[kept_n] = pend_id[k]; kept_line[kept_n] = pend_line[k]; kept_open[kept_n] = open_line; kept_near[kept_n] = near
         }
       }
     } else if (fence_char == open_char && RLENGTH >= fence_len) {
@@ -100,11 +110,17 @@ BEGIN {
       if (!plan_info) { plan_info = NR; plan_info_open = open_line }
       if (capturing && !brief_info) { brief_info = NR; brief_info_open = open_line }
       if (collecting && !cons_info) { cons_info = NR; cons_info_open = open_line }
+    } else if (substr($0, RLENGTH + 1) ~ /^[ \t\r]*$/) {
+      if (inner && fence_char == inner_char && RLENGTH >= inner_len) inner = 0
+      else if (!inner && !near) { near = NR; wrong = 1 }
+    } else if (!inner) {
+      inner = 1; inner_char = fence_char; inner_len = RLENGTH
     }
   } else if (in_fence) {
     if ($0 ~ task_word) {
       hid = 1
       id = id_of($0)
+      if (id "" == want) hid_want = 1
       if ((capturing || collecting) && id ~ /[0-9]/) { pend_n++; pend_id[pend_n] = id; pend_line[pend_n] = NR }
     }
   } else {
@@ -152,12 +168,20 @@ END {
   }
   info = n_info ? info_line[1] : ""
   for (k = 1; k <= n_info; k++) print "task-brief: warning: line " info_line[k] " of " ENVIRON["TASK_BRIEF_PLAN"] " carries an info string inside the code fence opened at line " info_from[k] ", so it does not close that fence; check both lines, because a wrong fence can hide, fold or cut short a task" | err
+  if (!found && plan_near) print near_warning(plan_near, plan_near_open) | err
   for (k = 1; found && k <= kept_n; k++) {
     if (visible[kept_id[k]]) continue
     printed_hidden = 1
+    if (kept_near[k] && near_said[kept_open[k]] != 1) {
+      print near_warning(kept_near[k], kept_open[k]) | err
+      near_said[kept_open[k]] = 1
+    }
     print "task-brief: warning: the Task " kept_id[k] " heading at line " kept_line[k] " of " ENVIRON["TASK_BRIEF_PLAN"] " is inside the code fence opened at line " kept_open[k] ", so it starts no task; close that fence before the heading unless the heading is sample text" | err
   }
-  if (found && in_fence && !capturing && open_in_cons) print "task-brief: warning: the code fence opened at line " open_line " of " ENVIRON["TASK_BRIEF_PLAN"] " never closes, so the Global Constraints block in this brief ends inside it" | err
+  if (found && in_fence && !capturing && open_in_cons) {
+    say_open_near()
+    print "task-brief: warning: the code fence opened at line " open_line " of " ENVIRON["TASK_BRIEF_PLAN"] " never closes, so the Global Constraints block in this brief ends inside it" | err
+  }
   outcome = ""
   if (in_fence && hid) {
     if (capturing) outcome = "stop"
@@ -167,6 +191,7 @@ END {
   } else if (!heading_count && n_shaped) {
     outcome = "hint"
   }
+  if (outcome == "stop" || outcome == "hidden" || outcome == "warn") say_open_near()
   if (outcome == "") {
     close(err)
     exit 0
@@ -174,7 +199,7 @@ END {
 
   fence = "the code fence opened at line " open_line " of " ENVIRON["TASK_BRIEF_PLAN"] " never closes"
   text["stop"] = text["hidden"] = "task-brief: " fence ", so no Task heading after it can be seen; close that fence in the plan and rerun"
-  text["warn"] = "task-brief: warning: " fence (info || printed_hidden ? "" : "; it hides no Task heading, so this brief is complete")
+  text["warn"] = "task-brief: warning: " fence (info || printed_hidden || open_near_said ? "" : "; it hides no Task heading, so this brief is complete")
   text["hint"] = "task-brief: no task headings found. Task headings must use the English word \"Task\" (\"### Task 1: ...\"), even when the rest of the plan is in another language. Headings shaped like tasks:"
   print text[outcome] | err
   for (k = 1; outcome == "hint" && k <= n_shaped; k++) print "  " shaped[k] | err

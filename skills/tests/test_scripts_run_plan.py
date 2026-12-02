@@ -1028,9 +1028,17 @@ class TaskBriefTests(Case):
             "unless the heading is sample text\n"
         )
 
-    def assert_brief(self, task, expected, text=PLAN, info=None, hidden=()):
+    def near_warning(self, plan, line, opened):
+        return (
+            f"task-brief: warning: line {line} of {plan} looks like a closer for the code fence opened at "
+            f"line {opened} but is shorter or uses the other marker, so it does not close that fence; check "
+            "both lines, because a wrong fence can hide, fold or cut short a task\n"
+        )
+
+    def assert_brief(self, task, expected, text=PLAN, info=None, near=None, hidden=()):
         plan, out, r = self.brief(task, text)
         err = self.info_warning(plan, *info) if info else ""
+        err += self.near_warning(plan, *near) if near else ""
         err += "".join(self.hidden_warning(plan, *h) for h in hidden)
         self.assertEqual((r.code, r.err), (0, err))
         self.assertEqual(out.read_bytes(), expected.encode())
@@ -1204,7 +1212,7 @@ class TaskBriefTests(Case):
 
     def test_task_heading_inside_a_nested_fence_is_not_a_task(self):
         text = "### Task 3: t\n````md\n```\n### Task 4: hidden\n```\n````\nafter\n"
-        self.assert_brief("3", text, text)
+        self.assert_brief("3", text, text, near=(3, 2), hidden=[("4", 4, 2)])
         self.assert_not_found("4", text)
 
     def test_heading_grammar_is_case_sensitive_and_needs_whitespace_after_hashes(self):
@@ -1257,13 +1265,13 @@ class TaskBriefTests(Case):
         for outer, inner in (("~~~", "```"), ("```", "~~~")):
             text = f"### Task 3: t\n{outer}\n{inner}\n### Task 4: hidden\n{outer}\n### Task 5: five\nx\n"
             with self.subTest(outer=outer):
-                self.assert_brief("3", text.split("### Task 5")[0], text, hidden=[("4", 4, 2)])
+                self.assert_brief("3", text.split("### Task 5")[0], text, near=(3, 2), hidden=[("4", 4, 2)])
                 self.assert_not_found("4", text)
                 self.assert_brief("5", "### Task 5: five\nx\n", text)
 
     def test_a_shorter_tilde_line_does_not_close_a_tilde_fence(self):
         text = "### Task 3: t\n~~~~\n~~~\n### Task 4: hidden\n~~~~\nafter\n"
-        self.assert_brief("3", text, text)
+        self.assert_brief("3", text, text, near=(3, 2), hidden=[("4", 4, 2)])
         self.assert_not_found("4", text)
 
     def test_a_fence_line_with_an_info_string_does_not_close_a_fence(self):
@@ -1299,7 +1307,7 @@ class TaskBriefTests(Case):
 
     def test_a_wrong_four_marker_fence_that_hides_a_task_warns(self):
         text = "### Task 1: a\n````md\nx\n```\n### Task 2: b\n````md\ny\n````\n"
-        self.assert_brief("1", text, text, info=(6, 2), hidden=[("2", 5, 2)])
+        self.assert_brief("1", text, text, info=(6, 2), near=(4, 2), hidden=[("2", 5, 2)])
 
     def test_a_task_hidden_in_the_constraints_warns(self):
         head = "## Global Constraints\n\n- c\n\n```\nx\n\n### Task 1: a\n\n```\n\n"
@@ -1742,6 +1750,69 @@ class TaskBriefTests(Case):
 
     def test_bom_before_a_title_leaves_the_brief_unchanged(self):
         self.assert_brief_in_c_and_utf8("## Task 1: a\nbody\n", "\ufeff# P\n\n## Task 1: a\nbody\n")
+
+    def test_a_short_closer_in_a_four_marker_fence_warns_about_the_task_it_hides(self):
+        for eol in ("\n", "\r\n"):
+            text = "### Task 1: a\n````py\nx\n```\n### Task 2: b\ny\n````\n### Task 3: c\n".replace("\n", eol)
+            with self.subTest(eol=eol):
+                self.assert_brief("1", text.split("### Task 3")[0], text, near=(4, 2), hidden=[("2", 5, 2)])
+
+    def test_a_task_hidden_by_a_short_closer_warns_when_not_found(self):
+        plan, out, r = self.brief("2", "### Task 1: a\n````py\nx\n```\n### Task 2: b\ny\n````\n### Task 3: c\n")
+        self.assertEqual((r.code, r.err), (3, self.near_warning(plan, 4, 2)
+                                           + f"task 2 not found in {plan} (no heading matching 'Task 2')\n"))
+        plan, out, r = self.brief("9", "### Task 1: a\n````py\nx\n```\n### Task 2: b\ny\n````\n### Task 3: c\n")
+        self.assertEqual((r.code, r.err), (3, f"task 9 not found in {plan} (no heading matching 'Task 9')\n"))
+
+    def test_a_short_closer_warns_once_per_fence(self):
+        text = "### Task 1: a\n````py\n```\n### Task 2: b\n```\n### Task 3: c\n````\n"
+        self.assert_brief("1", text, text, near=(3, 2), hidden=[("2", 4, 2), ("3", 6, 2)])
+
+    def test_each_fence_names_its_own_short_closer(self):
+        text = ("### Task 1: a\n````py\nx\n```\n### Task 2: b\n````\n"
+                "````py\nz\n```\n### Task 3: c\n````\n### Task 4: d\n")
+        plan, out, r = self.brief("1", text)
+        self.assertEqual((r.code, r.err), (0, self.near_warning(plan, 4, 2) + self.hidden_warning(plan, "2", 5, 2)
+                                           + self.near_warning(plan, 9, 7) + self.hidden_warning(plan, "3", 10, 7)))
+
+    def test_a_short_closer_before_a_later_code_block_still_warns(self):
+        text = "### Task 1: a\n````md\nx\n```\n### Task 2: b\n```bash\ny\n```\n````\n"
+        self.assert_brief("1", text, text, near=(4, 2), hidden=[("2", 5, 2)])
+
+    def test_well_formed_nested_samples_do_not_warn(self):
+        for sample in ("```bash\nx\n```\n", "```\n### Task N: sample\n```\n", "```bash\nx\n```\n### Task 9: sample\n"):
+            text = f"### Task 1: a\n````markdown\n{sample}````\n### Task 2: b\n"
+            with self.subTest(sample=sample):
+                self.assert_brief("1", text.split("### Task 2")[0], text)
+
+    def test_a_short_closer_warns_before_an_open_fence_that_hides_nothing(self):
+        plan, out, r = self.brief("1", "### Task 1: a\n````\nx\n```\nmore\n")
+        self.assertEqual(r.code, 0)
+        self.assertEqual(r.err, self.near_warning(plan, 4, 2)
+                         + f"task-brief: warning: the code fence opened at line 2 of {plan} never closes\n")
+
+    def test_a_short_closer_warns_before_an_open_fence_exits_4(self):
+        plan, out, r = self.brief("1", "### Task 1: a\n````\nx\n```\n### Task 2: b\n")
+        self.assertEqual((r.code, r.out), (4, ""))
+        self.assertEqual(r.err, self.near_warning(plan, 4, 2)
+                         + f"task-brief: the code fence opened at line 2 of {plan} never closes, so no Task "
+                         "heading after it can be seen; close that fence in the plan and rerun\n")
+
+    def test_a_short_closer_warns_before_an_open_fence_hides_the_requested_task(self):
+        plan, out, r = self.brief("2", "### Task 1: a\n````\n```\n### Task 2: b\n")
+        self.assertEqual((r.code, r.out), (3, ""))
+        self.assertEqual(r.err, self.near_warning(plan, 3, 2)
+                         + f"task-brief: the code fence opened at line 2 of {plan} never closes, so no Task "
+                         "heading after it can be seen; close that fence in the plan and rerun\n"
+                         f"task 2 not found in {plan} (no heading matching 'Task 2')\n")
+
+    def test_a_short_closer_in_trailing_constraints_warns(self):
+        text = "# P\n\n### Task 1: a\nbody\n\n## Global Constraints\n\n````bash\nx\n```\n"
+        plan, out, r = self.brief("1", text)
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(r.err, self.near_warning(plan, 10, 8)
+                         + f"task-brief: warning: the code fence opened at line 8 of {plan} never closes, "
+                         "so the Global Constraints block in this brief ends inside it\n")
 
 
 class ReviewPackageTests(Case):
