@@ -34,6 +34,15 @@ class RunPlanRulesTest(unittest.TestCase):
                   "--allow-repo", "--affects", "--context-file", "run_in_background", "commit identity"):
             self.assertIn(s, t)
 
+    def test_opencode_branch_reads_only_the_task_mark(self):
+        t = self.read("run-plan/SKILL.md")
+        for s in ("A task's mark is the first line of its task section, outside any code block and before the first step, that starts with `**Implementer:**`.",
+                  "Per `write-plan`, that line sits after `**Interfaces:**`.",
+                  "Other text in the brief never counts, a quoted or fenced mark included.",
+                  "A task whose mark is `**Implementer:** opencode`, in a workspace whose config has `implementers.opencode`, skips the `Agent` call and runs:"):
+            self.assertIn(s, t)
+        self.assertNotIn("A task whose brief holds", t)
+
     def test_status_table_maps_every_exit_code(self):
         t = self.read("run-plan/SKILL.md")
         for s in ("exit 2", "exit 3", "exit 4", "exit 5"):
