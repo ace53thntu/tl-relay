@@ -115,5 +115,22 @@ class PlanHandoffTest(unittest.TestCase):
         fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
         self.assertIn("with the inputs from its Inputs section. In a one-task plan, also pass the spec and plan from SKILL.md Step 3.", fix_loop)
 
+    def test_review_change_takes_the_spec_and_the_plan_from_its_caller(self):
+        review = (ROOT / "skills/review-change/SKILL.md").read_text()
+        row = ("| Spec and plan | Optional. The absolute path of the spec, marked binding, and of the plan."
+               " With no spec, the plan's absolute path alone. | The caller, where its own rules say to pass them. |")
+        self.assertIn(row, review)
+        self.assertLess(review.index("| Binding constraints |"), review.index(row))
+        self.assertLess(review.index(row), review.index("| Findings already reported |"))
+        order = "   - when the inputs hold a spec, an instruction to report an unmet spec requirement as a `scope` finding;"
+        self.assertIn(order, review)
+        self.assertLess(review.index("a task requirement with no matching change"), review.index(order))
+        self.assertLess(review.index(order), review.index("   - the full text of [core.md]"))
+        final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
+        self.assertIn("it decides which need fixing before merge. Pass the spec and plan through its"
+                      " `Spec and plan` input, or the plan alone when no spec was reachable.", final)
+        self.assertIn("run exactly one more `review-change` round over the fix range,"
+                      " with the same spec and plan.", final)
+
 if __name__ == "__main__":
     unittest.main()

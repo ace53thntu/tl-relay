@@ -40,6 +40,7 @@ Build the reviewer's context from these inputs only. Never pass the session hist
 | Task brief | The task text, plus its report file when one exists. | The plan. |
 | Success criteria | What "done" is checked against. | The plan or spec. |
 | Binding constraints | The plan's Global Constraints or the spec requirements, copied verbatim. | The plan or spec. |
+| Spec and plan | Optional. The absolute path of the spec, marked binding, and of the plan. With no spec, the plan's absolute path alone. | The caller, where its own rules say to pass them. |
 | Findings already reported | Round 1: none. Round N: every finding from rounds 1 to N-1. | The round record. |
 
 The reviewer judges `pre-existing` against round 1's base. A defect added in an earlier round is therefore never `pre-existing`.
@@ -51,6 +52,7 @@ The reviewer judges `pre-existing` against round 1's base. A defect added in an 
    - every input from the table above;
    - an instruction to report a change the task did not ask for as a finding in category `scope`;
    - an instruction to report a task requirement with no matching change as a finding in category `scope`;
+   - when the inputs hold a spec, an instruction to report an unmet spec requirement as a `scope` finding;
    - the full text of [core.md](core.md) as the finding rules, followed by the severity map below.
 3. The subagent invokes the Skill tool with skill `code-review` and args `high <worktree path> range <base>..<head>`. It also reads the diff file.
    - When `/code-review` is unavailable, the subagent skips the invocation and reviews the diff file itself against [core.md](core.md) and the return contract. With no subagent tool, the main session does this.
