@@ -262,6 +262,13 @@ class ConfigDocsTest(unittest.TestCase):
         self.assertIn("An empty `repos` sends every task to Sonnet", t)
         self.assertIn("`model` is required", t)
 
+    def test_readme_lists_the_opencode_keys(self):
+        t = (SKILLS.parent / "README.md").read_text()
+        table = t[t.index("| Key | Default | Effect | Read by |"):t.index("- A relative path resolves against the workspace root.")]
+        for row in ("| `implementers.opencode.model` | unset: every task runs on Sonnet | The OpenCode model, as `provider/model#variant`. Required once the `implementers.opencode` block exists | `route-subagents`, `run-plan` |",
+                    "| `implementers.opencode.repos` | empty: every task runs on Sonnet | Repo names, matched exactly on the last segment of the `origin` URL, with `.git` stripped. A repo in this list and in the plan's `affects:` defaults to OpenCode | `write-plan`, `route-subagents`, `run-plan` |"):
+            self.assertIn(row, table)
+
 
 class FixLoopCleanupTest(unittest.TestCase):
     def test_cap_cleanup_failure_is_logged_and_reported(self):
