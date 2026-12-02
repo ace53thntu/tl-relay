@@ -4,6 +4,16 @@ Read this when a run-plan plan has every task complete.
 
 In the design-doc lane there is no final review. Go straight to Finish.
 
+**Skip.** Skip this whole section when all three hold:
+
+- the plan has exactly one task;
+- that task's review ran one round, with no fix round, no second OpenCode attempt and no fallback to Sonnet;
+- that round's range base is the branch's merge base, computed as in step 1, and its head is the current `HEAD`.
+
+The ledger proves the last two: the task's `complete (commits <base7>..<head7>` line matches the merge base and `HEAD`, and the task has no `fix round`, `opencode attempt 2 started` or `fallback to sonnet` line.
+
+Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferred)` line must be fixed before merge, do not skip: run step 1 onward. Otherwise write one `Ruling:` line per minor, then write `Final: skipped — task review covered <base7>..<head7>` to the ledger. Go to Finish.
+
 1. **Range.** Compute the branch's merge base, for example `git -C <worktree> merge-base HEAD "$(git -C <worktree> symbolic-ref --short refs/remotes/origin/HEAD)"`. If origin/HEAD is unset, run `git -C <worktree> remote set-head origin --auto` once, then rerun.
 2. The merge base serves twice: as the range base, and as round 1's base in every final-review round.
 3. **Package.** Run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE MERGE_BASE HEAD` by absolute path.
@@ -27,8 +37,8 @@ In the design-doc lane there is no final review. Go straight to Finish.
 
 1. **Rulings.** Collect every ledger line containing `Ruling:`, before you delete anything. Preflight rulings and adjudications count alike.
 2. List them in the final message under "Rulings I made". Keep the order you made them in, each with its cost if wrong. A ruling keeps its `[<key_class>]` tag.
-3. **Pre-existing.** Collect every `pre-existing:` ledger line under "Pre-existing findings". Each keeps its severity; the operator decides when to fix it.
-4. **Cleanup.** First run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`, also under `Keep workspace`. If cleanup exits 4, write `OpenCode cleanup failed: <ids from list>`, skip `rm -rf <workspace>`, and carry on. Collect every `OpenCode cleanup failed:` ledger line into the final message. Do it once cleanup has run and before any delete, so a failure in this cleanup is included. Finish reports those ids. When cleanup did not exit 4, run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or the design-doc lane skipped it. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. The caller reads the ledger there and removes the workspace.
+3. **Pre-existing.** Collect every `pre-existing:` ledger line under "Pre-existing findings". Each keeps its severity; the operator decides when to fix it. When the ledger holds `Final: skipped`, list each `minor (deferred)` line under "Deferred minors"; the operator decides on each.
+4. **Cleanup.** First run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`, also under `Keep workspace`. If cleanup exits 4, write `OpenCode cleanup failed: <ids from list>`, skip `rm -rf <workspace>`, and carry on. Collect every `OpenCode cleanup failed:` ledger line into the final message. Do it once cleanup has run and before any delete, so a failure in this cleanup is included. Finish reports those ids. When cleanup did not exit 4, run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or it was skipped, by the design-doc lane or by the one-task skip. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. The caller reads the ledger there and removes the workspace.
 5. After the delete, git history holds the record. With `Keep workspace`, the kept ledger holds it until the caller removes it.
 6. **Push.** Push and open a PR only on the operator's word.
 7. Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged.
@@ -43,4 +53,10 @@ Whole-branch review step 5 writes this format:
 
 ```
 Final: pre-existing: <one-liner>
+```
+
+The one-task skip writes this format:
+
+```
+Final: skipped — task review covered <base7>..<head7>
 ```

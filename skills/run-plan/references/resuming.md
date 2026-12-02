@@ -21,6 +21,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
   ```
   Task <N>: pre-existing: …
   Final: pre-existing: …
+  Final: skipped — …
   minor (deferred)
   Ruling:
   OpenCode cleanup failed:
@@ -29,5 +30,6 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 - `OpenCode session:` and `OpenCode session deleted:` lines are finding records: skipped when finding a task's status line.
 - On resume, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`. If the plan is complete or stopped, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
 - Any `Final: pre-existing:` line proves the final review ran. A second fix wave never starts.
+- A `Final: skipped` line proves the final review is done. No fix wave starts.
 - The Finish report needs every `pre-existing:` line, so keep them all.
 - One line per finding: skip writing one when that task or the final review already lists it.
