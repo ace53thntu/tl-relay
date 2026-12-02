@@ -246,12 +246,13 @@ All rounds pass `BASE` too, as round 1's base, and `review-change` judges `pre-e
 | Success criteria | The task's success criteria |
 | Global constraints | Those binding this task |
 | Prior findings | Every finding already reported |
+| Spec and plan | One-task plan only: the path of the spec the plan names, marked binding, and the plan path. With no reachable spec, the plan path alone |
 
 The reviewer reads the global-constraints block most closely.
 You fill that block from the plan's Global Constraints or the spec. Each binding requirement keeps its exact wording.
 Cover exact values and formats. Cover stated relationships between components too, such as "same layout as X" or "matches Y".
 
-Two things become `scope` findings in `review-change`: a change nobody requested, and a requirement nothing implements.
+Two things become `scope` findings in `review-change`: a change nobody requested, and a requirement nothing implements. In a one-task plan, also tell the reviewer: a spec requirement nothing implements is a `scope` finding.
 
 | Don't write into the reviewer prompt | Because |
 |---|---|
