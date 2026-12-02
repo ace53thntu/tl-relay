@@ -229,6 +229,8 @@ vale:
 | `tracker.comment` | unset: the ticket comment reports a skip | Posts the ticket comment. `{target}` is the ticket key and `{body_file}` is the comment file | `tl-implement` |
 | `tracker.confirm_flag` | unset | The flag the skill adds once you approve the dry run | `tl-implement` |
 | `vale.vocab` | unset: Vale uses the shipped vocabulary | Extra accepted words, one per line | `technical-writing` |
+| `implementers.opencode.model` | unset: every task runs on Sonnet | The OpenCode model, as `provider/model#variant`. Required once the `implementers.opencode` block exists | `route-subagents`, `run-plan` |
+| `implementers.opencode.repos` | empty: every task runs on Sonnet | Repo names, matched exactly on the last segment of the `origin` URL, with `.git` stripped. A repo in this list and in the plan's `affects:` defaults to OpenCode | `write-plan`, `route-subagents`, `run-plan` |
 
 - A relative path resolves against the workspace root.
 - Commit `.tl-relay/config.yaml`. `run-plan` writes a `.gitignore` in each plan-runs dir. With a `state_dir` inside a git tree, `tl-design` and `tl-implement` ignore `designs/*/publish/` and `designs/*/runs/`.

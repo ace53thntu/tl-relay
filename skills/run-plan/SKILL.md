@@ -184,7 +184,7 @@ Every later turn re-reads them. Pass artifacts as files instead.
 Carry a pointer to the ledger entry when an earlier task deferred a finding near this one.
 The report file gets everything. The reply to you carries only the status, commits, one test line and concerns.
 
-**OpenCode branch.** A task whose brief holds `**Implementer:** opencode`, in a workspace whose config has `implementers.opencode`, skips the `Agent` call and runs:
+**OpenCode branch.** A task's mark is the first line of its task section, outside any code block and before the first step, that starts with `**Implementer:**`. Per `write-plan`, that line sits after `**Interfaces:**`. Other text in the brief never counts, a quoted or fenced mark included. A task whose mark is `**Implementer:** opencode`, in a workspace whose config has `implementers.opencode`, skips the `Agent` call and runs:
 
 ```
 python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree <worktree> --task <N> --brief <brief> --report <report> --model <implementers.opencode.model> --allow-repo <each implementers.opencode.repos entry> --affects <each plan affects entry> --context-file <file>

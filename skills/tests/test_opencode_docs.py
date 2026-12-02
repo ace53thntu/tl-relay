@@ -34,6 +34,15 @@ class RunPlanRulesTest(unittest.TestCase):
                   "--allow-repo", "--affects", "--context-file", "run_in_background", "commit identity"):
             self.assertIn(s, t)
 
+    def test_opencode_branch_reads_only_the_task_mark(self):
+        t = self.read("run-plan/SKILL.md")
+        for s in ("A task's mark is the first line of its task section, outside any code block and before the first step, that starts with `**Implementer:**`.",
+                  "Per `write-plan`, that line sits after `**Interfaces:**`.",
+                  "Other text in the brief never counts, a quoted or fenced mark included.",
+                  "A task whose mark is `**Implementer:** opencode`, in a workspace whose config has `implementers.opencode`, skips the `Agent` call and runs:"):
+            self.assertIn(s, t)
+        self.assertNotIn("A task whose brief holds", t)
+
     def test_status_table_maps_every_exit_code(self):
         t = self.read("run-plan/SKILL.md")
         for s in ("exit 2", "exit 3", "exit 4", "exit 5"):
@@ -169,6 +178,12 @@ class RunPlanRulesTest(unittest.TestCase):
         cap_row = next(l for l in f.splitlines() if l.startswith("| Findings still open"))
         self.assertIn("OpenCode cleanup failed:", cap_row)
 
+    def test_batching_keeps_one_implementer(self):
+        t = self.read("run-plan/references/batching.md")
+        for s in ("- A batch holds only tasks marked plain `sonnet` or carrying no mark. A `sonnet — <reason>` task runs alone, because its reason asks for its own review.",
+                  "- A task whose mark is `**Implementer:** opencode` never joins a batch. Attempts, ledger lines and fallback count per task, so it runs alone."):
+            self.assertIn(s, t)
+
 
 class PlanMarkingTest(unittest.TestCase):
     def test_template_carries_the_implementer_line_after_interfaces(self):
@@ -261,6 +276,13 @@ class ConfigDocsTest(unittest.TestCase):
         t = (SKILLS / "using-tl-relay/config.md").read_text()
         self.assertIn("An empty `repos` sends every task to Sonnet", t)
         self.assertIn("`model` is required", t)
+
+    def test_readme_lists_the_opencode_keys(self):
+        t = (SKILLS.parent / "README.md").read_text()
+        table = t[t.index("| Key | Default | Effect | Read by |"):t.index("- A relative path resolves against the workspace root.")]
+        for row in ("| `implementers.opencode.model` | unset: every task runs on Sonnet | The OpenCode model, as `provider/model#variant`. Required once the `implementers.opencode` block exists | `route-subagents`, `run-plan` |",
+                    "| `implementers.opencode.repos` | empty: every task runs on Sonnet | Repo names, matched exactly on the last segment of the `origin` URL, with `.git` stripped. A repo in this list and in the plan's `affects:` defaults to OpenCode | `write-plan`, `route-subagents`, `run-plan` |"):
+            self.assertIn(row, table)
 
 
 class FixLoopCleanupTest(unittest.TestCase):
