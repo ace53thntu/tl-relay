@@ -30,7 +30,7 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 | After the re-review | Do |
 |---|---|
 | Nothing open except `pre-existing` | Go to Finish |
-| Findings still open, `pre-existing` aside | The plan stops under the fix-loop cap in references/fix-loop.md. Run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` (on exit 4, write `OpenCode cleanup failed: <ids from list>` and carry on), report the findings, every `pre-existing:` ledger line and any `OpenCode cleanup failed:` lines to the operator, then wait. |
+| Findings still open, `pre-existing` aside | The plan stops under the fix-loop cap in references/fix-loop.md. Run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` (on exit 4, write `OpenCode cleanup failed: <ids from list>` and carry on), report the findings, every `pre-existing:` ledger line and any `OpenCode cleanup failed:` lines to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |
 
 - Dispatch one fixer for the whole list. In one observed run, a fixer per finding cost more than every task in the plan combined, because each fixer rebuilt context and re-ran suites.
 - A second fix wave never runs.
