@@ -170,7 +170,7 @@ Every later turn re-reads them. Pass artifacts as files instead.
   - **After a repair.** Remove `Own plan gate: ran`, per Setup step 9; the gate reruns only on resume. When the plan has an `.html` page beside it, render it again with `scripts/plan_html.py` of `write-plan`.
   - **Never.** Never edit the brief by hand. Never use the dispatch prompt to fill the brief's gap or to disown its surplus.
 - **Report path.** Swap `brief` for `report` in the brief's name: `…/task-N-brief.md` becomes `…/task-N-report.md`. A batch takes the first task's report path, per [references/batching.md](references/batching.md).
-- **BASE.** Capture `git -C <worktree> rev-parse HEAD` just before dispatching. The review package, every fix-round diff and round 1's range base depend on it.
+- **BASE.** Capture `git -C <worktree> rev-parse HEAD` just before dispatching. The review package, every fix-round diff and round 1's range base depend on it. Before a task's `Agent` dispatch outside a batch, write `Task <N>: dispatched (BASE <sha>)` to the ledger, with that sha. Skip it when the task already has a `dispatched` or `opencode attempt` line.
 - **Agent id.** The dispatch result names the implementer. Save it: fix rounds resume that agent unless the fix loop escalates.
 
 **You hand over**, in this order, through the [implementer template](implementer-prompt.md):
