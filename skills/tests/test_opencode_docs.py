@@ -22,10 +22,10 @@ class OpenCodePromptTest(unittest.TestCase):
     def test_report_file_carries_the_status(self):
         for rel, pad in (("run-plan/implementer-prompt.md", "    "), ("run-plan/opencode-prompt.md", "")):
             t = (SKILLS / rel).read_text()
-            row = pad + "| Status | `**Status:** <token>`, with the token your reply gives |"
-            self.assertIn(row, t, rel)
-            self.assertEqual(t.index(pad + "| Concerns | Open issues or doubts |\n") + len(pad + "| Concerns | Open issues or doubts |\n"), t.index(row), rel)
-            self.assertIn("Write the Status field last. Only a later fix report follows it.", t, rel)
+            line = pad + "End the report file with a line of its own: `**Status:** <token>`, the token your reply gives. Only a later fix report follows it."
+            self.assertNotIn("| Status | `**Status:**", t, rel)
+            self.assertIn(line, t, rel)
+            self.assertLess(t.index("passing output captured after."), t.index(line), rel)
             self.assertIn("with a `**Status:** <token>` line, the token your fix reply gives.", t, rel)
 
     def test_one_shot_questions_become_needs_context(self):

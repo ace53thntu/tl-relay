@@ -123,14 +123,13 @@ Agent call, subagent_type general-purpose:
     | Files | Every file changed |
     | Self-review | What the self-review found, if anything |
     | Concerns | Open issues or doubts |
-    | Status | `**Status:** <token>`, with the token your reply gives |
 
     **TDD Evidence** has two halves. RED: the command, the relevant
     failing output captured before the implementation, and why that
     failure was the expected one. GREEN: the command, and the relevant
     passing output captured after.
 
-    Write the Status field last. Only a later fix report follows it.
+    End the report file with a line of its own: `**Status:** <token>`, the token your reply gives. Only a later fix report follows it.
 
     ## Reply
 
