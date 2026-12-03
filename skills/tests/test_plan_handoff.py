@@ -159,5 +159,19 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn('These stay out of the fix wave. Settle each "Cannot verify from diff" item per'
                       " [cannot-verify.md](cannot-verify.md), in this round and in the re-review.\n", final)
 
+    def test_both_cap_stops_report_the_rulings(self):
+        fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("- After the cap line, report the open findings and the task's `pre-existing:` lines"
+                      ' to the operator. Also list "Rulings I made", per Finish steps 1–2 of final-review.md.'
+                      " Then wait.\n", fix_loop)
+        final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
+        cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
+        self.assertTrue(cap_row.endswith(
+            "report the findings, every `pre-existing:` ledger line and any `OpenCode cleanup failed:` lines"
+            ' to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |'))
+        resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
+        self.assertIn("Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say.", resuming)
+        self.assertNotIn("write the cap line, report to the operator and wait", resuming)
+
 if __name__ == "__main__":
     unittest.main()

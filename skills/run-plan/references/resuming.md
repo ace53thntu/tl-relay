@@ -9,7 +9,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
    | Task's latest status line | Meaning | Do |
    |---|---|---|
    | `Task <N>: complete …` | DONE | Never dispatch it again |
-   | `Task <N>: fix round <R>/2 …` | Inside the fix loop; the review closing round <R> has run | Y above 0 after round 1: start fix round 2. Y above 0 after round 2: write the cap line, report to the operator and wait. Y at 0: write the completion line |
+   | `Task <N>: fix round <R>/2 …` | Inside the fix loop; the review closing round <R> has run | Y above 0 after round 1: start fix round 2. Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say. Y at 0: write the completion line |
    | `Task <N>: stopped at the cap …` | Waiting on the operator's word | Never re-dispatch it; resume nothing |
    | `Task <N>: fallback to sonnet …` with nothing after it | Sonnet is next | Dispatch Sonnet fresh, at review round 1 |
    | None, though the task has other lines | Review round 1 done at most | Resume at that review. A batch with no report file goes back to dispatch, per the bullets below |
