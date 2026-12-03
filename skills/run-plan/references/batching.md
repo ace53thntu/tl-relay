@@ -10,4 +10,4 @@ Read this when run-plan tasks repeat one small edit across files. Examples: a on
 - So does a task with its own tests or its own review surface.
 - A batch holds only tasks marked plain `sonnet` or carrying no mark. A `sonnet — <reason>` task runs alone, because its reason asks for its own review.
 - A task whose mark is `**Implementer:** opencode` never joins a batch. Attempts, ledger lines and fallback count per task, so it runs alone.
-- Before dispatch, write `Task <N>: in batch <list> (BASE <sha>)` for each task, with `<list>` naming every task in the batch. You write each later status line once per task, with the same text. Write each `Task <N>: pre-existing` or `minor (deferred)` line once, with the batch's first task as `<N>`. Write each `Ruling:` line once.
+- Before dispatch, write `Task <N>: in batch <list> (BASE <sha>)` for each task, with `<list>` naming every task in the batch. You write each later status line once per task, with the same text. Write each `Task <N>: pre-existing:` or `minor (deferred)` line once, with the batch's first task as `<N>`. Write each `Ruling:` line once.
