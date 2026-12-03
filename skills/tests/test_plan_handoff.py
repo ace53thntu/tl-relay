@@ -234,7 +234,26 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("   - If the review returned its finding cap, the subagent invokes `code-review` again with args"
                       " `high <worktree path> range <base>..<head> --max-findings all`, waits for it,"
                       " and reports every finding from both runs.\n", review)
-        self.assertNotIn("findings may be capped", review)
+        self.assertEqual(review.count("findings may be capped"), 1)
+
+    def test_a_failed_capped_rerun_reruns_the_review_round(self):
+        review = (ROOT / "skills/review-change/SKILL.md").read_text()
+        rerun = ("   - If the review returned its finding cap, the subagent invokes `code-review` again with args"
+                 " `high <worktree path> range <base>..<head> --max-findings all`, waits for it,"
+                 " and reports every finding from both runs.\n")
+        failed = ("   - If that rerun fails, the subagent reports the first run's findings"
+                  " and adds `findings may be capped — rerun failed` to Cannot verify.\n")
+        self.assertIn(rerun + failed, review)
+        verify = (ROOT / "skills/run-plan/references/cannot-verify.md").read_text()
+        rule = ("An item that reports findings may be capped, such as `findings may be capped — rerun failed`,"
+                " is no requirement. Write `Ruling: findings may be capped — review round rerun — <cost>`,"
+                " then run the same review round again with a fresh reviewer and the same inputs."
+                " That rerun adds no fix round, and its return replaces this round's: act on it alone,"
+                " then return to the step that sent you here. If the item comes back after that ruling,"
+                " stop and ask the operator, under run-plan's stop condition 5."
+                " Every other item follows the steps and bullets below.\n")
+        self.assertIn(rule, verify)
+        self.assertLess(verify.index(rule), verify.index("1. Read each item as a requirement"))
 
 if __name__ == "__main__":
     unittest.main()
