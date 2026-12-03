@@ -10,7 +10,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
    |---|---|---|
    | `Task <N>: complete …` | DONE | Never dispatch it again |
    | `Task <N>: fix round <R>/2 …` | Inside the fix loop; the review closing round <R> has run | Y above 0 after round 1: start fix round 2. Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say. Y at 0: write the completion line |
-   | `Task <N>: stopped at the cap …` | Waiting on the operator's word | Never re-dispatch it; resume nothing |
+   | `Task <N>: stopped at the cap …` | Waiting on the operator's word | Never re-dispatch it. Take the open findings from the cap line. Report again as fix-loop.md's Rules say, then wait |
    | `Task <N>: fallback to sonnet …` with nothing after it | Sonnet is next | Dispatch Sonnet fresh, at review round 1 |
    | None, though the task has other lines | Review round 1 done at most | Resume at that review. A batch with no report file goes back to dispatch, per the bullets below |
 
@@ -21,7 +21,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
    | Latest `Final:` status line | Do |
    |---|---|
    | `Final: complete …` or `Final: skipped …` | Go to Finish |
-   | `Final: stopped at the cap …` | Resume nothing; wait for the operator |
+   | `Final: stopped at the cap …` | Start nothing and write no cap line. Take the open findings from the cap line. From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |
    | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits, or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`, per final-review.md step 7, with the line's findings as findings already reported |
    | None | Follow final-review.md from its top |
 

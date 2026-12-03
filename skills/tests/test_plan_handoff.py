@@ -196,7 +196,8 @@ class PlanHandoffTest(unittest.TestCase):
         rows = [
             "7. With every task complete, act on the latest `Final:` status line:\n",
             "   | `Final: complete …` or `Final: skipped …` | Go to Finish |\n",
-            "   | `Final: stopped at the cap …` | Resume nothing; wait for the operator |\n",
+            "   | `Final: stopped at the cap …` | Start nothing and write no cap line. Take the open findings from the cap line."
+            " From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |\n",
             "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits,"
             " or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`,"
             " per final-review.md step 7, with the line's findings as findings already reported |\n",
@@ -209,6 +210,16 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("- A `Final: pre-existing:` line is a finding record and decides nothing."
                       " Step 7's status lines, `Final: skipped` included, decide the final review.\n", resuming)
         self.assertNotIn("proves the final review ran", resuming)
+
+    def test_a_resume_at_a_cap_reports_again(self):
+        resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
+        self.assertIn("   | `Task <N>: stopped at the cap …` | Waiting on the operator's word | Never re-dispatch it."
+                      " Take the open findings from the cap line. Report again as fix-loop.md's Rules say, then wait |\n",
+                      resuming)
+        self.assertIn("   | `Final: stopped at the cap …` | Start nothing and write no cap line. Take the open findings from the cap line."
+                      " From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |\n",
+                      resuming)
+        self.assertNotIn("resume nothing", resuming.lower())
 
 if __name__ == "__main__":
     unittest.main()
