@@ -22,7 +22,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
    |---|---|
    | `Final: complete …` or `Final: skipped …` | Go to Finish |
    | `Final: stopped at the cap …` | Resume nothing; wait for the operator |
-   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git status --porcelain` lists edits, or `HEAD` equals `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`, per final-review.md step 7, with the line's findings as findings already reported |
+   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits, or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`, per final-review.md step 7, with the line's findings as findings already reported |
    | None | Follow final-review.md from its top |
 
 - These are finding records. They never change a task's position:

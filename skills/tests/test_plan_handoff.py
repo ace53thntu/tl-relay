@@ -197,8 +197,8 @@ class PlanHandoffTest(unittest.TestCase):
             "7. With every task complete, act on the latest `Final:` status line:\n",
             "   | `Final: complete …` or `Final: skipped …` | Go to Finish |\n",
             "   | `Final: stopped at the cap …` | Resume nothing; wait for the operator |\n",
-            "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git status --porcelain` lists edits,"
-            " or `HEAD` equals `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`,"
+            "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits,"
+            " or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`,"
             " per final-review.md step 7, with the line's findings as findings already reported |\n",
             "   | None | Follow final-review.md from its top |\n",
         ]
