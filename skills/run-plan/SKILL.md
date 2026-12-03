@@ -40,7 +40,7 @@ Chat gets one short line between tool calls at most. Anyone reconstructing the r
 
 ## Rulings, not stalls
 
-Nobody waits on a human while a plan runs. Conflicts, ambiguities and plan defects each get a ruling from you.
+Nobody waits on a human while a plan runs, except at the stops above, which outrank this section. Conflicts, ambiguities and plan defects each get a ruling from you.
 
 | Source | Weight |
 |---|---|
