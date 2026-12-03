@@ -197,6 +197,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         mode = sub.add_parser(name)
         mode.add_argument("--run-dir", required=True)
         mode.add_argument("--task")
+    status = sub.add_parser("status")
+    status.add_argument("--report", required=True)
     return parser.parse_args(argv)
 
 
@@ -302,11 +304,28 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
         return code, session, "".join(lines), err.read()
 
 
+def _status(args: argparse.Namespace) -> int:
+    path = pathlib.Path(args.report)
+    if not path.is_absolute():
+        print(f"--report must be absolute, got {args.report!r}", file=sys.stderr)
+        return 2
+    if not path.is_file():
+        print(f"--report does not exist: {args.report!r}", file=sys.stderr)
+        return 2
+    token = reply_status(path.read_text())
+    if token is None:
+        return 1
+    print(token)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     try:
         args = _parse_args(argv)
     except SystemExit:
         return 2
+    if args.command == "status":
+        return _status(args)
     if args.task is not None and (not args.task or any(ch.isspace() for ch in args.task)):
         print(f"--task must be non-empty and contain no whitespace, got {args.task!r}", file=sys.stderr)
         return 2

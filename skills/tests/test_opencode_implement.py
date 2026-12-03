@@ -881,5 +881,41 @@ class CleanupTest(StubCase):
         self.assertEqual(self.all_calls(), [])
 
 
+class StatusTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.dir)])
+
+    def status(self, text, name="report.md"):
+        path = self.dir / name
+        if text is not None:
+            path.write_text(text)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = oi.main(["status", "--report", str(path)])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_status_prints_the_last_token(self):
+        for text, token in (("Work\n**Status:** BLOCKED\n", "BLOCKED"),
+                            ("**Status:** DONE\nfix report\n**Status:** NEEDS_CONTEXT\n", "NEEDS_CONTEXT"),
+                            ("- `**Status:** DONE_WITH_CONCERNS`\n", "DONE_WITH_CONCERNS")):
+            with self.subTest(text=text):
+                self.assertEqual(self.status(text)[:2], (0, token + "\n"))
+
+    def test_status_without_a_counting_line_exits_1(self):
+        for text in ("**Status:** BLOCKED\n**Status:** DONE | BLOCKED\n", "**Status:** <token>\n",
+                     "| Status | **Status:** DONE |\n", "no status here\n"):
+            with self.subTest(text=text):
+                self.assertEqual(self.status(text)[:2], (1, ""))
+
+    def test_status_path_errors_exit_2(self):
+        code, out, err = self.status(None, "missing.md")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--report does not exist", err)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(oi.main(["status", "--report", "report.md"]), 2)
+        self.assertIn("--report must be absolute", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
