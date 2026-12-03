@@ -24,7 +24,8 @@ class OpenCodePromptTest(unittest.TestCase):
             t = (SKILLS / rel).read_text()
             row = pad + "| Status | `**Status:** <token>`, with the token your reply gives |"
             self.assertIn(row, t, rel)
-            self.assertEqual(t.index(pad + "|---|---|", t.index(pad + "| Field | Content |")) + len(pad + "|---|---|\n"), t.index(row), rel)
+            self.assertEqual(t.index(pad + "| Concerns | Open issues or doubts |\n") + len(pad + "| Concerns | Open issues or doubts |\n"), t.index(row), rel)
+            self.assertIn("Write the Status field last. Only a later fix report follows it.", t, rel)
             self.assertIn("with a `**Status:** <token>` line, the token your fix reply gives.", t, rel)
 
     def test_one_shot_questions_become_needs_context(self):

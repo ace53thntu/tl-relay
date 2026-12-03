@@ -117,18 +117,20 @@ Agent call, subagent_type general-purpose:
 
     | Field | Content |
     |---|---|
-    | Status | `**Status:** <token>`, with the token your reply gives |
     | Work | What you built, or what you attempted if blocked |
     | Tests | What you tested and the results |
     | TDD Evidence | Only when TDD was required; see below |
     | Files | Every file changed |
     | Self-review | What the self-review found, if anything |
     | Concerns | Open issues or doubts |
+    | Status | `**Status:** <token>`, with the token your reply gives |
 
     **TDD Evidence** has two halves. RED: the command, the relevant
     failing output captured before the implementation, and why that
     failure was the expected one. GREEN: the command, and the relevant
     passing output captured after.
+
+    Write the Status field last. Only a later fix report follows it.
 
     ## Reply
 
