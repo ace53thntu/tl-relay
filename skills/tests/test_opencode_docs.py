@@ -184,6 +184,34 @@ class RunPlanRulesTest(unittest.TestCase):
                   "- A task whose mark is `**Implementer:** opencode` never joins a batch. Attempts, ledger lines and fallback count per task, so it runs alone."):
             self.assertIn(s, t)
 
+    def test_a_batch_gets_one_dispatch_with_every_brief(self):
+        t = self.read("run-plan/SKILL.md")
+        b = self.read("run-plan/references/batching.md")
+        for s in ("A new implementer subagent takes each task, or each batch from [references/batching.md](references/batching.md), and one `review-change` round checks it.",
+                  "So each task, or each batch, goes to a subagent that starts blank and sees none of this session's history.",
+                  "becomes `…/task-N-report.md`. A batch takes the first task's report path, per [references/batching.md](references/batching.md).",
+                  "This review gates one task, or one batch. Breadth across the branch waits for the final review.",
+                  "| Every task gets its task review | The design-doc lane. A batch gets one review for all its tasks |",
+                  "| Task | The same brief file, plus the report file. A batch passes every brief, plus its one report file |",
+                  "Write the completion line in the same message as the task's other bookkeeping. A batch writes one per task, each with the same text."):
+            self.assertIn(s, t)
+        for s in ("2. Run `task-brief` once for each task. Never merge or edit a brief.",
+                  "3. Send every brief, in task order, to a single implementer subagent. Its report path comes from the first task's brief. The template's task line names every task, and its brief cell lists every brief path.",
+                  "4. Review the combined diff as one unit. Its Task input is every brief plus the one report file. The design-doc lane skips this review.",
+                  "- Before dispatch, write `Task <N>: in batch <list> (BASE <sha>)` for each task, with `<list>` naming every task in the batch. You write each later status line once per task, with the same text. Write each `Task <N>: pre-existing` or `minor (deferred)` line once, with the batch's first task as `<N>`. Write each `Ruling:` line once."):
+            self.assertIn(s, b)
+        self.assertNotIn("ONE dispatch brief", b)
+        self.assertIn("The controller fills this template to dispatch one implementer subagent for one task. For a batch, Task N names every task and [BRIEF_FILE] lists every brief, per [references/batching.md](references/batching.md).", self.read("run-plan/implementer-prompt.md"))
+
+    def test_resume_and_fix_loop_run_a_batch_as_one_unit(self):
+        r = self.read("run-plan/references/resuming.md")
+        f = self.read("run-plan/references/fix-loop.md")
+        for s in ("5. Act on that line per task. A batch acts as one unit, per the `in batch` bullet below:",
+                  "- A `Task <N>: in batch <list> (BASE <sha>)` line is no status line. It ties the tasks in `<list>` together: resume them as one unit. Use the most advanced status any of them shows, in this order: none, fix round 1, fix round 2, complete. Copy that line for each task that lacks it, with that task's number. Then act on it once for the batch. A cap line on any of them holds the whole batch."):
+            self.assertIn(s, r)
+        self.assertIn("A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap and escalation count once for the batch. Any fresh fixer, escalated or not, takes the whole batch, with every brief and the first task's report file. The batch counts as the one task that `route-subagents` escalates. `batching.md` limits which tasks join a batch at dispatch, not the fixer's model.", f)
+        self.assertIn("| Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. Its model is the one the rows above give that round. The report file serves as its persistent memory. |", f)
+
 
 class PlanMarkingTest(unittest.TestCase):
     def test_template_carries_the_implementer_line_after_interfaces(self):

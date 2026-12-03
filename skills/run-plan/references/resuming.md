@@ -4,7 +4,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 3. If the first line names your plan file, find each task's latest status line. Skip the finding records listed below.
    On resume, add each caller note the ledger header lacks, inserting it in the header and never at the end. Add the gate note only when the ledger records no plan gate of its own. That means the header lacks `Own plan gate: ran`. A note already present keeps its value, except `Keep workspace`. Set `Keep workspace` as the current invocation passes it: add it when passed, remove it when not.
 4. For an opencode-marked task that has a `Task <N>: opencode attempt 1 started` line, check for a fallback. That line means the workspace config enabled OpenCode. When it has no `Task <N>: complete` line and no `Task <N>: fallback to sonnet` line, fall back at once. Its other lines do not change this. Run `git -C <worktree> reset --hard <BASE>` with the sha on the task's `opencode attempt 1 started (BASE <sha>)` line. Then run `git -C <worktree> clean -fd`. Then run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`. If that cleanup exits 4, follow handling-reports.md: write `OpenCode cleanup failed: <ids from list>` and carry on. Write `Task <N>: fallback to sonnet — resumed mid-attempt`. Then dispatch Sonnet fresh, at review round 1 with the full cap. If the attempt-1 line has no BASE, stop and ask the operator, since there is nothing to reset to. After a `fallback to sonnet` line the Sonnet rows below apply. They count only `fix round <R>/2` and cap lines written after that fallback line. A task with no attempt line follows the normal rows. This applies only to opencode-marked tasks; plain Sonnet tasks keep today's counting with no fallback condition.
-5. Act on that line per task:
+5. Act on that line per task. A batch acts as one unit, per the `in batch` bullet below:
 
    | Task's latest status line | Meaning | Do |
    |---|---|---|
@@ -33,3 +33,4 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 - A `Final: skipped` line proves the final review is done. No fix wave starts.
 - The Finish report needs every `pre-existing:` line, so keep them all.
 - One line per finding: skip writing one when that task or the final review already lists it.
+- A `Task <N>: in batch <list> (BASE <sha>)` line is no status line. It ties the tasks in `<list>` together: resume them as one unit. Use the most advanced status any of them shows, in this order: none, fix round 1, fix round 2, complete. Copy that line for each task that lacks it, with that task's number. Then act on it once for the batch. A cap line on any of them holds the whole batch.
