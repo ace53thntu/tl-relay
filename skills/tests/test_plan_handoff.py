@@ -138,5 +138,26 @@ class PlanHandoffTest(unittest.TestCase):
                       " so the call is yours.\n", text)
         self.assertNotIn("The reviewer saw only the diff", text)
 
+    def test_the_final_review_settles_its_cannot_verify_items(self):
+        text = (ROOT / "skills/run-plan/references/cannot-verify.md").read_text()
+        lines = [
+            'Read this when `review-change` returns "Cannot verify from diff" items,'
+            " in a run-plan task review or in the final review.\n",
+            "1. Read each item as a requirement the diff cannot show. It sits in unchanged code"
+            " or, in a task review, spans tasks.\n",
+            "3. Confirmed gap: record it as a `scope` finding. In a task review, the fix loop takes it."
+            " In the final review's first round, the fix wave takes it."
+            " After the final re-review, it stays open under final-review.md's cap row.\n",
+            "4. Write one `Ruling:` line per item, then return to the step that sent you here.\n",
+            "- The final reviewer saw the whole branch, but not the ledger. The call stays yours.\n",
+        ]
+        for line in lines:
+            self.assertIn(line, text)
+        self.assertLess(text.index("- The reviewer saw one task's inputs."), text.index(lines[4]))
+        self.assertNotIn("Mark the task complete only after you settle every item.", text)
+        final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
+        self.assertIn('These stay out of the fix wave. Settle each "Cannot verify from diff" item per'
+                      " [cannot-verify.md](cannot-verify.md), in this round and in the re-review.\n", final)
+
 if __name__ == "__main__":
     unittest.main()
