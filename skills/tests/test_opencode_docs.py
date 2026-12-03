@@ -215,7 +215,7 @@ class RunPlanRulesTest(unittest.TestCase):
     def test_an_unbuilt_batch_is_dispatched_again(self):
         r = self.read("run-plan/references/resuming.md")
         self.assertIn("   | None, though the task has other lines | Review round 1 done at most | Resume at that review. A batch or a `dispatched` task with no report file goes back to dispatch, per the bullets below |", r)
-        self.assertIn("- A batch at status none with no report file at its first task's report path has no reply from its implementer. Dispatch it again per `batching.md`. Its BASE is the sha on its `in batch` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer which commits `git -C <worktree> log --oneline <sha>..HEAD` lists. Put that list in the template's Context cell. When `git -C <worktree> status --porcelain` lists edits, tell it they come from the lost run. Its implementer reported nothing, so this is no retry. Keep its `in batch` lines and write no new ones. With the report file present, run the live-run check below, then read the report's status. A DONE report resumes at review round 1 over `<sha>..HEAD`; any other status goes to Step 2 of `SKILL.md`.", r)
+        self.assertIn("- A batch at status none with no report file at its first task's report path has no reply from its implementer. Dispatch it again per `batching.md`. Its BASE is the sha on its `in batch` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer which commits `git -C <worktree> log --oneline <sha>..HEAD` lists. Put that list in the template's Context cell. When `git -C <worktree> status --porcelain` lists edits, tell it they come from the lost run. Its implementer reported nothing, so this is no retry. Keep its `in batch` lines and write no new ones. With the report file present, run the live-run check below, then resume at review round 1 over `<sha>..HEAD`.", r)
         self.assertNotIn("| Review round 1 done at most | Resume at that review |", r)
 
     def test_a_redispatch_waits_for_a_quiet_worktree_and_settles_lost_edits(self):
@@ -227,12 +227,13 @@ class RunPlanRulesTest(unittest.TestCase):
 
     def test_a_lost_single_task_is_dispatched_again(self):
         r = self.read("run-plan/references/resuming.md")
-        bullet = "- A `Task <N>: dispatched (BASE <sha>)` line is no status line. A task at status none with that line and no report file at its report path has no reply from its implementer. Dispatch it again alone, under Step 1 of `SKILL.md`. Its BASE is the sha on its `dispatched` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer about those commits and the lost run's edits, as the bullet above says for a batch. Keep its `dispatched` line and write no new one. With the report file present, run the live-run check below, then read the report's status. A DONE report resumes at review round 1 over `<sha>..HEAD`; any other status goes to Step 2 of `SKILL.md`. In the next two bullets, its brief counts as the briefs."
+        bullet = "- A `Task <N>: dispatched (BASE <sha>)` line is no status line. A task at status none with that line and no report file at its report path has no reply from its implementer. Dispatch it again alone, under Step 1 of `SKILL.md`. Its BASE is the sha on its `dispatched` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer about those commits and the lost run's edits, as the bullet above says for a batch. Keep its `dispatched` line and write no new one. With the report file present, run the live-run check below, then resume at review round 1 over `<sha>..HEAD`. In the next two bullets, its brief counts as the briefs."
         self.assertIn(bullet, r)
         self.assertLess(r.index("- A batch at status none"), r.index(bullet))
         self.assertLess(r.index(bullet), r.index("- Before either dispatch, check for a live lost run."))
         self.assertNotIn("- Before that dispatch, check for a live lost run.", r)
         self.assertNotIn("With the report file present, resume at review round 1", r)
+        self.assertNotIn("read the report's status", r)
         self.assertIn("- **BASE.** Capture `git -C <worktree> rev-parse HEAD` just before dispatching. The review package, every fix-round diff and round 1's range base depend on it. Before a task's `Agent` dispatch outside a batch, write `Task <N>: dispatched (BASE <sha>)` to the ledger, with that sha. Skip it when the task already has a `dispatched` or `opencode attempt` line.", self.read("run-plan/SKILL.md"))
 
 
