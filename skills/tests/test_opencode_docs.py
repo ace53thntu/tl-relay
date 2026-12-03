@@ -198,7 +198,7 @@ class RunPlanRulesTest(unittest.TestCase):
         for s in ("2. Run `task-brief` once for each task. Never merge or edit a brief.",
                   "3. Send every brief, in task order, to a single implementer subagent. Its report path comes from the first task's brief. The template's task line names every task, and its brief cell lists every brief path.",
                   "4. Review the combined diff as one unit. Its Task input is every brief plus the one report file. The design-doc lane skips this review.",
-                  "- Before dispatch, write `Task <N>: in batch <list> (BASE <sha>)` for each task, with `<list>` naming every task in the batch. You write each later status line once per task, with the same text. Write each `Task <N>: pre-existing` or `minor (deferred)` line once, with the batch's first task as `<N>`. Write each `Ruling:` line once."):
+                  "- Before dispatch, write `Task <N>: in batch <list> (BASE <sha>)` for each task, with `<list>` naming every task in the batch. You write each later status line once per task, with the same text. Write each `Task <N>: pre-existing:` or `minor (deferred)` line once, with the batch's first task as `<N>`. Write each `Ruling:` line once."):
             self.assertIn(s, b)
         self.assertNotIn("ONE dispatch brief", b)
         self.assertIn("The controller fills this template to dispatch one implementer subagent for one task. For a batch, Task N names every task and [BRIEF_FILE] lists every brief, per [references/batching.md](references/batching.md).", self.read("run-plan/implementer-prompt.md"))
