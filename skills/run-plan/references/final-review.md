@@ -21,7 +21,7 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 3. **Package.** Run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE MERGE_BASE HEAD` by absolute path.
 4. **Review.** Give `review-change` the printed path as the diff. Also give it the ledger's deferred-minor lines; it decides which need fixing before merge. Pass the spec and plan through its `Spec and plan` input, or the plan alone when no spec was reachable.
 5. **Pre-existing.** Log each `pre-existing` finding as `Final: pre-existing: <one-liner>`. That holds for this round and for the fix-wave review. These stay out of the fix wave. Settle each "Cannot verify from diff" item per [cannot-verify.md](cannot-verify.md), in this round and in the re-review.
-6. **Fix wave.** If any finding not flagged `pre-existing` remains, dispatch ONE fix subagent. It gets the complete findings list. With none, skip to Finish.
+6. **Fix wave.** If any finding not flagged `pre-existing` remains, write `Final: fix wave (FIX_BASE <sha7>, <K> findings) — <finding one-liners>`. Then dispatch ONE fix subagent. It gets the complete findings list. With none, write `Final: complete (<base7>..<head7>)` and go to Finish.
 7. **Re-review.** After a fix wave, run exactly one more `review-change` round over the fix range, with the same spec and plan.
 8. For that round, run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE FIX_BASE HEAD` by absolute path. `FIX_BASE` is the head the previous round saw.
 9. Round 1's base stays the merge base.
@@ -29,8 +29,8 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 
 | After the re-review | Do |
 |---|---|
-| Nothing open except `pre-existing` | Go to Finish |
-| Findings still open, `pre-existing` aside | The plan stops under the fix-loop cap in references/fix-loop.md. Run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` (on exit 4, write `OpenCode cleanup failed: <ids from list>` and carry on), report the findings, every `pre-existing:` ledger line and any `OpenCode cleanup failed:` lines to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |
+| Nothing open except `pre-existing` | Write `Final: complete (<base7>..<head7>)`, then go to Finish |
+| Findings still open, `pre-existing` aside | The plan stops under the fix-loop cap in references/fix-loop.md. Write `Final: stopped at the cap — <finding one-liners>`. Run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` (on exit 4, write `OpenCode cleanup failed: <ids from list>` and carry on), report the findings, every `pre-existing:` ledger line and any `OpenCode cleanup failed:` lines to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |
 
 - Dispatch one fixer for the whole list. In one observed run, a fixer per finding cost more than every task in the plan combined, because each fixer rebuilt context and re-ran suites.
 - A second fix wave never runs.
@@ -62,3 +62,13 @@ The one-task skip writes this format:
 ```
 Final: skipped — task review covered <base7>..<head7>
 ```
+
+The fix wave, a finished final review and its cap write these formats:
+
+```
+Final: fix wave (FIX_BASE <sha7>, <K> findings) — <finding one-liners>
+Final: complete (<base7>..<head7>)
+Final: stopped at the cap — <finding one-liners>
+```
+
+`FIX_BASE` is the head round 1 saw. `<K>` counts the findings sent to the fixer, and the one-liners name them. The complete range runs from the merge base to the head the last round saw.
