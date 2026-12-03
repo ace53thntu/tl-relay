@@ -1,5 +1,7 @@
 Read this when `review-change` returns "Cannot verify from diff" items, in a run-plan task review or in the final review.
 
+An item that reports findings may be capped, such as `findings may be capped — rerun failed`, is no requirement. Write `Ruling: findings may be capped — review round rerun — <cost>`, then run the same review round again with a fresh reviewer and the same inputs. That rerun adds no fix round, and its return replaces this round's: act on it alone, then return to the step that sent you here. If the item comes back after that ruling, stop and ask the operator, under run-plan's stop condition 5. Every other item follows the steps and bullets below.
+
 1. Read each item as a requirement the diff cannot show. It sits in unchanged code or, in a task review, spans tasks.
 2. Check it yourself against the plan and the other tasks.
 3. Confirmed gap: record it as a `scope` finding. In a task review, the fix loop takes it. In the final review's first round, the fix wave takes it. After the final re-review, it stays open under final-review.md's cap row.
