@@ -19,6 +19,14 @@ class OpenCodePromptTest(unittest.TestCase):
         for kept in ("**Status:** DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT", "TDD Evidence", "## Fix rounds"):
             self.assertIn(kept, self.text)
 
+    def test_report_file_carries_the_status(self):
+        for rel, pad in (("run-plan/implementer-prompt.md", "    "), ("run-plan/opencode-prompt.md", "")):
+            t = (SKILLS / rel).read_text()
+            row = pad + "| Status | `**Status:** <token>`, with the token your reply gives |"
+            self.assertIn(row, t, rel)
+            self.assertEqual(t.index(pad + "|---|---|", t.index(pad + "| Field | Content |")) + len(pad + "|---|---|\n"), t.index(row), rel)
+            self.assertIn("with a `**Status:** <token>` line, the token your fix reply gives.", t, rel)
+
     def test_one_shot_questions_become_needs_context(self):
         self.assertIn("NEEDS_CONTEXT", self.text)
         self.assertNotIn("Ask before the first edit", self.text)
