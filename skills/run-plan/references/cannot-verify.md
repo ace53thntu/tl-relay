@@ -6,4 +6,4 @@ Read this when `review-change` returns "Cannot verify from diff" items for a run
 4. Mark the task complete only after you settle every item.
 
 - The rest of the review proceeds; these items hold nothing else up.
-- The reviewer saw only the diff. You hold the plan and the cross-task context, so the call is yours.
+- The reviewer saw one task's inputs. You hold every task and the run's ledger, so the call is yours.

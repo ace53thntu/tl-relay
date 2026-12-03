@@ -132,5 +132,11 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("run exactly one more `review-change` round over the fix range,"
                       " with the same spec and plan.", final)
 
+    def test_cannot_verify_says_the_reviewer_saw_one_tasks_inputs(self):
+        text = (ROOT / "skills/run-plan/references/cannot-verify.md").read_text()
+        self.assertIn("- The reviewer saw one task's inputs. You hold every task and the run's ledger,"
+                      " so the call is yours.\n", text)
+        self.assertNotIn("The reviewer saw only the diff", text)
+
 if __name__ == "__main__":
     unittest.main()
