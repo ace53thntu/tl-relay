@@ -117,7 +117,6 @@ Agent call, subagent_type general-purpose:
 
     | Field | Content |
     |---|---|
-    | Status | `**Status:** <token>`, with the token your reply gives |
     | Work | What you built, or what you attempted if blocked |
     | Tests | What you tested and the results |
     | TDD Evidence | Only when TDD was required; see below |
@@ -129,6 +128,8 @@ Agent call, subagent_type general-purpose:
     failing output captured before the implementation, and why that
     failure was the expected one. GREEN: the command, and the relevant
     passing output captured after.
+
+    End the report file with a line of its own: `**Status:** <token>`, the token your reply gives. Only a later fix report follows it.
 
     ## Reply
 

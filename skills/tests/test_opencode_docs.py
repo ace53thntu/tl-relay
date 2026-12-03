@@ -22,9 +22,10 @@ class OpenCodePromptTest(unittest.TestCase):
     def test_report_file_carries_the_status(self):
         for rel, pad in (("run-plan/implementer-prompt.md", "    "), ("run-plan/opencode-prompt.md", "")):
             t = (SKILLS / rel).read_text()
-            row = pad + "| Status | `**Status:** <token>`, with the token your reply gives |"
-            self.assertIn(row, t, rel)
-            self.assertEqual(t.index(pad + "|---|---|", t.index(pad + "| Field | Content |")) + len(pad + "|---|---|\n"), t.index(row), rel)
+            line = pad + "End the report file with a line of its own: `**Status:** <token>`, the token your reply gives. Only a later fix report follows it."
+            self.assertNotIn("| Status | `**Status:**", t, rel)
+            self.assertIn(line, t, rel)
+            self.assertLess(t.index("passing output captured after."), t.index(line), rel)
             self.assertIn("with a `**Status:** <token>` line, the token your fix reply gives.", t, rel)
 
     def test_one_shot_questions_become_needs_context(self):
@@ -223,7 +224,7 @@ class RunPlanRulesTest(unittest.TestCase):
     def test_an_unbuilt_batch_is_dispatched_again(self):
         r = self.read("run-plan/references/resuming.md")
         self.assertIn("   | None, though the task has other lines | Review round 1 done at most | Resume at that review. A batch or a `dispatched` task with no report file goes back to dispatch, per the bullets below |", r)
-        self.assertIn("- A batch at status none with no report file at its first task's report path has no reply from its implementer. Dispatch it again per `batching.md`. Its BASE is the sha on its `in batch` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer which commits `git -C <worktree> log --oneline <sha>..HEAD` lists. Put that list in the template's Context cell. When `git -C <worktree> status --porcelain` lists edits, tell it they come from the lost run. Its implementer reported nothing, so this is no retry. Keep its `in batch` lines and write no new ones. With the report file present, run the live-run check below. Then, when `git -C <worktree> status --porcelain` lists edits, rename the report file to `<report path>.lost` and follow this bullet as with no report file. Otherwise take the report's last `**Status:**` line as the lost reply. Handle it under Step 2 of `SKILL.md`, with BASE `<sha>`. This wins over step 5's `Resume at that review`. A line naming more than one token counts as none. A report with no such line resumes at review round 1 over `<sha>..HEAD`.", r)
+        self.assertIn("- A batch at status none with no report file at its first task's report path has no reply from its implementer. Dispatch it again per `batching.md`. Its BASE is the sha on its `in batch` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer which commits `git -C <worktree> log --oneline <sha>..HEAD` lists. Put that list in the template's Context cell. When `git -C <worktree> status --porcelain` lists edits, tell it they come from the lost run. Its implementer reported nothing, so this is no retry. Keep its `in batch` lines and write no new ones. With the report file present, run the live-run check below. Then, when `git -C <worktree> status --porcelain` lists edits, rename the report file to `<report path>.lost` and follow this bullet as with no report file. Otherwise run `python3 <abs>/scripts/opencode_implement.py status --report <report path>`. It prints the report's status token, parsed by the rule `run` applies to an OpenCode reply. Handle that token as the lost reply under Step 2 of `SKILL.md`, with BASE `<sha>`. This wins over this file's step 5 row `Resume at that review`. When it exits 1, resume at review round 1 over `<sha>..HEAD`. Exit 2 means a relative or missing path: fix the path and run it again.", r)
         self.assertNotIn("| Review round 1 done at most | Resume at that review |", r)
 
     def test_a_redispatch_waits_for_a_quiet_worktree_and_settles_lost_edits(self):
@@ -235,7 +236,7 @@ class RunPlanRulesTest(unittest.TestCase):
 
     def test_a_lost_single_task_is_dispatched_again(self):
         r = self.read("run-plan/references/resuming.md")
-        bullet = "- A `Task <N>: dispatched (BASE <sha>)` line is no status line. A task at status none with that line and no report file at its report path has no reply from its implementer. Dispatch it again alone, under Step 1 of `SKILL.md`. Its BASE is the sha on its `dispatched` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer about those commits and the lost run's edits, as the bullet above says for a batch. Keep its `dispatched` line and write no new one. With the report file present, run the live-run check below. Then, when `git -C <worktree> status --porcelain` lists edits, rename the report file to `<report path>.lost` and follow this bullet as with no report file. Otherwise take the report's last `**Status:**` line as the lost reply. Handle it under Step 2 of `SKILL.md`, with BASE `<sha>`. This wins over step 5's `Resume at that review`. A line naming more than one token counts as none. A report with no such line resumes at review round 1 over `<sha>..HEAD`. In the next two bullets, its brief counts as the briefs."
+        bullet = "- A `Task <N>: dispatched (BASE <sha>)` line is no status line. A task at status none with that line and no report file at its report path has no reply from its implementer. Dispatch it again alone, under Step 1 of `SKILL.md`. Its BASE is the sha on its `dispatched` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer about those commits and the lost run's edits, as the bullet above says for a batch. Keep its `dispatched` line and write no new one. With the report file present, run the live-run check below. Then, when `git -C <worktree> status --porcelain` lists edits, rename the report file to `<report path>.lost` and follow this bullet as with no report file. Otherwise run `python3 <abs>/scripts/opencode_implement.py status --report <report path>`. It prints the report's status token, parsed by the rule `run` applies to an OpenCode reply. Handle that token as the lost reply under Step 2 of `SKILL.md`, with BASE `<sha>`. This wins over this file's step 5 row `Resume at that review`. When it exits 1, resume at review round 1 over `<sha>..HEAD`. Exit 2 means a relative or missing path: fix the path and run it again. In the next two bullets, its brief counts as the briefs."
         self.assertIn(bullet, r)
         self.assertLess(r.index("- A batch at status none"), r.index(bullet))
         self.assertLess(r.index(bullet), r.index("- Before either dispatch, check for a live lost run."))
@@ -244,6 +245,8 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertNotIn("read the report's status", r)
         self.assertNotIn("then resume at review round 1", r)
         self.assertNotIn("Otherwise resume at review round 1", r)
+        self.assertNotIn("A line naming more than one token counts as none.", r)
+        self.assertIn('sub.add_parser("status")', (SKILLS / "run-plan/scripts/opencode_implement.py").read_text())
         self.assertIn("- **BASE.** Capture `git -C <worktree> rev-parse HEAD` just before dispatching. The review package, every fix-round diff and round 1's range base depend on it. Before a task's `Agent` dispatch outside a batch, write `Task <N>: dispatched (BASE <sha>)` to the ledger, with that sha. Skip it when the task already has a `dispatched` or `opencode attempt` line.", self.read("run-plan/SKILL.md"))
 
 
