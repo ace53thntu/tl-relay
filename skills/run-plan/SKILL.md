@@ -5,7 +5,7 @@ description: Use when this session must execute an implementation plan and a fre
 
 # run-plan
 
-run-plan carries a written plan through this session: a new implementer subagent takes each task, and one `review-change` round checks it.
+run-plan carries a written plan through this session. A new implementer subagent takes each task, or each batch from [references/batching.md](references/batching.md), and one `review-change` round checks it.
 After the last task, one broad `review-change` covers the whole branch, unless a one-task plan's single task-review round already covered it. The design-doc lane skips both kinds of review.
 
 **The routing section** means the `route-subagents` skill. **REQUIRED SUB-SKILL:** read it before the first dispatch.
@@ -13,7 +13,7 @@ After the last task, one broad `review-change` covers the whole branch, unless a
 With no subagent tool, each role runs in the main session, in order, whichever routing source applies.
 
 **Why subagents.** The controller's context is the scarce resource, and coordination across the plan needs all of it.
-So each task goes to a subagent that starts blank and sees none of this session's history.
+So each task, or each batch, goes to a subagent that starts blank and sees none of this session's history.
 You, the controller, write the exact context it needs and nothing beyond.
 
 ## Stop only for
@@ -169,7 +169,7 @@ Every later turn re-reads them. Pass artifacts as files instead.
     - **Outcome.** Write one `Ruling:` line that names every warning from this task's two runs. Give each warned fence its outcome: repaired, kept as sample text, correct as written or repair failed. When every re-run exits 0 and every compared brief matches, do the After a repair steps, then dispatch this task. A mismatch or a non-zero exit after this task's one repair round is stop condition 5.
   - **After a repair.** Remove `Own plan gate: ran`, per Setup step 9; the gate reruns only on resume. When the plan has an `.html` page beside it, render it again with `scripts/plan_html.py` of `write-plan`.
   - **Never.** Never edit the brief by hand. Never use the dispatch prompt to fill the brief's gap or to disown its surplus.
-- **Report path.** Swap `brief` for `report` in the brief's name: `…/task-N-brief.md` becomes `…/task-N-report.md`.
+- **Report path.** Swap `brief` for `report` in the brief's name: `…/task-N-brief.md` becomes `…/task-N-report.md`. A batch takes the first task's report path, per [references/batching.md](references/batching.md).
 - **BASE.** Capture `git -C <worktree> rev-parse HEAD` just before dispatching. The review package, every fix-round diff and round 1's range base depend on it.
 - **Agent id.** The dispatch result names the implementer. Save it: fix rounds resume that agent unless the fix loop escalates.
 
@@ -221,11 +221,11 @@ The `BASE` in that command is the commit captured before dispatch.
 
 ### Step 3 — Task review
 
-This review gates one task. Breadth across the branch waits for the final review.
+This review gates one task, or one batch. Breadth across the branch waits for the final review.
 
 | Rule | Exception |
 |---|---|
-| Every task gets its task review | The design-doc lane |
+| Every task gets its task review | The design-doc lane. A batch gets one review for all its tasks |
 | An open `scope` finding means the task is not accepted | None |
 | The implementer's self-review counts as no substitute | None |
 
@@ -242,7 +242,7 @@ All rounds pass `BASE` too, as round 1's base, and `review-change` judges `pre-e
 | Round 1's base | `BASE` |
 | Head | The head SHA |
 | Diff | The review-package file |
-| Task | The same brief file, plus the report file |
+| Task | The same brief file, plus the report file. A batch passes every brief, plus its one report file |
 | Success criteria | The task's success criteria |
 | Global constraints | Those binding this task |
 | Prior findings | Every finding already reported |
@@ -284,7 +284,7 @@ Compaction can wipe them from memory at any point. Open that file before each ro
 | An open `scope` finding, at any severity | No. A `scope` finding means the task is not done. |
 | A Critical or Important finding neither fixed nor flagged `pre-existing` | No. Do not start the next task; at the cap the plan halts. |
 
-Write the completion line in the same message as the task's other bookkeeping. In that message, `TaskStop` the task's implementer, any fixer it had, and every background shell still running from the task. Then tick its todo and start the next task.
+Write the completion line in the same message as the task's other bookkeeping. A batch writes one per task, each with the same text. In that message, `TaskStop` the task's implementer, any fixer it had, and every background shell still running from the task. Then tick its todo and start the next task.
 
 A `pre-existing` finding gets exactly one ledger line, `Task <N>: pre-existing: <one-liner>`.
 You write it while adjudicating the round that first reports the finding.

@@ -1,4 +1,4 @@
-The controller fills this template to dispatch one implementer subagent for one task.
+The controller fills this template to dispatch one implementer subagent for one task. For a batch, Task N names every task and [BRIEF_FILE] lists every brief, per [references/batching.md](references/batching.md).
 
 ```
 Agent call, subagent_type general-purpose:

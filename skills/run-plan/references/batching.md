@@ -1,12 +1,13 @@
 Read this when run-plan tasks repeat one small edit across files. Examples: a one-line fix, a constant change, an added field.
 
 1. Check that each such task stands alone and is the same kind of edit.
-2. Merge them into ONE dispatch brief. List every file with the change it gets.
-3. Send that brief to a single implementer subagent.
-4. Review the combined diff as one unit. The design-doc lane skips this review.
+2. Run `task-brief` once for each task. Never merge or edit a brief.
+3. Send every brief, in task order, to a single implementer subagent. Its report path comes from the first task's brief. The template's task line names every task, and its brief cell lists every brief path.
+4. Review the combined diff as one unit. Its Task input is every brief plus the one report file. The design-doc lane skips this review.
 
 - Do not split such a batch into one subagent per task.
 - A task that calls for its own judgment still gets its own dispatch.
 - So does a task with its own tests or its own review surface.
 - A batch holds only tasks marked plain `sonnet` or carrying no mark. A `sonnet — <reason>` task runs alone, because its reason asks for its own review.
 - A task whose mark is `**Implementer:** opencode` never joins a batch. Attempts, ledger lines and fallback count per task, so it runs alone.
+- Before dispatch, write `Task <N>: in batch <list> (BASE <sha>)` for each task, with `<list>` naming every task in the batch. You write each later status line once per task, with the same text. Write each `Task <N>: pre-existing` or `minor (deferred)` line once, with the batch's first task as `<N>`. Write each `Ruling:` line once.
