@@ -173,5 +173,42 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say.", resuming)
         self.assertNotIn("write the cap line, report to the operator and wait", resuming)
 
+    def test_the_final_review_leaves_status_lines_a_resume_reads(self):
+        final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
+        self.assertIn("6. **Fix wave.** If any finding not flagged `pre-existing` remains, write"
+                      " `Final: fix wave (FIX_BASE <sha7>, <K> findings) — <finding one-liners>`. Then dispatch ONE fix subagent."
+                      " It gets the complete findings list. With none, write `Final: complete (<base7>..<head7>)`"
+                      " and go to Finish.\n", final)
+        self.assertIn("| Nothing open except `pre-existing` | Write `Final: complete (<base7>..<head7>)`,"
+                      " then go to Finish |\n", final)
+        cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
+        self.assertIn("The plan stops under the fix-loop cap in references/fix-loop.md."
+                      " Write `Final: stopped at the cap — <finding one-liners>`. Run `python3", cap_row)
+        self.assertTrue(cap_row.endswith("per Finish steps 1–2. Then wait. |"))
+        self.assertTrue(final.endswith(
+            "```\n\nThe fix wave, a finished final review and its cap write these formats:\n\n```\n"
+            "Final: fix wave (FIX_BASE <sha7>, <K> findings) — <finding one-liners>\n"
+            "Final: complete (<base7>..<head7>)\n"
+            "Final: stopped at the cap — <finding one-liners>\n```\n\n"
+            "`FIX_BASE` is the head round 1 saw. `<K>` counts the findings sent to the fixer, and the one-liners name them."
+            " The complete range runs from the merge base to the head the last round saw.\n"))
+        resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
+        rows = [
+            "7. With every task complete, act on the latest `Final:` status line:\n",
+            "   | `Final: complete …` or `Final: skipped …` | Go to Finish |\n",
+            "   | `Final: stopped at the cap …` | Resume nothing; wait for the operator |\n",
+            "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git status --porcelain` lists edits,"
+            " or `HEAD` equals `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`,"
+            " per final-review.md step 7, with the line's findings as findings already reported |\n",
+            "   | None | Follow final-review.md from its top |\n",
+        ]
+        for row in rows:
+            self.assertIn(row, resuming)
+        self.assertLess(resuming.index("6. With no task waiting at the cap"), resuming.index(rows[0]))
+        self.assertLess(resuming.index(rows[0]), resuming.index("- These are finding records."))
+        self.assertIn("- A `Final: pre-existing:` line is a finding record and decides nothing."
+                      " Step 7's status lines, `Final: skipped` included, decide the final review.\n", resuming)
+        self.assertNotIn("proves the final review ran", resuming)
+
 if __name__ == "__main__":
     unittest.main()

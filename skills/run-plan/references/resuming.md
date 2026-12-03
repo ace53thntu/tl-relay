@@ -16,6 +16,15 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 
 6. With no task waiting at the cap, pick up at the first task that lacks a `Task <N>: complete` line.
 
+7. With every task complete, act on the latest `Final:` status line:
+
+   | Latest `Final:` status line | Do |
+   |---|---|
+   | `Final: complete …` or `Final: skipped …` | Go to Finish |
+   | `Final: stopped at the cap …` | Resume nothing; wait for the operator |
+   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git status --porcelain` lists edits, or `HEAD` equals `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`, per final-review.md step 7, with the line's findings as findings already reported |
+   | None | Follow final-review.md from its top |
+
 - These are finding records. They never change a task's position:
 
   ```
@@ -29,7 +38,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 
 - `OpenCode session:` and `OpenCode session deleted:` lines are finding records: skipped when finding a task's status line.
 - On resume, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`. If the plan is complete or stopped, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
-- Any `Final: pre-existing:` line proves the final review ran. A second fix wave never starts.
+- A `Final: pre-existing:` line is a finding record and decides nothing. Step 7's status lines, `Final: skipped` included, decide the final review.
 - A `Final: skipped` line proves the final review is done. No fix wave starts.
 - The Finish report needs every `pre-existing:` line, so keep them all.
 - One line per finding: skip writing one when that task or the final review already lists it.
