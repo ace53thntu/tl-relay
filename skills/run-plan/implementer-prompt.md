@@ -117,6 +117,7 @@ Agent call, subagent_type general-purpose:
 
     | Field | Content |
     |---|---|
+    | Status | `**Status:** <token>`, with the token your reply gives |
     | Work | What you built, or what you attempted if blocked |
     | Tests | What you tested and the results |
     | TDD Evidence | Only when TDD was required; see below |
@@ -156,7 +157,8 @@ Agent call, subagent_type general-purpose:
     1. Fix each finding.
     2. Re-run the tests covering the amended code.
     3. Append a fix report to the report file. It lists what changed,
-       the covering tests you ran, the command and its output.
+       the covering tests you ran, the command and its output. It ends
+       with a `**Status:** <token>` line, the token your fix reply gives.
     4. Reply under the short status contract above, unchanged.
 
     Your fix report is the test evidence; no reviewer re-runs the tests.
