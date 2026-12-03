@@ -12,7 +12,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
    | `Task <N>: fix round <R>/2 …` | Inside the fix loop; the review closing round <R> has run | Y above 0 after round 1: start fix round 2. Y above 0 after round 2: write the cap line, report to the operator and wait. Y at 0: write the completion line |
    | `Task <N>: stopped at the cap …` | Waiting on the operator's word | Never re-dispatch it; resume nothing |
    | `Task <N>: fallback to sonnet …` with nothing after it | Sonnet is next | Dispatch Sonnet fresh, at review round 1 |
-   | None, though the task has other lines | Review round 1 done at most | Resume at that review |
+   | None, though the task has other lines | Review round 1 done at most | Resume at that review. A batch with no report file goes back to dispatch, per the bullets below |
 
 6. With no task waiting at the cap, pick up at the first task that lacks a `Task <N>: complete` line.
 
@@ -34,3 +34,4 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 - The Finish report needs every `pre-existing:` line, so keep them all.
 - One line per finding: skip writing one when that task or the final review already lists it.
 - A `Task <N>: in batch <list> (BASE <sha>)` line is no status line. It ties the tasks in `<list>` together: resume them as one unit. Use the most advanced status any of them shows, in this order: none, fix round 1, fix round 2, complete. Copy that line for each task that lacks it, with that task's number. Then act on it once for the batch. A cap line on any of them holds the whole batch.
+- A batch at status none with no report file at its first task's report path has no reply from its implementer. Dispatch it again per `batching.md`. Its BASE is the sha on its `in batch` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer which commits `git -C <worktree> log --oneline <sha>..HEAD` lists. Put that list in the template's Context cell. When `git -C <worktree> status --porcelain` lists edits, tell it they come from the lost run. Its implementer reported nothing, so this is no retry. Keep its `in batch` lines and write no new ones. With the report file present, resume at review round 1 over `<sha>..HEAD`.

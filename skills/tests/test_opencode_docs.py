@@ -212,6 +212,12 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap and escalation count once for the batch. Any fresh fixer, escalated or not, takes the whole batch, with every brief and the first task's report file. The batch counts as the one task that `route-subagents` escalates. `batching.md` limits which tasks join a batch at dispatch, not the fixer's model.", f)
         self.assertIn("| Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. Its model is the one the rows above give that round. The report file serves as its persistent memory. |", f)
 
+    def test_an_unbuilt_batch_is_dispatched_again(self):
+        r = self.read("run-plan/references/resuming.md")
+        self.assertIn("   | None, though the task has other lines | Review round 1 done at most | Resume at that review. A batch with no report file goes back to dispatch, per the bullets below |", r)
+        self.assertIn("- A batch at status none with no report file at its first task's report path has no reply from its implementer. Dispatch it again per `batching.md`. Its BASE is the sha on its `in batch` line, not the current HEAD. Keep every commit after that sha. Tell the new implementer which commits `git -C <worktree> log --oneline <sha>..HEAD` lists. Put that list in the template's Context cell. When `git -C <worktree> status --porcelain` lists edits, tell it they come from the lost run. Its implementer reported nothing, so this is no retry. Keep its `in batch` lines and write no new ones. With the report file present, resume at review round 1 over `<sha>..HEAD`.", r)
+        self.assertNotIn("| Review round 1 done at most | Resume at that review |", r)
+
 
 class PlanMarkingTest(unittest.TestCase):
     def test_template_carries_the_implementer_line_after_interfaces(self):
