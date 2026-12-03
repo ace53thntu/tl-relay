@@ -161,7 +161,7 @@ class PlanHandoffTest(unittest.TestCase):
 
     def test_both_cap_stops_report_the_rulings(self):
         fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
-        self.assertIn("- After the cap line, report the open findings and the task's `pre-existing:` lines"
+        self.assertIn("- After the cap line, report the open findings and every `pre-existing:` ledger line"
                       ' to the operator. Also list "Rulings I made", per Finish steps 1–2 of final-review.md.'
                       " Then wait.\n", fix_loop)
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
@@ -220,6 +220,11 @@ class PlanHandoffTest(unittest.TestCase):
                       " From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |\n",
                       resuming)
         self.assertNotIn("resume nothing", resuming.lower())
+
+    def test_the_task_cap_reports_every_pre_existing_line(self):
+        fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("report the open findings and every `pre-existing:` ledger line to the operator.", fix_loop)
+        self.assertNotIn("the task's `pre-existing:` lines", fix_loop)
 
 if __name__ == "__main__":
     unittest.main()
