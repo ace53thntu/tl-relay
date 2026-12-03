@@ -203,6 +203,15 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertNotIn("ONE dispatch brief", b)
         self.assertIn("The controller fills this template to dispatch one implementer subagent for one task. For a batch, Task N names every task and [BRIEF_FILE] lists every brief, per [references/batching.md](references/batching.md).", self.read("run-plan/implementer-prompt.md"))
 
+    def test_resume_and_fix_loop_run_a_batch_as_one_unit(self):
+        r = self.read("run-plan/references/resuming.md")
+        f = self.read("run-plan/references/fix-loop.md")
+        for s in ("5. Act on that line per task. A batch acts as one unit, per the `in batch` bullet below:",
+                  "- A `Task <N>: in batch <list> (BASE <sha>)` line is no status line. It ties the tasks in `<list>` together: resume them as one unit. Use the most advanced status any of them shows, in this order: none, fix round 1, fix round 2, complete. Copy that line for each task that lacks it, with that task's number. Then act on it once for the batch. A cap line on any of them holds the whole batch."):
+            self.assertIn(s, r)
+        self.assertIn("A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap and escalation count once for the batch. Any fresh fixer, escalated or not, takes the whole batch, with every brief and the first task's report file. The batch counts as the one task that `route-subagents` escalates. `batching.md` limits which tasks join a batch at dispatch, not the fixer's model.", f)
+        self.assertIn("| Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. Its model is the one the rows above give that round. The report file serves as its persistent memory. |", f)
+
 
 class PlanMarkingTest(unittest.TestCase):
     def test_template_carries_the_implementer_line_after_interfaces(self):

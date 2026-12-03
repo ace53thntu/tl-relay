@@ -16,13 +16,15 @@ A task gets at most 3 review rounds: review round 1, then up to 2 fix rounds, ea
 | Fix round 1 | The original Sonnet implementer, resumed with its context intact. It gets the open findings verbatim. |
 | Fix round 2, default | The same implementer, resumed again |
 | Fix round 2, escalated | A fresh implementer on `model: opus`, overriding the template's model. This applies when the review after fix round 1 marks any finding from fix round 1's fix message NOT ADDRESSED. |
-| Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. The report file serves as its persistent memory. |
+| Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. Its model is the one the rows above give that round. The report file serves as its persistent memory. |
 
 An OpenCode task counts reviews per attempt, from the `Task <N>: opencode attempt <k> started (BASE <sha>)` line (k = 1, 2). Each attempt has one task review, one fix round at most, and one closing review. The fix round runs as `run --session <id> --message-file <findings file>`; the script prefixes the message itself. Log the fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Any open finding after the closing review, NOT ADDRESSED or new, fails the attempt. An OpenCode task never escalates to Opus.
 
 The cap above applies to an OpenCode task only after its `fallback to sonnet` line. Sonnet then starts at review round 1 with the full cap. The Sonnet rows above are unchanged.
 
 The escalation follows the escalation rule in `route-subagents`: Sonnet has failed the same task twice, so the task moves up.
+
+A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap and escalation count once for the batch. Any fresh fixer, escalated or not, takes the whole batch, with every brief and the first task's report file. The batch counts as the one task that `route-subagents` escalates. `batching.md` limits which tasks join a batch at dispatch, not the fixer's model.
 
 ## Procedure
 
