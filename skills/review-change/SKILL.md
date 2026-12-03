@@ -54,10 +54,10 @@ The reviewer judges `pre-existing` against round 1's base. A defect added in an 
    - an instruction to report a task requirement with no matching change as a finding in category `scope`;
    - when the inputs hold a spec, an instruction to report an unmet spec requirement as a `scope` finding;
    - the full text of [core.md](core.md) as the finding rules, followed by the severity map below.
-3. The subagent invokes the Skill tool with skill `code-review` and args `high <worktree path> range <base>..<head>`. It also reads the diff file.
+3. The subagent invokes the Skill tool with skill `code-review` and args `high <worktree path> range <base>..<head> --max-findings default`. It also reads the diff file.
    - When `/code-review` is unavailable, the subagent skips the invocation and reviews the diff file itself against [core.md](core.md) and the return contract. With no subagent tool, the main session does this.
    - If `/code-review` has not yet notified completion, the subagent waits. The review runs as a forked background task.
-   - If the review returned its finding cap, the subagent adds "findings may be capped" to Cannot verify.
+   - If the review returned its finding cap, the subagent invokes `code-review` again with args `high <worktree path> range <base>..<head> --max-findings all`, waits for it, and reports every finding from both runs.
    - The subagent never edits the worktree.
 4. The subagent returns the contract below.
 5. The main loop adjudicates every round.

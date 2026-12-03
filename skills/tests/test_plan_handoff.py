@@ -226,5 +226,15 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("report the open findings and every `pre-existing:` ledger line to the operator.", fix_loop)
         self.assertNotIn("the task's `pre-existing:` lines", fix_loop)
 
+    def test_a_capped_review_is_rerun_with_every_finding(self):
+        review = (ROOT / "skills/review-change/SKILL.md").read_text()
+        self.assertIn("3. The subagent invokes the Skill tool with skill `code-review` and args"
+                      " `high <worktree path> range <base>..<head> --max-findings default`. It also reads the diff file.\n",
+                      review)
+        self.assertIn("   - If the review returned its finding cap, the subagent invokes `code-review` again with args"
+                      " `high <worktree path> range <base>..<head> --max-findings all`, waits for it,"
+                      " and reports every finding from both runs.\n", review)
+        self.assertNotIn("findings may be capped", review)
+
 if __name__ == "__main__":
     unittest.main()
