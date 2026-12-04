@@ -23,17 +23,18 @@ You, the controller, write the exact context it needs and nothing beyond.
 3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first.
 4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
 5. A plan so broken that each possible next step is a guess.
+6. A review round reports `findings may be capped` while the ledger already holds its rerun ruling.
 
 | Condition | Action |
 |---|---|
-| 1, 2, 3 or 5 | Stop and ask the operator |
+| 1, 2, 3, 5 or 6 | Stop and ask the operator |
 | 4, the cap | Report, then wait |
 | Every task complete | The run ends normally |
 | Anything else | Keep going |
 
 Condition 1 exempts `git -C <worktree> reset --hard <BASE>` followed by `git -C <worktree> clean -fd` on the OpenCode path, at two moments: before attempt 2 and on fallback to Sonnet. `BASE` is the task's own start commit.
 When a plan ends, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` before reporting: the normal finish, the cap and an operator-ended run. A task's fallback runs it with `--task <N>`.
-Stops 1, 2, 3 and 5 that wait for the operator and then continue do not clean up.
+Stops 1, 2, 3, 5 and 6 that wait for the operator and then continue do not clean up.
 
 Keep going means no check-in between tasks, no "Should I continue?", and no progress summary mid-plan.
 Chat gets one short line between tool calls at most. Anyone reconstructing the run reads the ledger and the tool output instead.
