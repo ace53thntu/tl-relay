@@ -928,6 +928,13 @@ class StatusTest(unittest.TestCase):
             self.assertEqual(oi.main(["status", "--report", "report.md"]), 2)
         self.assertIn("--report must be absolute", err.getvalue())
 
+    def test_status_unreadable_report_exits_6(self):
+        (self.dir / "report.md").write_bytes(b"**Status:** BLOCKED\n\xff\xfe\n")
+        code, out, err = self.status(None)
+        self.assertEqual((code, out), (6, ""))
+        self.assertIn("cannot read --report", err)
+        self.assertNotIn("Traceback", err)
+
 
 if __name__ == "__main__":
     unittest.main()

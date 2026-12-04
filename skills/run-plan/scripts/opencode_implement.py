@@ -312,7 +312,12 @@ def _status(args: argparse.Namespace) -> int:
     if not path.is_file():
         print(f"--report does not exist: {args.report!r}", file=sys.stderr)
         return 2
-    token = reply_status(path.read_text())
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"cannot read --report {args.report!r}: {exc}", file=sys.stderr)
+        return 6
+    token = reply_status(text)
     if token is None:
         return 1
     print(token)
