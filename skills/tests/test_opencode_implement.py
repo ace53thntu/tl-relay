@@ -935,6 +935,30 @@ class StatusTest(unittest.TestCase):
         self.assertIn("cannot read --report", err)
         self.assertNotIn("Traceback", err)
 
+    @unittest.skipIf(getattr(os, "geteuid", lambda: -1)() == 0, "root reads any directory")
+    def test_status_report_under_an_unsearchable_directory_exits_6(self):
+        locked = self.dir / "locked"
+        locked.mkdir()
+        (locked / "report.md").write_text("**Status:** DONE\n")
+        self.addCleanup(locked.chmod, 0o755)
+        locked.chmod(0)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = oi.main(["status", "--report", str(locked / "report.md")])
+        self.assertEqual((code, out.getvalue()), (6, ""))
+        self.assertIn("cannot read --report", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_status_directory_or_file_parent_exits_2(self):
+        (self.dir / "adir").mkdir()
+        code, out, err = self.status(None, "adir")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--report is a directory", err)
+        (self.dir / "f.md").write_text("x\n")
+        code, out, err = self.status(None, "f.md/report.md")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--report does not exist", err)
+
 
 if __name__ == "__main__":
     unittest.main()

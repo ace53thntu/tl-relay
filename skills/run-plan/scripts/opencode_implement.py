@@ -309,11 +309,14 @@ def _status(args: argparse.Namespace) -> int:
     if not path.is_absolute():
         print(f"--report must be absolute, got {args.report!r}", file=sys.stderr)
         return 2
-    if not path.is_file():
-        print(f"--report does not exist: {args.report!r}", file=sys.stderr)
-        return 2
     try:
         text = path.read_text(encoding="utf-8")
+    except (FileNotFoundError, NotADirectoryError):
+        print(f"--report does not exist: {args.report!r}", file=sys.stderr)
+        return 2
+    except IsADirectoryError:
+        print(f"--report is a directory: {args.report!r}", file=sys.stderr)
+        return 2
     except (OSError, UnicodeDecodeError) as exc:
         print(f"cannot read --report {args.report!r}: {exc}", file=sys.stderr)
         return 6
