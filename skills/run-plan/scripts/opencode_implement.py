@@ -151,7 +151,7 @@ def final_text(stdout: str) -> str:
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")\b(.*)")
-_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|(?:(?:->|=>|[,;:&+/—–→-]|\b(?i:and|or|but)\b)\s*)+`?(?:" + _TOKEN_ALT + r")\b`?)")
+_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|(?:(?:->|=>|[,;:&+/—–→-]|\b(?i:and|or|but)\b)\s*)+`?(?:" + _TOKEN_ALT + r")\b`?|(?:(?:->|=>|[,;:&+/—–→-]|\b(?i:and|or|but)\b)\s*)*(?:->|=>|→|\b(?i:and|or|but)\b)\s*`?(?i:" + _TOKEN_ALT + r")\b`?)")
 
 
 def _status_lines(text: str) -> list:
