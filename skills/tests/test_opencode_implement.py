@@ -707,6 +707,18 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE, BLOCKED", "**Status:** DONE or BLOCKED"):
             self.assertIsNone(oi.reply_status(text), text)
 
+    def test_reply_status_and_dashes_and_semicolons_between_tokens_are_ambiguous(self):
+        for text in ("**Status:** DONE and BLOCKED", "**Status:** DONE — BLOCKED on fixture",
+                     "**Status:** DONE – BLOCKED", "**Status:** DONE - BLOCKED", "**Status:** DONE; BLOCKED",
+                     "**Status:** DONE & `NEEDS_CONTEXT`", "**Status:** `DONE` and `BLOCKED`",
+                     "**Status:** DONE -- BLOCKED", "**Status:** DONE, and BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text, want in (("**Status:** DONE — need the test directory convention", "DONE"),
+                           ("**Status:** BLOCKED and waiting on the Task 2 migration", "BLOCKED"),
+                           ("**Status:** DONE; see Concerns", "DONE"),
+                           ("**Status:** BLOCKED until the Task 2 migration is DONE", "BLOCKED")):
+            self.assertEqual(oi.reply_status(text), want, text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
