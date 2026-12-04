@@ -719,6 +719,19 @@ class ParsersTest(unittest.TestCase):
                            ("**Status:** BLOCKED until the Task 2 migration is DONE", "BLOCKED")):
             self.assertEqual(oi.reply_status(text), want, text)
 
+    def test_reply_status_uppercase_and_more_joiners_between_tokens_are_ambiguous(self):
+        for text in ("**Status:** DONE AND BLOCKED", "**Status:** DONE OR BLOCKED", "**Status:** DONE And BLOCKED",
+                     "**Status:** DONE, but BLOCKED on fixture", "**Status:** DONE BUT BLOCKED",
+                     "**Status:** DONE: BLOCKED", "**Status:** DONE → BLOCKED", "**Status:** DONE + BLOCKED",
+                     "**Status:** DONE and/or BLOCKED", "**Status:** DONE AND/OR `BLOCKED`"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text, want in (("**Status:** DONE but see Concerns", "DONE"),
+                           ("**Status:** DONE + tests green", "DONE"),
+                           ("**Status:** DONE → review next", "DONE"),
+                           ("**Status:** DONE butter BLOCKED", "DONE"),
+                           ("**Status:** DONE_WITH_CONCERNS: not DONE yet", "DONE_WITH_CONCERNS")):
+            self.assertEqual(oi.reply_status(text), want, text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
