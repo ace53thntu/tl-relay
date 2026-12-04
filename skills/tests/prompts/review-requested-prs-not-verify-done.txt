@@ -1,0 +1,2 @@
+expect: verify-done
+Okay the migration fix is done, run the lint and the scoped tests and confirm everything is green before I push and open the pull request.

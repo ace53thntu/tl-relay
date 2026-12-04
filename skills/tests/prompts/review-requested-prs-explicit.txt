@@ -1,0 +1,2 @@
+expect: review-requested-prs
+Go through every GitHub pull request where I am tagged as a reviewer, tell me which ones you would approve straight away and which need a proper look, then handle them.
