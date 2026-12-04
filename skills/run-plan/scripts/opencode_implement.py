@@ -151,7 +151,7 @@ def final_text(stdout: str) -> str:
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")\b(.*)")
-_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|,\s*`?(?:" + _TOKEN_ALT + r")\b`?|or\s+`?(?:" + _TOKEN_ALT + r")\b`?)")
+_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|(?:(?:[,;&—–-]|(?:and|or)\s)\s*)+`?(?:" + _TOKEN_ALT + r")\b`?)")
 
 
 def _status_lines(text: str) -> list:
@@ -312,7 +312,12 @@ def _status(args: argparse.Namespace) -> int:
     if not path.is_file():
         print(f"--report does not exist: {args.report!r}", file=sys.stderr)
         return 2
-    token = reply_status(path.read_text())
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"cannot read --report {args.report!r}: {exc}", file=sys.stderr)
+        return 6
+    token = reply_status(text)
     if token is None:
         return 1
     print(token)
