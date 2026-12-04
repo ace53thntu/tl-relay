@@ -248,9 +248,10 @@ class PlanHandoffTest(unittest.TestCase):
         rule = ("An item that reports findings may be capped, such as `findings may be capped — rerun failed`,"
                 " is no requirement. Build this round's `<key>` first. `<key>` is `Task <N> review of"
                 " <base7>..<head7>` or `Final review of <base7>..<head7>`. Use the first seven characters of"
-                " each sha in the range this round reviewed. A batch uses its first task's `<N>`. If the ledger"
-                " holds `Ruling: rerun <key>` with this exact key, stop and ask the operator (run-plan's stop"
-                " condition 5). Otherwise write `Ruling: rerun <key> — findings may be capped — <cost>`. Then"
+                " each sha in the range this round reviewed. A batch uses its first task's `<N>`. Search the"
+                " ledger for a `Ruling:` line whose text, after any `[<key_class>]` tag, starts with this"
+                " exact `rerun <key>`. If one exists, stop and ask the operator (run-plan's stop condition 6). Otherwise write"
+                " `Ruling: rerun <key> — findings may be capped — <cost>`. Then"
                 " run the same review round again with a fresh reviewer and the same inputs. That rerun counts"
                 " toward no review cap or per-attempt review count. It adds no fix round or fix wave. Its return"
                 " replaces this round's: act on it alone, then return to the step that sent you here. Every"
@@ -260,6 +261,12 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertNotIn("review round rerun", verify)
         self.assertNotIn("names the task, any OpenCode attempt and the round", verify)
         self.assertNotIn("If the item comes back", verify)
+        self.assertNotIn("If the ledger holds `Ruling: rerun <key>`", verify)
+        plan = (ROOT / "skills/run-plan/SKILL.md").read_text()
+        self.assertIn("5. A plan so broken that each possible next step is a guess.\n"
+                      "6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).\n", plan)
+        self.assertIn("| 1, 2, 3, 5 or 6 | Stop and ask the operator |\n", plan)
+        self.assertIn("Stops 1, 2, 3, 5 and 6 that wait for the operator and then continue do not clean up.\n", plan)
 
 if __name__ == "__main__":
     unittest.main()
