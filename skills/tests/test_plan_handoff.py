@@ -246,18 +246,19 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn(rerun + failed, review)
         verify = (ROOT / "skills/run-plan/references/cannot-verify.md").read_text()
         rule = ("An item that reports findings may be capped, such as `findings may be capped — rerun failed`,"
-                " is no requirement. Write `Ruling: rerun <round> — findings may be capped — <cost>`. `<round>`"
-                " names the task, any OpenCode attempt and the round. Examples: `Task 3 review round 2`, `Task 3"
-                " opencode attempt 2 closing review`, `Final review round 1`, `Final review round 2 (the"
-                " re-review)`. A batch names its first task. Then run the same review round again with a fresh"
-                " reviewer and the same inputs. That rerun counts toward no review cap or per-attempt review"
-                " count. It adds no fix round or fix wave. Its return replaces this round's: act on it alone,"
-                " then return to the step that sent you here. If the item comes back after the ruling for that"
-                " same round, stop and ask the operator, under run-plan's stop condition 5. Every other item"
+                " is no requirement. Write `Ruling: rerun <key> — findings may be capped — <cost>`. `<key>` is"
+                " `Task <N> review of <base7>..<head7>` or `Final review of <base7>..<head7>`, with the first"
+                " seven characters of each sha in the range this round reviewed. A batch uses its first task's"
+                " `<N>`. Then run the same review round again with a fresh reviewer and the same inputs. That"
+                " rerun counts toward no review cap or per-attempt review count. It adds no fix round or fix"
+                " wave. Its return replaces this round's: act on it alone, then return to the step that sent you"
+                " here. If the item comes back and the ledger already holds a rerun ruling with this exact"
+                " `<key>`, stop and ask the operator, under run-plan's stop condition 5. Every other item"
                 " follows the steps and bullets below.\n")
         self.assertIn(rule, verify)
         self.assertLess(verify.index(rule), verify.index("1. Read each item as a requirement"))
         self.assertNotIn("review round rerun", verify)
+        self.assertNotIn("names the task, any OpenCode attempt and the round", verify)
 
 if __name__ == "__main__":
     unittest.main()
