@@ -27,6 +27,7 @@ Talking yourself past the bar is the failure the red flags below describe.
 | `explore-codebase` | Existing code must be found or read: callers, call paths, where a value is set, config sweeps across repositories. |
 | `test-first` | A feature or bugfix lacks its test; no implementation goes first. |
 | `review-change` | A merge is next, or a task or major feature is complete. |
+| `review-requested-prs` | The operator asks to approve or review pull requests that request their review. |
 | `tl-design` | Someone asks to start or continue a feature's design from its sources, asks where a design stands, or asks to sign a design gate. |
 | `tl-implement` | Building or resuming a signed design's breakdown row as a pull request. |
 | `verify-done` | A claim of complete, fixed or passing lacks a check you ran and read in this message, after the last change. |

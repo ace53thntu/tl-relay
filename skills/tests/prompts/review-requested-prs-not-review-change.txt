@@ -1,0 +1,2 @@
+expect: review-change
+I just finished the retry logic on my feature branch; before I open the PR, check my diff against the ticket requirements and tell me what I missed.
