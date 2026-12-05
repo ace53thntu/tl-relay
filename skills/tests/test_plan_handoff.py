@@ -268,5 +268,25 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("| 1, 2, 3, 5 or 6 | Stop and ask the operator |\n", plan)
         self.assertIn("Stops 1, 2, 3, 5 and 6 that wait for the operator and then continue do not clean up.\n", plan)
 
+    def test_round_caps_name_the_capped_rerun(self):
+        refs = ROOT / "skills/run-plan/references"
+        pairs = [
+            (refs / "final-review.md", "with the same spec and plan. A capped rerun under [cannot-verify.md](cannot-verify.md)"
+             " replaces that round and is no second re-review.\n"),
+            (refs / "fix-loop.md", "each closed by a `review-change` round. A capped rerun under [cannot-verify.md](cannot-verify.md)"
+             " replaces its round and counts toward no cap.\n"),
+            (refs / "fix-loop.md", "and one closing review. A capped rerun under [cannot-verify.md](cannot-verify.md)"
+             " replaces its review and adds none. The fix round runs as"),
+            (refs / "handling-reports.md", "and one closing review. A capped rerun under [cannot-verify.md](cannot-verify.md)"
+             " replaces its review and adds none. An OpenCode failure is"),
+            (ROOT / "skills/review-change/SKILL.md", "6. The review runs at most three rounds. A rerun of a round whose"
+             " findings were capped replaces that round and adds none.\n"),
+            (ROOT / "skills/review-change/SKILL.md", "| Open findings after round 3 | Stops, reports them to the operator,"
+             " and waits. A rerun of a capped round 3 is still round 3. |\n"),
+        ]
+        for path, text in pairs:
+            with self.subTest(path=path.name, text=text[:40]):
+                self.assertIn(text, path.read_text())
+
 if __name__ == "__main__":
     unittest.main()

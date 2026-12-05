@@ -8,7 +8,7 @@ Read this when a run-plan task review opens the fix loop. Open it again before e
 
 ## Cap
 
-A task gets at most 3 review rounds: review round 1, then up to 2 fix rounds, each closed by a `review-change` round.
+A task gets at most 3 review rounds: review round 1, then up to 2 fix rounds, each closed by a `review-change` round. A capped rerun under [cannot-verify.md](cannot-verify.md) replaces its round and counts toward no cap.
 `review-change` sets the same limit.
 
 | Round | Fixer |
@@ -18,7 +18,7 @@ A task gets at most 3 review rounds: review round 1, then up to 2 fix rounds, ea
 | Fix round 2, escalated | A fresh implementer on `model: opus`, overriding the template's model. This applies when the review after fix round 1 marks any finding from fix round 1's fix message NOT ADDRESSED. |
 | Any round, no way to message the live subagent | A fresh implementer with the brief path, the report-file path and the findings. Its model is the one the rows above give that round. The report file serves as its persistent memory. |
 
-An OpenCode task counts reviews per attempt, from the `Task <N>: opencode attempt <k> started (BASE <sha>)` line (k = 1, 2). Each attempt has one task review, one fix round at most, and one closing review. The fix round runs as `run --session <id> --message-file <findings file>`; the script prefixes the message itself. Log the fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Any open finding after the closing review, NOT ADDRESSED or new, fails the attempt. An OpenCode task never escalates to Opus.
+An OpenCode task counts reviews per attempt, from the `Task <N>: opencode attempt <k> started (BASE <sha>)` line (k = 1, 2). Each attempt has one task review, one fix round at most, and one closing review. A capped rerun under [cannot-verify.md](cannot-verify.md) replaces its review and adds none. The fix round runs as `run --session <id> --message-file <findings file>`; the script prefixes the message itself. Log the fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Any open finding after the closing review, NOT ADDRESSED or new, fails the attempt. An OpenCode task never escalates to Opus.
 
 The cap above applies to an OpenCode task only after its `fallback to sonnet` line. Sonnet then starts at review round 1 with the full cap. The Sonnet rows above are unchanged.
 
