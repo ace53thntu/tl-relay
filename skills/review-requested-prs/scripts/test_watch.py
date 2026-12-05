@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -65,6 +66,85 @@ class WatchTest(unittest.TestCase):
     def test_save_creates_parent_dir(self):
         watch.save_seen(self.state, {"o/r#1"})
         self.assertEqual(watch.load_seen(self.state), {"o/r#1"})
+
+    def test_search_passes_limit_100(self):
+        with mock.patch("watch.subprocess.run") as r:
+            r.return_value = mock.Mock(stdout="[]")
+            watch.search()
+        self.assertEqual(r.call_args.args[0], ["gh", "search", "prs", "--review-requested=@me", "--state=open",
+                                                "--limit", "100", "--json", "repository,number,title,author,url"])
+
+    def test_search_uses_timeout_120(self):
+        with mock.patch("watch.subprocess.run") as r:
+            r.return_value = mock.Mock(stdout="[]")
+            watch.search()
+        self.assertEqual(r.call_args.kwargs["timeout"], 120)
+
+    def test_run_prints_one_line_per_new_batch(self):
+        out = io.StringIO()
+        batches = iter([[row("o/r", 1)], [row("o/r", 1)], [row("o/r", 1), row("o/r", 2)]])
+        watch.run(self.state, 0, rounds=3, search_fn=lambda: next(batches), sleep=lambda s: None, out=out)
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual([[p["number"] for p in l["prs"]] for l in lines], [[1], [2]])
+
+    def test_search_failure_prints_error_and_keeps_seen(self):
+        watch.poll_once(self.state, [row("o/r", 1)])
+        before = self.state.read_text()
+        def boom():
+            raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 401")
+        out = io.StringIO()
+        watch.run(self.state, 0, rounds=2, search_fn=boom, sleep=lambda s: None, out=out)
+        self.assertEqual([json.loads(l) for l in out.getvalue().splitlines()],
+                         [{"event": "error", "message": "HTTP 401"}] * 2)
+        self.assertEqual(self.state.read_text(), before)
+
+    def test_search_timeout_prints_error(self):
+        watch.poll_once(self.state, [row("o/r", 1)])
+        before = self.state.read_text()
+        def boom():
+            raise subprocess.TimeoutExpired(["gh"], 120, stderr=b"warn\n")
+        out = io.StringIO()
+        watch.run(self.state, 0, rounds=1, search_fn=boom, sleep=lambda s: None, out=out)
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["event"], "error")
+        self.assertNotIn("warn", lines[0]["message"])
+        self.assertEqual(self.state.read_text(), before)
+
+    def test_malformed_row_prints_error_and_keeps_seen(self):
+        watch.poll_once(self.state, [row("o/r", 1)])
+        before = self.state.read_text()
+        out = io.StringIO()
+        watch.run(self.state, 0, rounds=1, search_fn=lambda: [{"number": 2}], sleep=lambda s: None, out=out)
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["event"], "error")
+        self.assertTrue(lines[0]["message"].startswith("malformed search row: "))
+        self.assertEqual(self.state.read_text(), before)
+
+    def test_save_failure_prints_error_and_loop_goes_on(self):
+        out = io.StringIO()
+        with mock.patch("watch.save_seen", side_effect=OSError("disk full")):
+            watch.run(self.state, 0, rounds=2, search_fn=lambda: [row("o/r", 1)], sleep=lambda s: None, out=out)
+        self.assertEqual([json.loads(l) for l in out.getvalue().splitlines()],
+                         [{"event": "error", "message": "disk full"}] * 2)
+
+    def test_run_sleeps_between_rounds_only(self):
+        slept = []
+        watch.run(self.state, 300, rounds=3, search_fn=lambda: [], sleep=slept.append, out=io.StringIO())
+        self.assertEqual(slept, [300, 300])
+
+    def test_main_defaults_interval_to_300(self):
+        with mock.patch("watch.run") as r:
+            self.assertEqual(watch.main(["--state", str(self.state)]), 0)
+        self.assertEqual(r.call_args.args[:2], (self.state, 300.0))
+
+    def test_main_rejects_bad_interval(self):
+        for value in ["0", "-5", "nan", "inf"]:
+            with self.subTest(value=value):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        watch.main(["--state", str(self.state), "--interval", value])
 
 
 if __name__ == "__main__":
