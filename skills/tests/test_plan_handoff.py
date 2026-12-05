@@ -316,7 +316,7 @@ class PlanHandoffTest(unittest.TestCase):
     def test_final_residuals_point_to_the_cannot_verify_rule(self):
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
         self.assertIn("10. **Residuals.** Adjudicate what the round reports, and log each decision."
-                      " Settle each \"Cannot verify from diff\" item per step 5.\n", final)
+                      " Settle each \"Cannot verify from diff\" item per [cannot-verify.md](cannot-verify.md).\n", final)
 
 if __name__ == "__main__":
     unittest.main()
