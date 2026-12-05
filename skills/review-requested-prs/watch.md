@@ -16,7 +16,7 @@ Use this when the operator asks to be told about pull requests that newly reques
    The script polls every 300 s and owns the state file. Write no polling loop and no state file of your own.
 3. Tell the operator in one line that the watch is running.
 
-The first poll reports the whole current queue. Print its table too, even when the operator says they know the waiting pull requests: picks point at a printed table. A pull request that leaves the queue and comes back, such as a re-request after an approve, is reported again.
+The first poll of a `--fresh` call reports the whole current queue. Print its table too, even when the operator says they know the waiting pull requests: picks point at a printed table. A pull request that leaves the queue and comes back, such as a re-request after an approve, is reported again.
 
 ## Events
 
@@ -25,10 +25,10 @@ The first poll reports the whole current queue. Print its table too, even when t
 | `{"event": "new", "prs": [...]}` | Build the §1 table from these `prs` only. Run no new search. Fill Size and reason with `gh pr view`, print every row in your own message, then stop for a pick. |
 | `{"event": "error", "message": ...}` | Show the message. The script keeps polling. |
 | Monitor timed out | Start the same call again, without `--fresh`. Say nothing about the restart. |
-| Command exited | Show the exit status and start the same call again once. If it exits again, tell the operator the watch stopped and do not restart. |
+| Command exited | Show the exit status and start the same call again once, without `--fresh`. If it exits again, tell the operator the watch stopped and do not restart. |
 
-Row numbers continue across the tables of one watch: the second table starts after the last number of the first. A pick then names one row.
+This overrides §1's numbering from 1. Row numbers continue across the tables of one watch: the second table starts after the last number of the first. A pick may name a row of any table printed in this watch.
 
-When the operator asks to stop the watch, stop the Monitor task and say so in one line.
+When the operator asks to stop the watch, stop the Monitor task and say so in one line. Do not restart it.
 
 A pick made on a table runs §2 to §4 for those rows. An instruction given before the table, such as "approve the small ones", is no pick.
