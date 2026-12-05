@@ -62,7 +62,7 @@ The reviewer judges `pre-existing` against round 1's base. A defect added in an 
    - The subagent never edits the worktree.
 4. The subagent returns the contract below.
 5. The main loop adjudicates every round.
-6. The review runs at most three rounds.
+6. The review runs at most three rounds. A rerun of a round whose findings were capped replaces that round and adds none.
 
 Severity map: Critical and Important are blocking. Minor is minor. A finding may also be pre-existing; a pre-existing one keeps that severity and does not block. [core.md](core.md) defines blocking, minor and `pre-existing`.
 
@@ -86,7 +86,7 @@ Severity map: Critical and Important are blocking. Minor is minor. A finding may
 | Wrong | Answers with the code or test that disproves it, then the technical reason. Asks the reviewer to clarify where the finding is unclear. |
 | Any fix | Covers every instance of the same pattern in the files the change touches. |
 | Same pattern outside those files | Reports it. Does not fix it. |
-| Open findings after round 3 | Stops, reports them to the operator, and waits. |
+| Open findings after round 3 | Stops, reports them to the operator, and waits. A rerun of a capped round 3 is still round 3. |
 
 ## Rationalizations
 

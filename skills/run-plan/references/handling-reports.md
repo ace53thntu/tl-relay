@@ -20,7 +20,7 @@ Read this when a run-plan implementer reports DONE_WITH_CONCERNS, NEEDS_CONTEXT 
 
 ## OpenCode tasks
 
-Write `Task <N>: opencode attempt <k> started (BASE <sha>)` before each attempt (k = 1, 2). Log the attempt's fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Each attempt has one task review, at most one fix round and one closing review. An OpenCode failure is `BLOCKED`, a `NEEDS_CONTEXT` the plan cannot answer, exit 4, or any open finding after the closing review (NOT ADDRESSED or new), which fails the attempt. Each writes `Task <N>: opencode attempt <k> failed — <reason>`.
+Write `Task <N>: opencode attempt <k> started (BASE <sha>)` before each attempt (k = 1, 2). Log the attempt's fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Each attempt has one task review, at most one fix round and one closing review. A capped rerun under [cannot-verify.md](cannot-verify.md) replaces its review and adds none. An OpenCode failure is `BLOCKED`, a `NEEDS_CONTEXT` the plan cannot answer, exit 4, or any open finding after the closing review (NOT ADDRESSED or new), which fails the attempt. Each writes `Task <N>: opencode attempt <k> failed — <reason>`.
 
 - A `NEEDS_CONTEXT` the plan answers resumes the session. It is no failure. The resume command, and the fix-round command, is:
 
