@@ -68,7 +68,7 @@ def ci_needle_problems(text):
 class PackageTest(unittest.TestCase):
     def test_plugin_manifest(self):
         m = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-        self.assertEqual((m["name"], m["version"], m["license"]), ("tl-relay", "0.3.12", "MIT"))
+        self.assertEqual((m["name"], m["version"], m["license"]), ("tl-relay", "0.3.13", "MIT"))
 
     def test_marketplace_version_matches_the_plugin(self):
         plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
