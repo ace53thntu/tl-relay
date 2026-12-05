@@ -26,23 +26,47 @@ def save_seen(path: pathlib.Path, keys: Set[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".")
     try:
-        with os.fdopen(fd, "w") as fh:
+        fh = os.fdopen(fd, "w")
+    except BaseException:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        _discard(name)
+        raise
+    try:
+        with fh:
             json.dump({"queue": sorted(keys)}, fh)
         os.replace(name, str(path))
     except BaseException:
-        os.unlink(name)
+        _discard(name)
         raise
+
+
+def _discard(name: str) -> None:
+    try:
+        os.unlink(name)
+    except OSError:
+        pass
 
 
 def poll_once(state: pathlib.Path, rows: List[dict]) -> Optional[dict]:
     seen = load_seen(state)
     keys = {pr_key(row) for row in rows}
+    new = []
+    reported = set()
+    for row in rows:
+        key = pr_key(row)
+        if (seen is not None and key in seen) or key in reported:
+            continue
+        reported.add(key)
+        new.append(row)
+    event = None
+    if new:
+        event = {"event": "new", "prs": [
+            {"repo": row["repository"]["nameWithOwner"], "number": row["number"], "title": row["title"],
+             "author": row["author"]["login"], "url": row["url"]}
+            for row in new
+        ]}
     save_seen(state, keys)
-    new = rows if seen is None else [row for row in rows if pr_key(row) not in seen]
-    if not new:
-        return None
-    return {"event": "new", "prs": [
-        {"repo": row["repository"]["nameWithOwner"], "number": row["number"], "title": row["title"],
-         "author": row["author"]["login"], "url": row["url"]}
-        for row in new
-    ]}
+    return event

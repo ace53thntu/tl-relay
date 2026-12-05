@@ -38,6 +38,10 @@ class WatchTest(unittest.TestCase):
         ev = watch.poll_once(self.state, [row("o/r", 1), row("o/x", 1)])
         self.assertEqual([p["repo"] for p in ev["prs"]], ["o/x"])
 
+    def test_duplicate_rows_reported_once(self):
+        ev = watch.poll_once(self.state, [row("o/r", 1), row("o/r", 1)])
+        self.assertEqual(len(ev["prs"]), 1)
+
     def test_pr_that_left_and_returned_is_new(self):
         watch.poll_once(self.state, [row("o/r", 1)])
         watch.poll_once(self.state, [])
