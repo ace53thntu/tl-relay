@@ -796,6 +796,15 @@ class ParsersTest(unittest.TestCase):
             "**Status:** DONE", "**Status:** DONE-WITH-CONCERNS"))
         self.assertIsNone(oi.reply_status(oi.final_text(out)))
 
+    def test_reply_status_separator_glued_to_the_status_token_is_ambiguous(self):
+        for text in ("**Status:** DONE—WITH-CONCERNS", "**Status:** DONE‑WITH‑CONCERNS", "**Status:** DONE--waiting",
+                     "**Status:** DONE-", "**Status:** DONE -WITH-CONCERNS", "**Status:** DONE‐WITH‐CONCERNS"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE—see notes", "**Status:** DONE -- see notes", "**Status:** DONE - all green",
+                     "**Status:** DONE->review next", "**Status:** DONE.", "**Status:** DONE—CI green"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+        self.assertEqual(oi.reply_status("**Status:** BLOCKED—DB down"), "BLOCKED")
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
