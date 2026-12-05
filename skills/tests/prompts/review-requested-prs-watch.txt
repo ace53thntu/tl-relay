@@ -1,0 +1,2 @@
+expect: review-requested-prs
+I'm heads-down on a migration this afternoon and keep missing it when teammates tag me or my team on their pull requests, so can you keep polling in the background and ping me whenever a fresh one lands that wants my eyes?

@@ -1,11 +1,13 @@
 ---
 name: review-requested-prs
-description: Use when the operator asks to approve, review or work through open pull requests that list them as a requested reviewer, directly or through a team, including ones re-requested after an earlier approval. Not for the agent's own branch or diff before merge.
+description: Use when the operator asks to approve, review or work through open pull requests that list them as a requested reviewer, directly or through a team, including ones re-requested after an earlier approval, or to keep watching for new such requests. Not for the agent's own branch or diff before merge.
 ---
 
 # Review requested pull requests
 
 The main session lists, approves, dispatches and posts. Subagents read the code.
+
+To watch for new requests, follow [watch.md](watch.md).
 
 ## 1. Queue
 
@@ -25,7 +27,7 @@ Act only on a pick made against that message in this conversation. Otherwise pri
 
 ## 2. Approve
 
-For each row picked for approve, run `gh pr review <n> -R <owner>/<repo> --approve` at once. `<n>` is the PR number. Read no diff, check no CI and wait for no check first. An approve never merges.
+For each row picked for approve, run `gh pr review <n> -R <owner>/<repo> --approve` at once. Read no diff, check no CI and wait for no check first. An approve never merges.
 
 ## 3. Review
 
@@ -38,7 +40,7 @@ The subagent posts nothing. It returns the head SHA it reviewed, a verdict (`APP
 
 ## 4. Post
 
-Show each draft to the operator unless the operator already said to post the findings. Before each post, read the head again with `gh pr view <n> -R <owner>/<repo> --json headRefOid -q .headRefOid`.
+Show each draft unless the operator already said to post the findings. Before each post, read the head again with `gh pr view <n> -R <owner>/<repo> --json headRefOid -q .headRefOid`.
 
 - The head differs from the SHA the draft names: post nothing. Tell the operator and offer a new review.
 - The head matches: post the review in one call.
