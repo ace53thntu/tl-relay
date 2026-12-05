@@ -751,6 +751,15 @@ class ParsersTest(unittest.TestCase):
             self.assertEqual(oi.reply_status(text), want, text)
         self.assertIsNone(oi.reply_status("**Status:** done"))
 
+    def test_reply_status_lowercase_token_after_ampersand_or_plus_is_ambiguous(self):
+        for text in ("**Status:** DONE & blocked", "**Status:** DONE + blocked on fixture",
+                     "**Status:** DONE&blocked", "**Status:** DONE & `needs_context`", "**Status:** DONE, & blocked",
+                     "**Status:** DONE → blocked"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE + tests green", "**Status:** DONE & blockers listed in the report",
+                     "**Status:** DONE, blocked on fixture", "**Status:** DONE — blocked on X"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
