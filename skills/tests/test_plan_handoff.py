@@ -199,14 +199,20 @@ class PlanHandoffTest(unittest.TestCase):
             "   | `Final: stopped at the cap …` | Start nothing and write no cap line. Take the open findings from the cap line."
             " From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |\n",
             "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits,"
-            " or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`,"
+            " or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator."
+            " If `git -C <worktree> merge-base --is-ancestor FIX_BASE HEAD` exits non-zero, stop and ask the operator too."
+            " Otherwise run the re-review over `FIX_BASE..HEAD`,"
             " per final-review.md step 7, with the line's findings as findings already reported |\n",
-            "   | None | Follow final-review.md from its top |\n",
+            "   | None, and no line shows an earlier fix wave | Follow final-review.md from its top |\n",
+            "   | None, but a line shows an earlier fix wave | A fix wave may already have run. Stop and ask the operator |\n",
         ]
         for row in rows:
             self.assertIn(row, resuming)
         self.assertLess(resuming.index("6. With no task waiting at the cap"), resuming.index(rows[0]))
         self.assertLess(resuming.index(rows[0]), resuming.index("- These are finding records."))
+        fix_wave = ("- A line shows an earlier fix wave when it starts with `Final`, after any `#` marks and spaces."
+                    " It is no finding record and holds `fix wave` or `fix-wave`, in any case.\n")
+        self.assertIn(rows[-1] + "\n" + fix_wave + "\n- These are finding records.", resuming)
         self.assertIn("- A `Final: pre-existing:` line is a finding record and decides nothing."
                       " Step 7's status lines, `Final: skipped` included, decide the final review.\n", resuming)
         self.assertNotIn("proves the final review ran", resuming)
