@@ -288,5 +288,18 @@ class PlanHandoffTest(unittest.TestCase):
             with self.subTest(path=path.name, text=text[:40]):
                 self.assertIn(text, path.read_text())
 
+    def test_review_tables_route_cannot_verify_items(self):
+        review = (ROOT / "skills/review-change/SKILL.md").read_text()
+        self.assertIn("unclear. |\n| Cannot verify from diff | Follows the caller's own rule for these items when it"
+                      " has one. Otherwise checks each item against the code. A confirmed gap becomes a `scope`"
+                      " finding, and the other rows apply. Reports an item about capped findings to the operator"
+                      " and waits. |\n| Any fix |", review)
+        for name in ("run-plan/", "cannot-verify", "fix-loop"):
+            self.assertNotIn(name, review)
+        loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("    | A `pre-existing` finding | The pre-existing route in step 2 |\n"
+                      "    | A \"Cannot verify from diff\" item | [cannot-verify.md](cannot-verify.md),"
+                      " as in a task review; a confirmed gap joins the open list |\n", loop)
+
 if __name__ == "__main__":
     unittest.main()

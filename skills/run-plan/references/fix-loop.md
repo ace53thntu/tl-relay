@@ -49,6 +49,7 @@ A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap 
     | A new `scope` finding, at any severity | The open list |
     | An observation outside the task's scope | The ledger, as a deferred minor |
     | A `pre-existing` finding | The pre-existing route in step 2 |
+    | A "Cannot verify from diff" item | [cannot-verify.md](cannot-verify.md), as in a task review; a confirmed gap joins the open list |
 
     None of these lengthen the loop.
 12. **Log the round.** X counts the earlier findings, `pre-existing` aside, that `review-change` marks ADDRESSED. Y counts the findings from step 3's fix message that it marks NOT ADDRESSED, plus the findings step 11 sends to the open list. The one-liners name each of them, with `(new)` on those first raised this round.

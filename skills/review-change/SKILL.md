@@ -84,6 +84,7 @@ Severity map: Critical and Important are blocking. Minor is minor. A finding may
 | Minor | Notes it. |
 | `pre-existing` | Lists it in the report to the operator. |
 | Wrong | Answers with the code or test that disproves it, then the technical reason. Asks the reviewer to clarify where the finding is unclear. |
+| Cannot verify from diff | Follows the caller's own rule for these items when it has one. Otherwise checks each item against the code. A confirmed gap becomes a `scope` finding, and the other rows apply. Reports an item about capped findings to the operator and waits. |
 | Any fix | Covers every instance of the same pattern in the files the change touches. |
 | Same pattern outside those files | Reports it. Does not fix it. |
 | Open findings after round 3 | Stops, reports them to the operator, and waits. A rerun of a capped round 3 is still round 3. |
