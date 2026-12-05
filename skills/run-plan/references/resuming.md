@@ -22,8 +22,11 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
    |---|---|
    | `Final: complete …` or `Final: skipped …` | Go to Finish |
    | `Final: stopped at the cap …` | Start nothing and write no cap line. Take the open findings from the cap line. From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |
-   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits, or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator. Otherwise run the re-review over `FIX_BASE..HEAD`, per final-review.md step 7, with the line's findings as findings already reported |
-   | None | Follow final-review.md from its top |
+   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits, or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator. If `git -C <worktree> merge-base --is-ancestor FIX_BASE HEAD` exits non-zero, stop and ask the operator too. Otherwise run the re-review over `FIX_BASE..HEAD`, per final-review.md step 7, with the line's findings as findings already reported |
+   | None, and no line shows an earlier fix wave | Follow final-review.md from its top |
+   | None, but a line shows an earlier fix wave | A fix wave may already have run. Stop and ask the operator |
+
+- A line shows an earlier fix wave when it starts with `Final`, after any `#` marks and spaces. It is no finding record and holds `fix wave` or `fix-wave`, in any case.
 
 - These are finding records. They never change a task's position:
 
