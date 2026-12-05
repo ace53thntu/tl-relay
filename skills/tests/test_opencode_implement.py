@@ -811,6 +811,14 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE and blocked_on fixture", "**Status:** DONE, BLOCKEDX"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_period_and_parenthesis_join_tokens(self):
+        for text in ("**Status:** DONE. BLOCKED", "**Status:** DONE (BLOCKED)", "**Status:** DONE (or BLOCKED on X)",
+                     "**Status:** DONE.BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE.", "**Status:** DONE (see notes)", "**Status:** DONE. Next: tests",
+                     "**Status:** DONE. blocked tests fixed"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
