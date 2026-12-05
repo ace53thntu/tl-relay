@@ -762,7 +762,7 @@ class ParsersTest(unittest.TestCase):
 
     def test_reply_status_hyphen_after_second_token_is_prose(self):
         for text in ("**Status:** DONE + done-criteria met", "**Status:** DONE & blocked-list cleared",
-                     "**Status:** DONE and done-criteria met", "**Status:** DONE, BLOCKED-ish"):
+                     "**Status:** DONE and done-criteria met"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
         for text in ("**Status:** DONE + blocked", "**Status:** DONE and BLOCKED.",
                      "**Status:** DONE, BLOCKED - see X"):
@@ -775,6 +775,26 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE and **see Concerns**", "**Status:** DONE & **tests** green",
                      "**Status:** DONE, *blocked* on fixture"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_second_token_glued_to_a_hyphen_is_ambiguous(self):
+        for text in ("**Status:** DONE, BLOCKED-on fixture", "**Status:** DONE and BLOCKED-- see notes",
+                     "**Status:** DONE, BLOCKED-", "**Status:** DONE, BLOCKED-ish",
+                     "**Status:** DONE -> BLOCKED-on-fixture", "**Status:** DONE & **BLOCKED**-ish",
+                     "**Status:** DONE and blocked-- see notes"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE, blocked-on fixture", "**Status:** DONE & Blocked-list cleared"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_hyphen_glued_to_the_status_token_is_ambiguous(self):
+        for text in ("**Status:** DONE-WITH-CONCERNS", "**Status:** DONE-ish", "**Status:** BLOCKED-on fixture",
+                     "**Status:** `DONE`-WITH-CONCERNS"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text, want in (("**Status:** DONE - all green", "DONE"), ("**Status:** DONE->review next", "DONE"),
+                           ("**Status:** `DONE` - ok", "DONE"), ("**Status:** BLOCKED — no DB", "BLOCKED")):
+            self.assertEqual(oi.reply_status(text), want, text)
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
+            "**Status:** DONE", "**Status:** DONE-WITH-CONCERNS"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
 
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (

@@ -153,7 +153,7 @@ _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")\b(.*)")
 _UPPERCASE_JOINER = "[,;:/—–-]"
 _ANYCASE_JOINER = r"(?:->|=>|[&+→]|\b(?i:and|or|but)\b)"
-_AMBIGUOUS_TAIL = re.compile(r"[`\s]*(?:[|/]|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:" + _UPPERCASE_JOINER + r"\s*[`*]*(?:" + _TOKEN_ALT + r")|" + _ANYCASE_JOINER + r"\s*[`*]*(?i:" + _TOKEN_ALT + r"))(?![\w-])`?)")
+_AMBIGUOUS_TAIL = re.compile(r"`?-\w|[`\s]*(?:[|/]|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")\b|" + _ANYCASE_JOINER + r"\s*[`*]*(?i:" + _TOKEN_ALT + r")(?!\w|-\w))`?)")
 
 
 def _status_lines(text: str) -> list:
