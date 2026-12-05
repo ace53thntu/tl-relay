@@ -59,8 +59,8 @@ def _discard(name: str) -> None:
         pass
 
 
-def poll_once(state: pathlib.Path, rows: List[dict]) -> Optional[dict]:
-    seen = load_seen(state)
+def poll_once(state: pathlib.Path, rows: List[dict], fresh: bool = False) -> Optional[dict]:
+    seen = None if fresh else load_seen(state)
     keys = {pr_key(row) for row in rows}
     new = []
     reported = set()
@@ -82,12 +82,12 @@ def poll_once(state: pathlib.Path, rows: List[dict]) -> Optional[dict]:
 
 
 def search() -> List[dict]:
-    result = subprocess.run(SEARCH_COMMAND, capture_output=True, text=True, check=True, timeout=120)
+    result = subprocess.run(SEARCH_COMMAND, capture_output=True, text=True, encoding="utf-8", check=True, timeout=120)
     return json.loads(result.stdout)
 
 
 def run(state: pathlib.Path, interval: float, rounds: Optional[int] = None, search_fn=search,
-        sleep=time.sleep, out=sys.stdout) -> None:
+        sleep=time.sleep, out=sys.stdout, fresh: bool = False) -> None:
     polled = 0
     while rounds is None or polled < rounds:
         if polled:
@@ -99,13 +99,14 @@ def run(state: pathlib.Path, interval: float, rounds: Optional[int] = None, sear
             _emit({"event": "error", "message": _error_message(exc)}, out)
             continue
         try:
-            event = poll_once(state, rows)
+            event = poll_once(state, rows, fresh)
         except (KeyError, TypeError) as exc:
             _emit({"event": "error", "message": "malformed search row: %r" % exc}, out)
             continue
         except OSError as exc:
             _emit({"event": "error", "message": str(exc)}, out)
             continue
+        fresh = False
         if event is not None:
             _emit(event, out)
 
@@ -125,10 +126,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--state", required=True)
     parser.add_argument("--interval", type=float, default=300.0)
+    parser.add_argument("--fresh", action="store_true")
     args = parser.parse_args(argv)
     if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error("--interval must be a positive finite number")
-    run(pathlib.Path(args.state), args.interval)
+    run(pathlib.Path(args.state), args.interval, fresh=args.fresh)
     return 0
 
 

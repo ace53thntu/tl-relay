@@ -73,6 +73,7 @@ class WatchTest(unittest.TestCase):
             watch.search()
         self.assertEqual(r.call_args.args[0], ["gh", "search", "prs", "--review-requested=@me", "--state=open",
                                                 "--limit", "100", "--json", "repository,number,title,author,url"])
+        self.assertEqual(r.call_args.kwargs["encoding"], "utf-8")
 
     def test_search_uses_timeout_120(self):
         with mock.patch("watch.subprocess.run") as r:
@@ -138,6 +139,19 @@ class WatchTest(unittest.TestCase):
         with mock.patch("watch.run") as r:
             self.assertEqual(watch.main(["--state", str(self.state)]), 0)
         self.assertEqual(r.call_args.args[:2], (self.state, 300.0))
+
+    def test_fresh_first_round_reports_whole_queue(self):
+        watch.save_seen(self.state, {"o/r#1"})
+        out = io.StringIO()
+        watch.run(self.state, 0, rounds=2, search_fn=lambda: [row("o/r", 1)], sleep=lambda s: None, out=out,
+                  fresh=True)
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual([[p["number"] for p in l["prs"]] for l in lines], [[1]])
+
+    def test_main_passes_fresh(self):
+        with mock.patch("watch.run") as r:
+            watch.main(["--state", str(self.state), "--fresh"])
+        self.assertIs(r.call_args.kwargs["fresh"], True)
 
     def test_main_rejects_bad_interval(self):
         for value in ["0", "-5", "nan", "inf"]:
