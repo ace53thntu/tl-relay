@@ -19,11 +19,13 @@ Fill the size and reason columns with `gh pr view <n> -R <owner>/<repo> --json a
 
 Propose approve for a small mechanical change, such as a dependency bump or a typo. Propose review otherwise.
 
-Then stop. The table is the only output until the operator picks by number. A request such as "do what makes sense" is no pick. Read no diff before the pick.
+Print every row in your own chat message, even when a subagent built the table. Then stop. The table is the only output until the operator picks by number. A request such as "do what makes sense" is no pick. Read no diff before the pick.
+
+Act only on a pick made against that message in this conversation. Otherwise print the table and ask for confirmation.
 
 ## 2. Approve
 
-For each number the operator gives an approve, run `gh pr review <n> -R <owner>/<repo> --approve` at once. Read no diff, check no CI and wait for no check first. An approve never merges.
+For each row picked for approve, run `gh pr review <n> -R <owner>/<repo> --approve` at once. `<n>` is the PR number. Read no diff, check no CI and wait for no check first. An approve never merges.
 
 ## 3. Review
 
