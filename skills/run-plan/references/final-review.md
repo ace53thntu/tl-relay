@@ -25,7 +25,7 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 7. **Re-review.** After a fix wave, run exactly one more `review-change` round over the fix range, with the same spec and plan. A capped rerun under [cannot-verify.md](cannot-verify.md) replaces that round and is no second re-review.
 8. For that round, run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE FIX_BASE HEAD` by absolute path. `FIX_BASE` is the head the previous round saw.
 9. Round 1's base stays the merge base.
-10. **Residuals.** Adjudicate what the round reports, and log each decision.
+10. **Residuals.** Adjudicate what the round reports, and log each decision. Settle each "Cannot verify from diff" item per step 5.
 
 | After the re-review | Do |
 |---|---|
