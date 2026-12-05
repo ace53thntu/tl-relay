@@ -301,5 +301,17 @@ class PlanHandoffTest(unittest.TestCase):
                       "    | A \"Cannot verify from diff\" item | [cannot-verify.md](cannot-verify.md),"
                       " as in a task review; a confirmed gap joins the open list |\n", loop)
 
+    def test_review_change_names_the_code_review_cap(self):
+        review = (ROOT / "skills/review-change/SKILL.md").read_text()
+        cap = ("   - At `high`, `/code-review` caps a run at 10 findings by default. A `--max-findings default`"
+               " run that returns 10 or more has returned its finding cap.\n")
+        self.assertIn(cap + "   - If the review returned its finding cap,", review)
+        self.assertIn("| Earlier findings | Each one marked ADDRESSED or NOT ADDRESSED, with evidence. |\n"
+                      "| Finding counts | The number of findings each `/code-review` run returned, or `no run`. |\n", review)
+        self.assertIn("A rerun of a capped round 3 is still round 3. |\n| A first `/code-review` count of 10 or more,"
+                      " with no second count | Treats it as an item about capped findings under Cannot verify"
+                      " from diff. |\n", review)
+        self.assertEqual(review.count("findings may be capped"), 1)
+
 if __name__ == "__main__":
     unittest.main()
