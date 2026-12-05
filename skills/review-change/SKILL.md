@@ -57,6 +57,7 @@ The reviewer judges `pre-existing` against round 1's base. A defect added in an 
 3. The subagent invokes the Skill tool with skill `code-review` and args `high <worktree path> range <base>..<head> --max-findings default`. It also reads the diff file.
    - When `/code-review` is unavailable, the subagent skips the invocation and reviews the diff file itself against [core.md](core.md) and the return contract. With no subagent tool, the main session does this.
    - If `/code-review` has not yet notified completion, the subagent waits. The review runs as a forked background task.
+   - At `high`, `/code-review` caps a run at 10 findings by default. A `--max-findings default` run that returns 10 or more has returned its finding cap.
    - If the review returned its finding cap, the subagent invokes `code-review` again with args `high <worktree path> range <base>..<head> --max-findings all`, waits for it, and reports every finding from both runs.
    - If that rerun fails, the subagent reports the first run's findings and adds `findings may be capped — rerun failed` to Cannot verify.
    - The subagent never edits the worktree.
@@ -75,6 +76,7 @@ Severity map: Critical and Important are blocking. Minor is minor. A finding may
 | Flags | `plan-mandated` when the plan text requires the flagged behavior. `pre-existing` per [core.md](core.md), judged against round 1's base. |
 | Cannot verify from diff | Requirements that sit in unchanged code or span several tasks. |
 | Earlier findings | Each one marked ADDRESSED or NOT ADDRESSED, with evidence. |
+| Finding counts | The number of findings each `/code-review` run returned, or `no run`. |
 
 ## Adjudication and cap
 
@@ -88,6 +90,7 @@ Severity map: Critical and Important are blocking. Minor is minor. A finding may
 | Any fix | Covers every instance of the same pattern in the files the change touches. |
 | Same pattern outside those files | Reports it. Does not fix it. |
 | Open findings after round 3 | Stops, reports them to the operator, and waits. A rerun of a capped round 3 is still round 3. |
+| A first `/code-review` count of 10 or more, with no second count | Treats it as an item about capped findings under Cannot verify from diff. |
 
 ## Rationalizations
 
