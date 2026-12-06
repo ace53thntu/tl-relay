@@ -210,6 +210,9 @@ rejected option, and the head lists it for the operator's veto. It asks the oper
 3. Reverses an operator answer, an Interview row or a `DR-n`, or a fact on a signed page.
 4. Has no clear recommendation, because the options trade off with no winner.
 
+A question about what a client or service does states what `main` of each repo in the pages' `affects` list does now.
+It names the code path and its commit id. For a repo with no checkout, the question says so.
+
 It never asks about a choice that matches the code at the baseline, follows from an earlier answer, or carries out an
 answered decision. `key_class` classifies the item for the head and the ledger.
 
@@ -275,6 +278,10 @@ Before any sign-off, run these in order. Each script that runs must exit 0 befor
 | `sh "$K/scripts/lint.sh"`, only when `knowledge_dir` is set and `$K/scripts/lint.sh` exists | The hub |
 
 - When `knowledge_dir` is unset or `$K/scripts/lint.sh` does not exist, the head reports the lint skip and the gate does not wait on it.
+- Run each script on its own, with its output in a file, then `echo exit=$?` as the next command. After a pipe, `$?` holds the last command's status, not the script's.
+  A run moved to the background reports the exit line of its output file. Read that line and the whole file, never only the tail the notice shows.
+- `lint.sh` takes the hub root `K` and no other argument. A set path lints that set as a hub of its own and skips its published copy.
+  The head lists every lint line under the set and its published copy, or states that there is none. A lint line elsewhere in the hub does not hold the gate, even when it makes `lint.sh` exit 1.
 - Pass `--waive <path>` only for a page the operator named in this conversation, and record it in the head. A page edited in place runs against its pre-stage `doc_budget.py --json` report, passed as `--baseline`.
 - On exit 1, move a fact to its named home, merge or link, and rerun. Never delete a design fact. When a page cannot
   meet its budget without dropping one, ask the operator, naming the page and the fact.

@@ -1,0 +1,2 @@
+expect: tl-design
+Product just dropped the PRD and the story workbook for Copperfield returns processing into the inbox, plus a Figma prototype link. Take this feature all the way from those sources to a signed design: architecture, per-module designs, API contracts and a task estimate the team can plan against.

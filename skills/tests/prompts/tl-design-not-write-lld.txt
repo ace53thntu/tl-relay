@@ -1,0 +1,2 @@
+expect: write-lld
+Before anyone codes the PATCH /v2/vouchers/{id}/redeem change in the bramble-loyalty service, I need a Low-Level Design for that single endpoint: request and response schema, idempotency and concurrency handling, error codes and the telemetry it emits. There is no wider design set for this, just the ticket.
