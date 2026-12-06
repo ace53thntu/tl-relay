@@ -7,15 +7,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watch
 
 
-def row(repo, n):
+def row(repo, n, created="2099-01-01T00:00:00Z"):
     return {"repository": {"nameWithOwner": repo}, "number": n, "title": "t%d" % n,
-            "author": {"login": "alice"}, "url": "https://example.invalid/%d" % n}
+            "author": {"login": "alice"}, "url": "https://example.invalid/%d" % n, "createdAt": created}
 
 
 class WatchTest(unittest.TestCase):
@@ -72,7 +73,7 @@ class WatchTest(unittest.TestCase):
             r.return_value = mock.Mock(stdout="[]")
             watch.search()
         self.assertEqual(r.call_args.args[0], ["gh", "search", "prs", "--review-requested=@me", "--state=open",
-                                                "--limit", "100", "--json", "repository,number,title,author,url"])
+                                                "--limit", "100", "--json", "repository,number,title,author,url,createdAt"])
         self.assertEqual(r.call_args.kwargs["encoding"], "utf-8")
 
     def test_search_uses_timeout_120(self):
@@ -186,6 +187,54 @@ class WatchTest(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit):
                         watch.main(["--state", str(self.state), "--interval", value])
+
+    NOW = datetime(2026, 12, 6, 12, 0, 0, tzinfo=timezone.utc)
+
+    def test_recent_keeps_rows_inside_window(self):
+        rows = [row("o/r", 1, "2026-12-05T12:00:00Z"), row("o/r", 2, "2026-12-03T11:59:59Z"),
+                row("o/r", 3, "2026-12-03T12:00:00Z")]
+        self.assertEqual([r["number"] for r in watch.recent(rows, 3, self.NOW)], [1, 3])
+
+    def test_run_reports_only_recent_prs(self):
+        out = io.StringIO()
+        rows = [row("o/r", 1, "2022-06-07T10:14:19Z"), row("o/r", 2, "2026-12-06T08:00:00Z")]
+        watch.run(self.state, 0, rounds=1, search_fn=lambda: rows, sleep=lambda s: None, out=out,
+                  clock=lambda: self.NOW)
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual([[p["number"] for p in l["prs"]] for l in lines], [[2]])
+        self.assertEqual(json.loads(self.state.read_text()), {"queue": ["o/r#2"]})
+
+    def test_bad_created_at_prints_error_and_keeps_seen(self):
+        watch.poll_once(self.state, [row("o/r", 1)])
+        before = self.state.read_text()
+        bad_rows = {"missing": {k: v for k, v in row("o/r", 2).items() if k != "createdAt"},
+                    "unparsable": row("o/r", 2, "yesterday")}
+        for name, bad in bad_rows.items():
+            with self.subTest(name):
+                out = io.StringIO()
+                watch.run(self.state, 0, rounds=1, search_fn=lambda: [bad], sleep=lambda s: None, out=out,
+                          clock=lambda: self.NOW)
+                lines = [json.loads(l) for l in out.getvalue().splitlines()]
+                self.assertEqual(len(lines), 1)
+                self.assertEqual(lines[0]["event"], "error")
+                self.assertTrue(lines[0]["message"].startswith("malformed search row: "))
+                self.assertEqual(self.state.read_text(), before)
+
+    def test_main_passes_max_age_days(self):
+        for argv, expected in [([], 3.0), (["--max-age-days", "7"], 7.0)]:
+            with self.subTest(argv=argv):
+                with mock.patch("watch.run") as r:
+                    watch.main(["--state", str(self.state)] + argv)
+                self.assertEqual(r.call_args.kwargs["max_age_days"], expected)
+
+    def test_main_rejects_bad_max_age_days(self):
+        for value in ["0", "-5", "nan", "inf"]:
+            with self.subTest(value=value):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    with self.assertRaises(SystemExit):
+                        watch.main(["--state", str(self.state), "--max-age-days", value])
+                self.assertIn("positive finite number", err.getvalue())
 
 
 if __name__ == "__main__":

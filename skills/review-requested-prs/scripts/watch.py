@@ -1,4 +1,5 @@
 import argparse
+import datetime
 import json
 import math
 import os
@@ -11,7 +12,7 @@ from typing import List, Optional, Set
 
 
 SEARCH_COMMAND = ["gh", "search", "prs", "--review-requested=@me", "--state=open",
-                  "--limit", "100", "--json", "repository,number,title,author,url"]
+                  "--limit", "100", "--json", "repository,number,title,author,url,createdAt"]
 
 
 def pr_key(pr: dict) -> str:
@@ -66,6 +67,17 @@ def clear_seen(path: pathlib.Path) -> None:
         pass
 
 
+def recent(rows: List[dict], max_age_days: float, now: datetime.datetime) -> List[dict]:
+    cutoff = now - datetime.timedelta(days=max_age_days)
+    kept = []
+    for row in rows:
+        created = datetime.datetime.strptime(row["createdAt"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc)
+        if created >= cutoff:
+            kept.append(row)
+    return kept
+
+
 def poll_once(state: pathlib.Path, rows: List[dict], fresh: bool = False) -> Optional[dict]:
     seen = None if fresh else load_seen(state)
     keys = {pr_key(row) for row in rows}
@@ -93,8 +105,13 @@ def search() -> List[dict]:
     return json.loads(result.stdout)
 
 
+def _utcnow() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
 def run(state: pathlib.Path, interval: float, rounds: Optional[int] = None, search_fn=search,
-        sleep=time.sleep, out=sys.stdout, fresh: bool = False) -> None:
+        sleep=time.sleep, out=sys.stdout, fresh: bool = False, max_age_days: float = 3.0,
+        clock=_utcnow) -> None:
     if fresh:
         try:
             clear_seen(state)
@@ -111,8 +128,9 @@ def run(state: pathlib.Path, interval: float, rounds: Optional[int] = None, sear
             _emit({"event": "error", "message": _error_message(exc)}, out)
             continue
         try:
+            rows = recent(rows, max_age_days, clock())
             event = poll_once(state, rows, fresh)
-        except (KeyError, TypeError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             _emit({"event": "error", "message": "malformed search row: %r" % exc}, out)
             continue
         except OSError as exc:
@@ -139,10 +157,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--state", required=True)
     parser.add_argument("--interval", type=float, default=300.0)
     parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--max-age-days", type=float, default=3.0)
     args = parser.parse_args(argv)
     if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error("--interval must be a positive finite number")
-    run(pathlib.Path(args.state), args.interval, fresh=args.fresh)
+    if not math.isfinite(args.max_age_days) or args.max_age_days <= 0:
+        parser.error("--max-age-days must be a positive finite number")
+    run(pathlib.Path(args.state), args.interval, fresh=args.fresh, max_age_days=args.max_age_days)
     return 0
 
 
