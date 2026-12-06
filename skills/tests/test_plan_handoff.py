@@ -210,8 +210,9 @@ class PlanHandoffTest(unittest.TestCase):
             self.assertIn(row, resuming)
         self.assertLess(resuming.index("6. With no task waiting at the cap"), resuming.index(rows[0]))
         self.assertLess(resuming.index(rows[0]), resuming.index("- These are finding records."))
-        fix_wave = ("- A line shows an earlier fix wave when it starts with `Final`, after any `#` marks and spaces."
-                    " It is no finding record and holds `fix wave` or `fix-wave`, in any case.\n")
+        fix_wave = ("- A line shows an earlier fix wave when it starts with `Final`."
+                    " Leading `#`, `-`, `*` or `>` marks and spaces do not count."
+                    " It is no finding record and holds `fix wave`, `fix-wave` or `fixwave`, ignoring letter case.\n")
         self.assertIn(rows[-1] + "\n" + fix_wave + "\n- These are finding records.", resuming)
         self.assertIn("- A `Final: pre-existing:` line is a finding record and decides nothing."
                       " Step 7's status lines, `Final: skipped` included, decide the final review.\n", resuming)
