@@ -59,6 +59,13 @@ def _discard(name: str) -> None:
         pass
 
 
+def clear_seen(path: pathlib.Path) -> None:
+    try:
+        os.unlink(str(path))
+    except FileNotFoundError:
+        pass
+
+
 def poll_once(state: pathlib.Path, rows: List[dict], fresh: bool = False) -> Optional[dict]:
     seen = None if fresh else load_seen(state)
     keys = {pr_key(row) for row in rows}
@@ -88,6 +95,11 @@ def search() -> List[dict]:
 
 def run(state: pathlib.Path, interval: float, rounds: Optional[int] = None, search_fn=search,
         sleep=time.sleep, out=sys.stdout, fresh: bool = False) -> None:
+    if fresh:
+        try:
+            clear_seen(state)
+        except OSError as exc:
+            _emit({"event": "error", "message": str(exc)}, out)
     polled = 0
     while rounds is None or polled < rounds:
         if polled:

@@ -153,6 +153,33 @@ class WatchTest(unittest.TestCase):
             watch.main(["--state", str(self.state), "--fresh"])
         self.assertIs(r.call_args.kwargs["fresh"], True)
 
+    def test_fresh_start_survives_failed_rounds_and_rearm(self):
+        watch.save_seen(self.state, {"o/r#1"})
+        def boom():
+            raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 502")
+        watch.run(self.state, 0, rounds=2, search_fn=boom, sleep=lambda s: None, out=io.StringIO(), fresh=True)
+        self.assertFalse(self.state.exists())
+        out = io.StringIO()
+        watch.run(self.state, 0, rounds=1, search_fn=lambda: [row("o/r", 1)], sleep=lambda s: None, out=out)
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual([[p["number"] for p in l["prs"]] for l in lines], [[1]])
+
+    def test_fresh_with_missing_seen_is_no_error(self):
+        out = io.StringIO()
+        watch.run(self.state, 0, rounds=1, search_fn=lambda: [], sleep=lambda s: None, out=out, fresh=True)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_fresh_delete_failure_prints_error_and_keeps_polling(self):
+        watch.save_seen(self.state, {"o/r#1"})
+        out = io.StringIO()
+        with mock.patch("watch.os.unlink", side_effect=PermissionError("denied")):
+            watch.run(self.state, 0, rounds=1, search_fn=lambda: [row("o/r", 1)], sleep=lambda s: None, out=out,
+                      fresh=True)
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual(lines[0], {"event": "error", "message": "denied"})
+        self.assertEqual([p["number"] for p in lines[1]["prs"]], [1])
+        self.assertEqual(len(lines), 2)
+
     def test_main_rejects_bad_interval(self):
         for value in ["0", "-5", "nan", "inf"]:
             with self.subTest(value=value):
