@@ -916,6 +916,13 @@ class ParsersTest(unittest.TestCase):
         self.assertEqual(oi.final_text(out), "**Status:** BLOCKED因为缺少DB")
         self.assertIsNone(oi.reply_status(oi.final_text(out)))
 
+    def test_reply_status_lowercase_token_glued_to_cjk_text_is_ambiguous(self):
+        for text in ("**Status:** DONE and blocked因为缺少", "**Status:** DONE＆blocked完成",
+                     "**Status:** DONE or needs_context文件", "**Status:** DONE and blockedé"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE and doneness", "**Status:** DONE, blocked因为缺少", "**Status:** DONE and 完成"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
