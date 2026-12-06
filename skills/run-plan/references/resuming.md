@@ -39,6 +39,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
   OpenCode cleanup failed:
   ```
 
+- From step 3 on, match each ledger line after skipping its leading `#`, `-`, `*` or `>` marks and spaces.
 - `OpenCode session:` and `OpenCode session deleted:` lines are finding records: skipped when finding a task's status line.
 - On resume, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`. If the plan is complete or stopped, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
 - A `Final: pre-existing:` line is a finding record and decides nothing. Step 7's status lines, `Final: skipped` included, decide the final review.

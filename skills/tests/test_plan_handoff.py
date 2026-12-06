@@ -325,5 +325,11 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("10. **Residuals.** Adjudicate what the round reports, and log each decision."
                       " Settle each \"Cannot verify from diff\" item per [cannot-verify.md](cannot-verify.md).\n", final)
 
+    def test_resume_matches_ledger_lines_after_leading_marks(self):
+        resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
+        self.assertIn("  ```\n\n- From step 3 on, match each ledger line after skipping its leading"
+                      " `#`, `-`, `*` or `>` marks and spaces.\n"
+                      "- `OpenCode session:` and `OpenCode session deleted:` lines are finding records", resuming)
+
 if __name__ == "__main__":
     unittest.main()
