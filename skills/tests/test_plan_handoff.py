@@ -39,6 +39,7 @@ class PlanHandoffTest(unittest.TestCase):
         text = (ROOT / "skills/run-plan/references/final-review.md").read_text()
         self.assertIn("rm -rf <workspace>", text)
         self.assertIn("When the ledger header holds `Keep workspace`, skip the delete.", text)
+        self.assertIn("skip the delete. Find that note per Setup step 5 of `SKILL.md`. The caller reads", text)
         self.assertIn("The caller reads the ledger there and removes the workspace.", text)
 
     def test_resume_adds_missing_caller_notes(self):
