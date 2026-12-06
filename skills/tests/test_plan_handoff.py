@@ -50,7 +50,8 @@ class PlanHandoffTest(unittest.TestCase):
         text = (ROOT / "skills/run-plan/SKILL.md").read_text()
         self.assertIn("Header notes start at line 2.", text)
         self.assertIn("The first blank line ends the header; with no notes, line 2 is that blank line.", text)
-        self.assertIn("Write each caller note there, and find each later by its prefix.", text)
+        self.assertIn("Write each caller note there. Find each header note later by its prefix,"
+                      " after skipping leading `#`, `-`, `*` or `>` marks and spaces.\n", text)
         self.assertIn("then write `Own plan gate: ran` in the ledger header.", text)
 
     def test_resume_keeps_the_gate_and_keep_workspace_notes_current(self):
