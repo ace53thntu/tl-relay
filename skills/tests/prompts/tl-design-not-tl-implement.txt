@@ -1,0 +1,2 @@
+expect: tl-implement
+The Copperfield returns design is signed off and its breakdown is published. Pick up row RT-3.2, the refund-adjustment task, and build it through to a pull request against the returns service.
