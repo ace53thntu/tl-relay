@@ -947,6 +947,14 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE and blocked-on x", "**Status:** DONE and doneness"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_spaced_cjk_conjunctions_join_tokens(self):
+        for text in ("**Status:** DONE 和 BLOCKED", "**Status:** DONE および BLOCKED", "**Status:** DONE 或 blocked",
+                     "**Status:** DONE 但是 NEEDS_CONTEXT", "**Status:** DONE、或者 BLOCKED", "**Status:** DONE 与 BLOCKED",
+                     "**Status:** DONE 以及 BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE 和测试", "**Status:** DONE 及び 完成", "**Status:** DONE 但 all green"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
