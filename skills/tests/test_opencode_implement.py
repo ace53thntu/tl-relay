@@ -891,6 +891,14 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE「完成」", "**Status:** DONE【PR #3】", "**Status:** DONE「blocked」"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_quotes_and_full_width_marks_after_a_dash_are_ambiguous(self):
+        for text in ('**Status:** DONE-"', "**Status:** DONE-'", "**Status:** DONE—。", "**Status:** DONE—，",
+                     "**Status:** DONE —”", "**Status:** DONE-」"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ('**Status:** DONE -"all green"', "**Status:** DONE—see notes", "**Status:** DONE -(all green)",
+                     "**Status:** DONE -✅"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
