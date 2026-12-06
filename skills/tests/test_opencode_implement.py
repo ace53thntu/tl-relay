@@ -899,6 +899,23 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE -✅"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_token_glued_to_non_ascii_text_is_ambiguous(self):
+        for text in ("**Status:** DONE\n**Status:** BLOCKED因为缺少DB", "**Status:** BLOCKED因为缺少DB",
+                     "**Status:** DONE\n**Status:** NEEDS_CONTEXT缺少文件", "**Status:** DONE\n**Status:** BLOCKEDé",
+                     "**Status:** DONE\n**Status:** DONE２", "**Status:** DONE\n`**Status:** BLOCKED因为`"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text, want in (("**Status:** DONE\n**Status:** DONEX", "DONE"),
+                           ("**Status:** DONE\n**Status:** BLOCKED_x", "DONE"),
+                           ("**Status:** BLOCKED，因为缺少DB", "BLOCKED"),
+                           ("**Status:** DONE_WITH_CONCERNS：测试", "DONE_WITH_CONCERNS")):
+            self.assertEqual(oi.reply_status(text), want, text)
+
+    def test_final_text_never_falls_back_past_a_token_glued_to_cjk_text(self):
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
+            "**Status:** DONE", "**Status:** BLOCKED因为缺少DB"))
+        self.assertEqual(oi.final_text(out), "**Status:** BLOCKED因为缺少DB")
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
