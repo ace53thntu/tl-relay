@@ -1,4 +1,5 @@
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -332,6 +333,28 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("  ```\n\n- From step 3 on, match each ledger line after skipping its leading"
                       " `#`, `-`, `*` or `>` marks and spaces.\n"
                       "- `OpenCode session:` and `OpenCode session deleted:` lines are finding records", resuming)
+
+    def test_skill_md_step_citations_land_on_their_steps(self):
+        run_plan = ROOT / "skills/run-plan"
+        skill = (run_plan / "SKILL.md").read_text()
+        setup_steps = {5: "New ledger", 9: "Plan gate"}
+        loop_steps = {1: "Dispatch", 2: "Read the status", 3: "Task review", 5: "Complete the task"}
+        setup_cited, prefix_cited, suffix_cited = set(), set(), set()
+        for doc in [run_plan / "SKILL.md"] + sorted((run_plan / "references").glob("*.md")):
+            text = doc.read_text()
+            self.assertEqual(re.findall(r"SKILL\.md step \d+", text), [], doc.name)
+            setup_cited.update(int(n) for n in re.findall(r"Setup step (\d+)", text))
+            prefix_cited.update(int(n) for n in re.findall(r"SKILL\.md Step (\d+)", text))
+            suffix_cited.update(int(n) for n in re.findall(r"Step (\d+) of `SKILL\.md`", text))
+        self.assertTrue(setup_cited, "no 'Setup step N' citation found")
+        self.assertTrue(prefix_cited, "no 'SKILL.md Step N' citation found")
+        self.assertTrue(suffix_cited, "no 'Step N of `SKILL.md`' citation found")
+        for n in setup_cited:
+            self.assertIn(n, setup_steps, f"Setup step {n}")
+            self.assertRegex(skill, rf"(?m)^{n}\. \*\*{re.escape(setup_steps[n])}\.\*\*", f"Setup step {n}")
+        for n in prefix_cited | suffix_cited:
+            self.assertIn(n, loop_steps, f"Step {n}")
+            self.assertIn(f"\n### Step {n} — {loop_steps[n]}\n", skill, f"Step {n}")
 
 if __name__ == "__main__":
     unittest.main()
