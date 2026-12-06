@@ -851,6 +851,15 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE `x`"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_full_width_punctuation_joins_tokens(self):
+        for text in ("**Status:** DONE？BLOCKED", "**Status:** DONE，BLOCKED", "**Status:** DONE；NEEDS_CONTEXT",
+                     "**Status:** DONE。BLOCKED", "**Status:** DONE！BLOCKED", "**Status:** DONE［BLOCKED］",
+                     "**Status:** DONE、BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE。下一步", "**Status:** DONE，测试通过", "**Status:** DONE！All green",
+                     "**Status:** DONE？ok"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
