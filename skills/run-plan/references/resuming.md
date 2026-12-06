@@ -26,7 +26,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
    | None, and no line shows an earlier fix wave | Follow final-review.md from its top |
    | None, but a line shows an earlier fix wave | A fix wave may already have run. Stop and ask the operator |
 
-- A line shows an earlier fix wave when it starts with `Final`, after any `#` marks and spaces. It is no finding record and holds `fix wave` or `fix-wave`, in any case.
+- A line shows an earlier fix wave when it starts with `Final`. Leading `#`, `-`, `*` or `>` marks and spaces do not count. It is no finding record and holds `fix wave`, `fix-wave` or `fixwave`, ignoring letter case.
 
 - These are finding records. They never change a task's position:
 
