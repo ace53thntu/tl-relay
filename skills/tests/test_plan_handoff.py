@@ -356,5 +356,9 @@ class PlanHandoffTest(unittest.TestCase):
             self.assertIn(n, loop_steps, f"Step {n}")
             self.assertIn(f"\n### Step {n} — {loop_steps[n]}\n", skill, f"Step {n}")
 
+    def test_design_doc_skip_names_its_task_loop_step(self):
+        text = (ROOT / "skills/run-plan/SKILL.md").read_text()
+        self.assertIn("| DONE | In the design-doc lane, skip to Step 5 — Complete the task. Otherwise run", text)
+
 if __name__ == "__main__":
     unittest.main()
