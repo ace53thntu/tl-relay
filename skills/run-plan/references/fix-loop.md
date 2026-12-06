@@ -32,7 +32,7 @@ A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap 
 2. **Divert.** Three kinds of finding skip the loop entirely:
    - **Minor, unless it is `scope`.** Log it on discovery as `Task <N>: minor (deferred): <one-liner>`. Later, the final whole-branch review triages that list before merge. When final-review.md's one-task skip applies, you triage it instead, with one `Ruling:` line per minor. Nobody reads an un-triaged roll-up, which makes it a silent discard.
    - **`plan-mandated`, or in conflict with the plan text.** You rule; the spec outranks the plan text. The ruling enters the ledger before any action.
-   - **`pre-existing`.** It keeps its severity and never blocks, Minor or not. Record it once, per SKILL.md step 5, in the round that first reports it. It gets no `minor (deferred)` line and appears in no fix message.
+   - **`pre-existing`.** It keeps its severity and never blocks, Minor or not. Record it once, per SKILL.md Step 5, in the round that first reports it. It gets no `minor (deferred)` line and appears in no fix message.
 3. **Send the fix message.** Everything left goes in it, plus the instance rule: fix every instance of the same pattern within the files the task touches. Outside those files, the fixer lists instances in its report and leaves them unfixed.
 4. **Name tests.** The message names each covering test file. For a one-line fix those files are enough.
 5. **For an escalated fixer, add three things:** the brief path, the report-file path and the open findings.
