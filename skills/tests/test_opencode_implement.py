@@ -1076,6 +1076,17 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE\tall green"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_more_status_header_shapes_are_ambiguous(self):
+        for header in ("1. **Status:**", "+ **Status:**", "• **Status:**", "- > **Status:**", "**Status:", "**Status :**",
+                       "__Status:__", "*Status:*", "Status:", "## Status:", "✱✱Status:✱✱",
+                       "٭٭Status:٭٭", "⋆⋆Status:⋆⋆", "**Status∶**"):
+            self.assertIsNone(oi.reply_status("**Status:** DONE\n" + header + " BLOCKED"), header)
+        self.assertIsNone(oi.reply_status("**Status:** DONE\n**Status:** blocked"))
+        for text in ("**Status:** DONE\nBuild status: blocked", "**Status:** DONE\n## Status", "Status: BLOCKED\n**Status:** DONE"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+        for line in ("**Status:** DONE", "  - `**Status:** BLOCKED` x", "* **Status:**NEEDS_CONTEXT", "**Status:** `DONE_WITH_CONCERNS`"):
+            self.assertTrue(oi._STATUS_LINE.fullmatch(line) and oi._STATUS_HEADER.fullmatch(line), line)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
