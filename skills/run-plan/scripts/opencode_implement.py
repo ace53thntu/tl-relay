@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from typing import Mapping, Sequence
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
@@ -151,9 +152,9 @@ def final_text(stdout: str) -> str:
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")(?![A-Za-z0-9])(.*)")
-_UPPERCASE_JOINER = r"[,;:/—–.(?!…\[（，；：／？！［。、「『【《〈〔〖〘〚｛｟｢{\"'“‘„‚＂＇«‹»”’›〝‟‛-]"
-_ANYCASE_JOINER = r"(?:->|=>|[&+→＆＋]|\b(?i:and|or|but)\b|或者|但是|并且|並且|および|または|及び|又は|和|与|與|以及|及|或|但)"
-_AMBIGUOUS_TAIL = re.compile(r"[`*]*_|[`\"'”’“‘＂＇«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐‑]+\w|[-‐‑–—]+[\s.,;:!?)）\]…`*\"'”’。，；：！？、］」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐‑_–—])|[`\s]*(?:[|/｜]|(?:[*_~]+[`\"'“‘„‚＂＇«‹»”’›〝‟‛]?|(?<=`))(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-‐‑_][A-Za-z0-9])|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|(?:" + _ANYCASE_JOINER + r"\s*[`*\"'“‘„‚＂＇«‹»”’›〝‟‛]*|[\"'“‘„‚＂＇«‹»”’›〝‟‛])(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
+_UPPERCASE_JOINER = r"[,;:/—–.(?!…\[。、「『【《〈〔〖〘〚⦅{\"'“‘„‚«‹»”’›〝‟‛-]"
+_ANYCASE_JOINER = r"(?:->|=>|[&+→]|\b(?i:and|or|but)\b|或者|但是|并且|並且|および|または|及び|又は|和|与|與|以及|及|或|但)"
+_AMBIGUOUS_TAIL = re.compile(r"[`*]*_|[`\"'”’“‘«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐]+\w|[-‐–—]+[\s.,;:!?)\]…`*\"'”’。、」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐_–—])|[`\s]*(?:[|/]|(?:[*_~]+[`\"'“‘„‚«‹»”’›〝‟‛]?|(?<=`))(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-‐_][A-Za-z0-9])|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|(?:" + _ANYCASE_JOINER + r"\s*[`*\"'“‘„‚«‹»”’›〝‟‛]*|[\"'“‘„‚«‹»”’›〝‟‛])(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
 
 
 def _status_lines(text: str) -> list:
@@ -161,9 +162,20 @@ def _status_lines(text: str) -> list:
     return [match for match in matches if match]
 
 
+def _fold_tail(tail: str) -> str:
+    if tail.isascii():
+        return tail
+    folds = {}
+    for char in set(tail):
+        folded = unicodedata.normalize("NFKC", char)
+        if len(folded) == 1 and folded != char and not char.isalnum() and not folded.isalnum() and folded not in "-_":
+            folds[ord(char)] = folded
+    return tail.translate(folds)
+
+
 def reply_status(text: str) -> str | None:
     lines = _status_lines(text)
-    if not lines or _AMBIGUOUS_TAIL.match(lines[-1].group(2)):
+    if not lines or _AMBIGUOUS_TAIL.match(_fold_tail(lines[-1].group(2))):
         return None
     return lines[-1].group(1)
 
