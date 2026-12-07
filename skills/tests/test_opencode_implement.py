@@ -1015,6 +1015,16 @@ class ParsersTest(unittest.TestCase):
         for pattern in (oi._UPPERCASE_JOINER, oi._ANYCASE_JOINER, oi._AMBIGUOUS_TAIL.pattern):
             self.assertEqual([char for char in pattern if oi._fold_tail(char) != char], [], pattern)
 
+    def test_reply_status_full_width_status_header_is_ambiguous(self):
+        for text in ("**Status:** DONE\n＊＊Status：＊＊ BLOCKED", "＊＊Status：＊＊ DONE", "**Status:** DONE\n**Status：** BLOCKED",
+                     "**Status:** DONE\n- ＊＊Status:＊＊ BLOCKED", "**Status:** DONE\n**Status:** ＢＬＯＣＫＥＤ",
+                     "**Status:** DONE\n＊＊Ｓｔａｔｕｓ：＊＊ ＢＬＯＣＫＥＤ"):
+            self.assertIsNone(oi.reply_status(text), text)
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in ("**Status:** DONE", "＊＊Status：＊＊ BLOCKED"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+        for text in ("＊＊Status：＊＊ BLOCKED\n**Status:** DONE", "**Status:** DONE，测试通过"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
