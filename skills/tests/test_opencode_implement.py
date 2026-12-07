@@ -1012,7 +1012,7 @@ class ParsersTest(unittest.TestCase):
             self.assertIsNone(oi.reply_status(text), text)
 
     def test_status_patterns_hold_no_foldable_characters(self):
-        for pattern in (oi._UPPERCASE_JOINER, oi._ANYCASE_JOINER, oi._AMBIGUOUS_TAIL.pattern):
+        for pattern in (oi._STATUS_HEADER.pattern, oi._UPPERCASE_JOINER, oi._ANYCASE_JOINER, oi._AMBIGUOUS_TAIL.pattern):
             self.assertEqual([char for char in pattern if oi._fold_tail(char) != char], [], pattern)
 
     def test_reply_status_full_width_status_header_is_ambiguous(self):
@@ -1041,6 +1041,15 @@ class ParsersTest(unittest.TestCase):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in ("**Status:** DONE", "\ufeff**Status:** BLOCKED"))
         self.assertIsNone(oi.reply_status(oi.final_text(out)))
         for text in ("**Status:** DONE\u200b", "**Status:** DONE\u2060 all green", "\u200b**Status:** BLOCKED\n**Status:** DONE"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_status_header_variants_are_ambiguous(self):
+        for text in ("**Status:** DONE\n> **Status:** BLOCKED", "**Status:** DONE\n**Status**: BLOCKED", "**Status:** DONE\n**STATUS:** BLOCKED",
+                     "**Status:** DONE\n∗∗Status:∗∗ BLOCKED", "**Status:** DONE\n⁎⁎Status:⁎⁎ BLOCKED", "> **Status:** DONE"):
+            self.assertIsNone(oi.reply_status(text), text)
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in ("**Status:** DONE", "> **Status:** BLOCKED"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+        for text in ("> **Status:** BLOCKED\n**Status:** DONE", "**Status:** DONE\n| Status | **Status:** BLOCKED |"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
