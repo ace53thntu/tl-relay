@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-from typing import Mapping, Sequence
+from typing import Iterator, Mapping, Sequence
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 
@@ -154,11 +154,11 @@ _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")(?![A-Za-z0-9])(.*)")
 _UPPERCASE_JOINER = r"[,;:/—–.(?!…\[。、「『【《〈〔〖〘〚⦅{\"'“‘„‚«‹»”’›〝‟‛-]"
 _ANYCASE_JOINER = r"(?:->|=>|[&+→]|\b(?i:and|or|but)\b|或者|但是|并且|並且|および|または|及び|又は|和|与|與|以及|及|或|但)"
-_AMBIGUOUS_TAIL = re.compile(r"[`*]*_|[`\"'”’“‘«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐]+\w|[-‐–—]+[\s.,;:!?)\]…`*\"'”’。、」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐_–—])|[`\s]*(?:[|/]|(?:[*_~]+[`\"'“‘„‚«‹»”’›〝‟‛]?|(?<=`))(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-‐_][A-Za-z0-9])|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|(?:" + _ANYCASE_JOINER + r"\s*[`*\"'“‘„‚«‹»”’›〝‟‛]*|[\"'“‘„‚«‹»”’›〝‟‛])(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
+_AMBIGUOUS_TAIL = re.compile(r"[A-Za-z0-9]|[`*]*_|[`\"'”’“‘«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐]+\w|[-‐–—]+[\s.,;:!?)\]…`*\"'”’。、」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐_–—])|[`\s]*(?:[|/]|(?:[*_~]+[`\"'“‘„‚«‹»”’›〝‟‛]?|(?<=`))(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-‐_][A-Za-z0-9])|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|(?:" + _ANYCASE_JOINER + r"\s*[`*\"'“‘„‚«‹»”’›〝‟‛]*|[\"'“‘„‚«‹»”’›〝‟‛])(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
 
 
 def _status_lines(text: str) -> list:
-    return [line for line in text.splitlines() if _STATUS_LINE.fullmatch(_fold_tail(line)) or _STATUS_LINE.fullmatch(_nfkc(line))]
+    return [line for line in text.splitlines() if any(_STATUS_LINE.fullmatch(form) for form in _variants(line))]
 
 
 def _fold_tail(tail: str) -> str:
@@ -178,14 +178,32 @@ def _nfkc(text: str) -> str:
     return text.translate({ord(char): unicodedata.normalize("NFKC", char) for char in set(text)})
 
 
+def _strip_format(text: str) -> str:
+    if text.isascii():
+        return text
+    return text.translate({ord(char): None for char in set(text) if unicodedata.category(char) == "Cf"})
+
+
+def _variants(text: str) -> Iterator[str]:
+    folded = _fold_tail(text)
+    yield folded
+    stripped = _strip_format(folded)
+    if stripped != folded:
+        yield stripped
+    normal = _nfkc(text)
+    if normal != folded:
+        yield normal
+        stripped_normal = _strip_format(normal)
+        if stripped_normal != normal:
+            yield stripped_normal
+
+
 def reply_status(text: str) -> str | None:
     lines = _status_lines(text)
     match = _STATUS_LINE.fullmatch(lines[-1]) if lines else None
     if not match:
         return None
-    folded = _fold_tail(match.group(2))
-    normal = _nfkc(match.group(2))
-    if _AMBIGUOUS_TAIL.match(folded) or (normal != folded and _AMBIGUOUS_TAIL.match(normal)):
+    if any(_AMBIGUOUS_TAIL.match(form) for form in _variants(match.group(2))):
         return None
     return match.group(1)
 

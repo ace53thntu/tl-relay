@@ -1032,6 +1032,17 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE ‼ all green", "**Status:** DONE ™ notes", "**Status:** DONE－ see notes"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_format_characters_are_stripped_before_matching(self):
+        for text in ("**Status:** DONE\u2060_WITH_CONCERNS", "**Status:** DONE\u200b_WITH_CONCERNS", "**Status:** DONE,\u200bBLOCKED",
+                     "**Status:** DONE\n\u200b**Status:** BLOCKED", "**Status:** DONE\n\ufeff**Status:** BLOCKED",
+                     "**Status:** DONE\n**Status:**\u200b BLOCKED", "**Status:** DONE\n**Sta\u00adtus:** BLOCKED",
+                     "**Status:** DONE\u200bBLOCKED", "**Status:** DONE\u2060BLOCKED", "**Status:** DONE\u2060WITH_CONCERNS"):
+            self.assertIsNone(oi.reply_status(text), text)
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in ("**Status:** DONE", "\ufeff**Status:** BLOCKED"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+        for text in ("**Status:** DONE\u200b", "**Status:** DONE\u2060 all green", "\u200b**Status:** BLOCKED\n**Status:** DONE"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
