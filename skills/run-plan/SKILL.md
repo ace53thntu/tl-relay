@@ -24,7 +24,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
 5. A plan so broken that each possible next step is a guess.
 6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).
-7. A resumed final review whose fix-wave state neither the ledger nor git settles.
+7. A resumed fix round or final review whose state neither the ledger nor git settles.
 
 | Condition | Action |
 |---|---|
