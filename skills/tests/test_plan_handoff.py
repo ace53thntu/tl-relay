@@ -174,7 +174,7 @@ class PlanHandoffTest(unittest.TestCase):
             ' to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |'))
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         self.assertIn("Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say.", resuming)
-        self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. Otherwise start fix round 2.", resuming)
+        self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> merge-base --is-ancestor <b7> HEAD` exits non-zero, stop and ask the operator under condition 7. If `git -C <worktree> rev-list --merges <b7>..HEAD` prints a commit, stop and ask the operator under condition 7. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. Otherwise start fix round 2.", resuming)
         self.assertNotIn("write the cap line, report to the operator and wait", resuming)
 
     def test_the_final_review_leaves_status_lines_a_resume_reads(self):
@@ -282,7 +282,7 @@ class PlanHandoffTest(unittest.TestCase):
         plan = (ROOT / "skills/run-plan/SKILL.md").read_text()
         self.assertIn("5. A plan so broken that each possible next step is a guess.\n"
                       "6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).\n"
-                      "7. A resumed final review whose fix-wave state neither the ledger nor git settles.\n", plan)
+                      "7. A resumed fix round or final review whose state neither the ledger nor git settles.\n", plan)
         self.assertIn("| 1, 2, 3, 5, 6 or 7 | Stop and ask the operator |\n", plan)
         self.assertIn("Stops 1, 2, 3, 5, 6 and 7 that wait for the operator and then continue do not clean up.\n", plan)
 
