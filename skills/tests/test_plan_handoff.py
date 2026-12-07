@@ -174,8 +174,20 @@ class PlanHandoffTest(unittest.TestCase):
             ' to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |'))
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         self.assertIn("Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say.", resuming)
-        self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> merge-base --is-ancestor <b7> HEAD` exits non-zero, stop and ask the operator under condition 7. If `git -C <worktree> rev-list --merges <b7>..HEAD` prints a commit, stop and ask the operator under condition 7. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. Otherwise start fix round 2.", resuming)
+        self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> merge-base --is-ancestor <b7> HEAD` exits non-zero, stop and ask the operator under condition 7. If `git -C <worktree> rev-list --merges <b7>..HEAD` prints a commit, stop and ask the operator under condition 7. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. Otherwise, stop and ask the operator under condition 7 if a `Task <N>: fix round 2 dispatched` line follows the round 1 line. In a batch, any task's marker counts. Without one, start fix round 2.", resuming)
         self.assertNotIn("write the cap line, report to the operator and wait", resuming)
+
+    def test_fix_round_2_leaves_a_marker_a_resume_reads(self):
+        fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("leaves them unfixed. Before any round 2 fixer starts, fresh or escalated included, write"
+                      " `Task <N>: fix round 2 dispatched (FIX_BASE <b7>)`."
+                      " `<b7>` comes from round 1's `fix round 1/2` line."
+                      " A batch writes the marker for each of its tasks.\n", fix_loop)
+        self.assertIn("# before any round 2 fixer starts:\nTask <N>: fix round 2 dispatched (FIX_BASE <b7>)\n"
+                      "# after each fix round R:\n", fix_loop)
+        resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
+        records = resuming.split("These are finding records")[1].split("```")[1]
+        self.assertIn("  OpenCode cleanup failed:\n  fix round 2 dispatched\n", records)
 
     def test_the_final_review_leaves_status_lines_a_resume_reads(self):
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
