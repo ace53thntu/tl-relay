@@ -194,6 +194,7 @@ exits non-zero. `BLOCKED` means a question is open. When a head is both `FAIL` a
   A `plan-gate.md` or `fixes.md` decision line reads `Decision: [<key_class>] <choice> — rejected: <option> — <why>`.
   For a ledger `Ruling: [<key_class>]` line, the head takes the rejected option from its `<why>`.
 - `## Known gaps` lists `env-only` rows and `minor` Temporal findings. It also lists the skip notes and the Temporal review answer; it reads them from the `run-state.md` fields `skips:` and `temporal_review:`. It lists the ledger's `minor (deferred)` and `pre-existing:` lines.
+- The head matches each ledger line after skipping its leading `#`, `-`, `*` or `>` marks and spaces.
 - `## Test evidence` lists each command run after the last commit and its result line.
 - A step 4 ruling that meets an Ask-rule trigger blocks the gate until the operator answers it. The head reads `BLOCKED`.
 - When the operator answers, an answer that needs a code change becomes a blocking item, and the run returns to step 6.

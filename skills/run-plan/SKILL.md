@@ -137,6 +137,7 @@ Invoke every script this page names by absolute path, from the working tree runn
 Each plan owns one directory under `<runtime>/plan-runs/`.
 In this skill, `<workspace>` is the directory `sdd-workspace` prints, not the workspace name of config.md.
 Ledger, briefs, reports and review packages all live there.
+Every ledger lookup skips leading `#`, `-`, `*` or `>` marks and spaces on each line after the ledger's first.
 
 Todos alone vanish at compaction, along with conversation memory.
 Compaction is behind the worst failure on record: controllers that kept no ledger sent completed tasks out to implementers a second time.
