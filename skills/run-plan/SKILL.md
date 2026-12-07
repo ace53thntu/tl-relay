@@ -208,7 +208,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 | Implementer returns | You do |
 |---|---|
-| DONE | In the design-doc lane, skip to step 5. Otherwise run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE BASE HEAD` and give `review-change` the unique path it prints. |
+| DONE | In the design-doc lane, skip to Step 5 — Complete the task. Otherwise run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE BASE HEAD` and give `review-change` the unique path it prints. |
 | DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED | Follow [references/handling-reports.md](references/handling-reports.md), on every occurrence |
 | OpenCode exit 0 | Read the printed reply like a subagent reply, then follow the rows above |
 | OpenCode exit 2 | A plan or usage defect (relative path, empty task, glob characters in a path). A run before an attempt started (attempt 1's first run: no `--session`, k=1) ran nothing. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup. Then dispatch Sonnet. A run after an attempt started carries `--session` or is k=2. That covers a fix round, a NEEDS_CONTEXT resume and attempt 2. Its exit 2 is an attempt failure. Follow the failure and fallback rules in handling-reports.md, reset included |
