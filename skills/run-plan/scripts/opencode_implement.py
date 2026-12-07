@@ -181,7 +181,11 @@ def _nfkc(text: str) -> str:
 def reply_status(text: str) -> str | None:
     lines = _status_lines(text)
     match = _STATUS_LINE.fullmatch(lines[-1]) if lines else None
-    if not match or _AMBIGUOUS_TAIL.match(_fold_tail(match.group(2))):
+    if not match:
+        return None
+    folded = _fold_tail(match.group(2))
+    normal = _nfkc(match.group(2))
+    if _AMBIGUOUS_TAIL.match(folded) or (normal != folded and _AMBIGUOUS_TAIL.match(normal)):
         return None
     return match.group(1)
 

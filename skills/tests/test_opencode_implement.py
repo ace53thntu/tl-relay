@@ -1025,6 +1025,13 @@ class ParsersTest(unittest.TestCase):
         for text in ("＊＊Status：＊＊ BLOCKED\n**Status:** DONE", "**Status:** DONE，测试通过"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_nfkc_form_of_the_tail_is_ambiguous(self):
+        for text in ("**Status:** DONE－BLOCKED", "**Status:** DONE\n**Status:** BLOCKED＿x", "**Status:** DONE ‼ BLOCKED",
+                     "**Status:** DONE, ＢＬＯＣＫＥＤ", "**Status:** DONE＿WITH＿CONCERNS", "**Status:** DONE and blocked－x"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE ‼ all green", "**Status:** DONE ™ notes", "**Status:** DONE－ see notes"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
