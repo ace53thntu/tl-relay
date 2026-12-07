@@ -152,10 +152,13 @@ def final_text(stdout: str) -> str:
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
 _STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")(?![A-Za-z0-9])(.*)")
-_STATUS_HEADER = re.compile(r"[\s>]*(?:[-*∗⁎]\s+)?`?[*∗⁎]{2}(?i:status)(?::[*∗⁎]{2}|[*∗⁎]{2}\s*:)\s*`?(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]).*")
+_STATUS_HEADER = re.compile(r"[\s>]*(?:(?:[-*+•∗⁎✱٭⋆]|\d{1,9}[.)])\s[\s>]*)?(?:#{1,6}\s+)?`?[*_∗⁎✱٭⋆]*(?i:status)\s*(?:[*_∗⁎✱٭⋆]+\s*)?[:∶]\s*(?:[*_∗⁎✱٭⋆]+\s*)?`?(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]).*")
 _UPPERCASE_JOINER = r"[,;:/—–.(?!…\[。、「『【《〈〔〖〘〚⦅{\"'“‘„‚«‹»”’›〝‟‛\\~-]"
 _ANYCASE_JOINER = r"(?:->|=>|[&+→⇒]|\b(?i:and|or|but)\b|或者|但是|并且|並且|および|または|及び|又は|和|与|與|以及|及|或|但)"
-_AMBIGUOUS_TAIL = re.compile(r"[A-Za-z0-9]|[`*]*_|[`\"'”’“‘«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐]+\w|[-‐–—]+[\s.,;:!?)\]…`*\"'”’。、」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐_–—])|[`\s]*(?:[|/]|(?:[*_~]+[`\"'“‘„‚«‹»”’›〝‟‛]?|(?<=`))(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-‐_][A-Za-z0-9])|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|(?:" + _ANYCASE_JOINER + r"\s*[`*\"'“‘„‚«‹»”’›〝‟‛]*|[\"'“‘„‚«‹»”’›〝‟‛])(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
+_AMBIGUOUS_TAIL = re.compile(r"[A-Za-z0-9\u0300-\u034e\u0350-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]|[`*]*_|[`\"'”’“‘«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐]+\w|[-‐–—]+[\s.,;:!?)\]…`*\"'”’。、」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐_–—])|[`\s]*(?:[|/]|(?:[*_~]+[`\"'“‘„‚«‹»”’›〝‟‛]?|(?<=`))(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-‐_][A-Za-z0-9])|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|(?:" + _ANYCASE_JOINER + r"\s*[`*\"'“‘„‚«‹»”’›〝‟‛]*|[\"'“‘„‚«‹»”’›〝‟‛])(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
+_BLANKS = "\u115f\u1160\u2800\u3164\uffa0"
+_IGNORABLE = "".join(map(chr, (0x34F, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180F, *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0))))
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
 
 def _status_lines(text: str) -> list:
@@ -185,18 +188,45 @@ def _strip_format(text: str) -> str:
     return text.translate({ord(char): None for char in set(text) if unicodedata.category(char) == "Cf"})
 
 
-def _variants(text: str) -> Iterator[str]:
+def _invisible(char: str) -> str | None:
+    if char in _BLANKS:
+        return " "
+    if char in _IGNORABLE or (unicodedata.category(char) == "Cc" and not char.isspace()):
+        return None
+    return char
+
+
+def _strip_invisible(text: str) -> str:
+    if text.isascii() and text.isprintable():
+        return text
+    return text.translate({ord(char): _invisible(char) for char in set(text)})
+
+
+def _folds(text: str) -> Iterator[str]:
     folded = _fold_tail(text)
     yield folded
     stripped = _strip_format(folded)
     if stripped != folded:
         yield stripped
+    cleaned = _strip_invisible(stripped)
+    if cleaned != stripped:
+        yield cleaned
     normal = _nfkc(text)
     if normal != folded:
         yield normal
         stripped_normal = _strip_format(normal)
         if stripped_normal != normal:
             yield stripped_normal
+        cleaned_normal = _strip_invisible(stripped_normal)
+        if cleaned_normal != stripped_normal:
+            yield cleaned_normal
+
+
+def _variants(text: str) -> Iterator[str]:
+    yield from _folds(text)
+    unescaped = _MARKDOWN_ESCAPE.sub(r"\1", text)
+    if unescaped != text:
+        yield from _folds(unescaped)
 
 
 def reply_status(text: str) -> str | None:
