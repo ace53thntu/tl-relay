@@ -360,5 +360,15 @@ class PlanHandoffTest(unittest.TestCase):
         text = (ROOT / "skills/run-plan/SKILL.md").read_text()
         self.assertIn("| DONE | In the design-doc lane, skip to Step 5 — Complete the task. Otherwise run", text)
 
+    def test_every_ledger_reader_skips_leading_marks(self):
+        text = (ROOT / "skills/run-plan/SKILL.md").read_text()
+        self.assertIn("Ledger, briefs, reports and review packages all live there.\n"
+                      "Every ledger lookup skips leading `#`, `-`, `*` or `>` marks and spaces"
+                      " on each line after the ledger's first.\n\nTodos alone vanish", text)
+        head = (ROOT / "skills/tl-implement/SKILL.md").read_text()
+        self.assertIn("It lists the ledger's `minor (deferred)` and `pre-existing:` lines.\n"
+                      "- The head matches each ledger line after skipping its leading"
+                      " `#`, `-`, `*` or `>` marks and spaces.\n- `## Test evidence`", head)
+
 if __name__ == "__main__":
     unittest.main()
