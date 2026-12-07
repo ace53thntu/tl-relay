@@ -174,6 +174,7 @@ class PlanHandoffTest(unittest.TestCase):
             ' to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |'))
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         self.assertIn("Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say.", resuming)
+        self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. Otherwise start fix round 2.", resuming)
         self.assertNotIn("write the cap line, report to the operator and wait", resuming)
 
     def test_the_final_review_leaves_status_lines_a_resume_reads(self):
