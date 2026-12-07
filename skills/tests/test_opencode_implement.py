@@ -1066,6 +1066,16 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE\\", "**Status:** DONE\\.", "**Status:** DONE \\_ x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_invisible_characters_outside_cf_are_stripped(self):
+        for text in ("**Status:** DONE\u034f_WITH_CONCERNS", "**Status:** DONE\ufe0f_WITH_CONCERNS", "**Status:** DONE\U000e0100BLOCKED",
+                     "**Status:** DONE\x00BLOCKED", "**Status:** DONE\u0336", "**Status:** DONE\u0301",
+                     "**Status:** DONE\n\u3164**Status:** BLOCKED", "**Status:** DONE\n\u2800**Status:** BLOCKED",
+                     "**Status:** DONE\n\x00**Status:** BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE\ufe0f", "**Status:** DONE\u034f all green", "**Status:** DONE\u2800all green",
+                     "**Status:** DONE\tall green"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
