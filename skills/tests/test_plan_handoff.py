@@ -203,7 +203,7 @@ class PlanHandoffTest(unittest.TestCase):
             " From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |\n",
             "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave."
             " First run the live-run check from the \"Before either dispatch\" bullet below, with `FIX_BASE` as `<sha>`."
-            " The fixer counts as the lost run. It has no report file, so skip that step."
+            " The fixer counts as the lost run. It has no report file, so skip that bullet's last step."
             " Then stop and ask the operator, under condition 7, in any of these cases."
             " `git -C <worktree> status --porcelain` lists edits."
             " `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`."
