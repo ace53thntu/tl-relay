@@ -156,6 +156,7 @@ _STATUS_HEADER = re.compile(r"[\s>]*(?:[-*∗⁎]\s+)?`?[*∗⁎]{2}(?i:status)(
 _UPPERCASE_JOINER = r"[,;:/—–.(?!…\[。、「『【《〈〔〖〘〚⦅{\"'“‘„‚«‹»”’›〝‟‛\\~-]"
 _ANYCASE_JOINER = r"(?:->|=>|[&+→⇒]|\b(?i:and|or|but)\b|或者|但是|并且|並且|および|または|及び|又は|和|与|與|以及|及|或|但)"
 _AMBIGUOUS_TAIL = re.compile(r"[A-Za-z0-9]|[`*]*_|[`\"'”’“‘«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐]+\w|[-‐–—]+[\s.,;:!?)\]…`*\"'”’。、」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐_–—])|[`\s]*(?:[|/]|(?:[*_~]+[`\"'“‘„‚«‹»”’›〝‟‛]?|(?<=`))(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-‐_][A-Za-z0-9])|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|(?:" + _ANYCASE_JOINER + r"\s*[`*\"'“‘„‚«‹»”’›〝‟‛]*|[\"'“‘„‚«‹»”’›〝‟‛])(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
 
 def _status_lines(text: str) -> list:
@@ -185,7 +186,7 @@ def _strip_format(text: str) -> str:
     return text.translate({ord(char): None for char in set(text) if unicodedata.category(char) == "Cf"})
 
 
-def _variants(text: str) -> Iterator[str]:
+def _folds(text: str) -> Iterator[str]:
     folded = _fold_tail(text)
     yield folded
     stripped = _strip_format(folded)
@@ -197,6 +198,13 @@ def _variants(text: str) -> Iterator[str]:
         stripped_normal = _strip_format(normal)
         if stripped_normal != normal:
             yield stripped_normal
+
+
+def _variants(text: str) -> Iterator[str]:
+    yield from _folds(text)
+    unescaped = _MARKDOWN_ESCAPE.sub(r"\1", text)
+    if unescaped != text:
+        yield from _folds(unescaped)
 
 
 def reply_status(text: str) -> str | None:
