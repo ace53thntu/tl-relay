@@ -201,13 +201,19 @@ class PlanHandoffTest(unittest.TestCase):
             "   | `Final: complete …` or `Final: skipped …` | Go to Finish |\n",
             "   | `Final: stopped at the cap …` | Start nothing and write no cap line. Take the open findings from the cap line."
             " From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |\n",
-            "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave. If `git -C <worktree> status --porcelain` lists edits,"
-            " or `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`, stop and ask the operator."
-            " If `git -C <worktree> merge-base --is-ancestor FIX_BASE HEAD` exits non-zero, stop and ask the operator too."
+            "   | `Final: fix wave (FIX_BASE <sha>, …) — …` | Start no fix wave."
+            " First run the live-run check from the \"Before either dispatch\" bullet below, with `FIX_BASE` as `<sha>`."
+            " The fixer counts as the lost run. It has no report file, so skip that step."
+            " Then stop and ask the operator, under condition 7, in any of these cases."
+            " `git -C <worktree> status --porcelain` lists edits."
+            " `git -C <worktree> rev-parse HEAD` starts with `FIX_BASE`."
+            " `git -C <worktree> merge-base --is-ancestor FIX_BASE HEAD` exits non-zero."
+            " `git -C <worktree> rev-list --merges FIX_BASE..HEAD` prints a commit."
             " Otherwise run the re-review over `FIX_BASE..HEAD`,"
             " per final-review.md step 7, with the line's findings as findings already reported |\n",
             "   | None, and no line shows an earlier fix wave | Follow final-review.md from its top |\n",
-            "   | None, but a line shows an earlier fix wave | A fix wave may already have run. Stop and ask the operator |\n",
+            "   | None, but a line shows an earlier fix wave | A fix wave may already have run."
+            " Stop and ask the operator, under condition 7 |\n",
         ]
         for row in rows:
             self.assertIn(row, resuming)
@@ -274,9 +280,10 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertNotIn("If the ledger holds `Ruling: rerun <key>`", verify)
         plan = (ROOT / "skills/run-plan/SKILL.md").read_text()
         self.assertIn("5. A plan so broken that each possible next step is a guess.\n"
-                      "6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).\n", plan)
-        self.assertIn("| 1, 2, 3, 5 or 6 | Stop and ask the operator |\n", plan)
-        self.assertIn("Stops 1, 2, 3, 5 and 6 that wait for the operator and then continue do not clean up.\n", plan)
+                      "6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).\n"
+                      "7. A resumed final review whose fix-wave state neither the ledger nor git settles.\n", plan)
+        self.assertIn("| 1, 2, 3, 5, 6 or 7 | Stop and ask the operator |\n", plan)
+        self.assertIn("Stops 1, 2, 3, 5, 6 and 7 that wait for the operator and then continue do not clean up.\n", plan)
 
     def test_round_caps_name_the_capped_rerun(self):
         refs = ROOT / "skills/run-plan/references"
