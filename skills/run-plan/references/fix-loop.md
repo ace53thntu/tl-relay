@@ -69,7 +69,7 @@ A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap 
 
 ```
 Task <N>: minor (deferred): <one-liner>
-# before any round 2 fixer starts:
+# before any round 2 fixer starts or resumes:
 Task <N>: fix round 2 dispatched (FIX_BASE <b7>)
 # after each fix round R:
 Task <N>: fix round <R>/2 (<X> addressed, <Y> open — <finding one-liners>; commits <a7>..<b7>)
