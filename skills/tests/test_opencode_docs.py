@@ -27,6 +27,9 @@ class OpenCodePromptTest(unittest.TestCase):
             self.assertIn(line, t, rel)
             self.assertLess(t.index("passing output captured after."), t.index(line), rel)
             self.assertIn("with a `**Status:** <token>` line, the token your fix reply gives.", t, rel)
+            self.assertIn(pad + "3. Append a fix report to the report file. It starts with a\n"
+                          + pad + "   `## Fix round <R>` heading, with the round number the controller\n"
+                          + pad + "   names. It lists what changed,\n", t, rel)
 
     def test_one_shot_questions_become_needs_context(self):
         self.assertIn("NEEDS_CONTEXT", self.text)

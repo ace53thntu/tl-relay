@@ -184,13 +184,20 @@ class PlanHandoffTest(unittest.TestCase):
                       " `<b7>` comes from round 1's `fix round 1/2` line."
                       " A batch writes the marker for each of its tasks."
                       " Then draft the message. Everything left goes in it, plus the instance rule:", fix_loop)
-        self.assertIn("leaves them unfixed. Send it once steps 4 to 6 have added their parts.\n4. **Name tests.**", fix_loop)
+        self.assertIn("leaves them unfixed. The message names its round number. Send it once steps 4 to 6 have added their parts.\n4. **Name tests.**", fix_loop)
         self.assertNotIn("Then send the message.", fix_loop)
         self.assertIn("# before any round 2 fixer starts or resumes:\nTask <N>: fix round 2 dispatched (FIX_BASE <b7>)\n"
                       "# after each fix round R:\n", fix_loop)
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         records = resuming.split("These are finding records")[1].split("```")[1]
         self.assertIn("  OpenCode cleanup failed:\n  fix round 2 dispatched\n", records)
+
+    def test_fix_reports_carry_a_round_heading(self):
+        fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("7. **Collect the fix.** Expect the fix report in the same report file,"
+                      " appended once the covering tests have run again. It starts with a `## Fix round <R>` heading."
+                      " Its reply follows the short contract.", fix_loop)
+        self.assertIn("the script prefixes the message itself. The message names round 1. Log the fix round", fix_loop)
 
     def test_the_final_review_leaves_status_lines_a_resume_reads(self):
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()

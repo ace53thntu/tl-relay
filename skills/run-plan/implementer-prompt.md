@@ -157,7 +157,9 @@ Agent call, subagent_type general-purpose:
     issues. The controller then resumes you with them:
     1. Fix each finding.
     2. Re-run the tests covering the amended code.
-    3. Append a fix report to the report file. It lists what changed,
+    3. Append a fix report to the report file. It starts with a
+       `## Fix round <R>` heading, with the round number the controller
+       names. It lists what changed,
        the covering tests you ran, the command and its output. It ends
        with a `**Status:** <token>` line, the token your fix reply gives.
     4. Reply under the short status contract above, unchanged.
