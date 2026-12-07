@@ -150,10 +150,10 @@ def final_text(stdout: str) -> str:
 
 
 _TOKEN_ALT = "|".join(sorted(STATUS_TOKENS, key=len, reverse=True))
-_STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")(?![A-Za-z0-9_])(.*)")
-_UPPERCASE_JOINER = r"[,;:/—–.(?!…\[（，；：／？！［。、「『【《〈〔〖〘〚｛｟｢{-]"
+_STATUS_LINE = re.compile(r"\s*(?:[-*]\s+)?`?\*\*Status:\*\*\s*`?(" + _TOKEN_ALT + r")(?![A-Za-z0-9])(.*)")
+_UPPERCASE_JOINER = r"[,;:/—–.(?!…\[（，；：／？！［。、「『【《〈〔〖〘〚｛｟｢{\"'“‘„‚＂＇«‹-]"
 _ANYCASE_JOINER = r"(?:->|=>|[&+→＆＋]|\b(?i:and|or|but)\b|或者|但是|并且|並且|および|または|及び|又は|和|与|與|以及|及|或|但)"
-_AMBIGUOUS_TAIL = re.compile(r"[`\"'”’“‘＂＇]?[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐‑]+\w|[-‐‑–—]+[\s.,;:!?)）\]…`*\"'”’。，；：！？、］」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐‑_–—])|[`\s]*(?:[|/｜]|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|" + _ANYCASE_JOINER + r"\s*[`*]*(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
+_AMBIGUOUS_TAIL = re.compile(r"[`*]*_|[`\"'”’“‘＂＇«»‹›*\u200b]*[^\W_A-Za-z0-9]|`?(?:\s*(?:[-‐‑]+\w|[-‐‑–—]+[\s.,;:!?)）\]…`*\"'”’。，；：！？、］」』】》〉〕]*$)|[–—][A-Z]{2,}[-‐‑_–—])|[`\s]*(?:[|/｜]|(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*)*(?:(?:" + _ANYCASE_JOINER + "|" + _UPPERCASE_JOINER + r")\s*[`*]*(?:" + _TOKEN_ALT + r")(?![A-Za-z0-9])|" + _ANYCASE_JOINER + r"\s*[`*]*(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9]|[-_][A-Za-z0-9_]))`?)")
 
 
 def _status_lines(text: str) -> list:

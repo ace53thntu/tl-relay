@@ -905,7 +905,6 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE\n**Status:** DONE２", "**Status:** DONE\n`**Status:** BLOCKED因为`"):
             self.assertIsNone(oi.reply_status(text), text)
         for text, want in (("**Status:** DONE\n**Status:** DONEX", "DONE"),
-                           ("**Status:** DONE\n**Status:** BLOCKED_x", "DONE"),
                            ("**Status:** BLOCKED，因为缺少DB", "BLOCKED"),
                            ("**Status:** DONE_WITH_CONCERNS：测试", "DONE_WITH_CONCERNS")):
             self.assertEqual(oi.reply_status(text), want, text)
@@ -953,6 +952,30 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE 以及 BLOCKED"):
             self.assertIsNone(oi.reply_status(text), text)
         for text in ("**Status:** DONE 和测试", "**Status:** DONE 及び 完成", "**Status:** DONE 但 all green"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_token_glued_to_underscore_is_ambiguous(self):
+        for text in ("**Status:** DONE\n**Status:** BLOCKED_因为", "**Status:** DONE\n**Status:** `BLOCKED_ON_DB`",
+                     "**Status:** DONE\n**Status:** BLOCKED_x", "**Status:** BLOCKED_ON_DB",
+                     "**Status:** DONE_", "**Status:** DONE\n**Status:** `BLOCKED`_因为"):
+            self.assertIsNone(oi.reply_status(text), text)
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in ("**Status:** DONE", "**Status:** BLOCKED_ON_DB"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+        self.assertEqual(oi.reply_status("**Status:** DONE_WITH_CONCERNS"), "DONE_WITH_CONCERNS")
+        self.assertEqual(oi.reply_status("**Status:** NEEDS_CONTEXT"), "NEEDS_CONTEXT")
+
+    def test_reply_status_glue_marks_before_non_ascii_text_are_ambiguous(self):
+        for text in ('**Status:** `DONE`"未完成"', "**Status:** DONE«未完成»", "**Status:** DONE‹完成›",
+                     "**Status:** DONE*未完成", "**Status:** DONE**完成**", "**Status:** BLOCKED\u200b因为"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE «完成»", "**Status:** DONE*", "**Status:** `DONE`\" 完成"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_quoted_second_token_is_ambiguous(self):
+        for text in ('**Status:** DONE"BLOCKED"', '**Status:** DONE "BLOCKED"', '**Status:** DONE 和 "BLOCKED"',
+                     "**Status:** DONE 'NEEDS_CONTEXT'", "**Status:** DONE «BLOCKED»", "**Status:** DONE “BLOCKED”"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ('**Status:** DONE "完成"', "**Status:** DONE 'see notes'", '**Status:** DONE "all green"'):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
