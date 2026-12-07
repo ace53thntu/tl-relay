@@ -992,6 +992,16 @@ class ParsersTest(unittest.TestCase):
         for text in ('**Status:** DONE "all green"', "**Status:** DONE 'blocked-on' notes", "**Status:** DONE 'blockers' fixed"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_markup_before_second_token_is_ambiguous(self):
+        for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
+                     "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",
+                     "**Status:** DONE **`BLOCKED`**", '**Status:** DONE **"BLOCKED"**', "**Status:** DONE __BLOCKED__"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE **all green**", "**Status:** DONE `see notes`", "**Status:** `DONE`",
+                     "**Status:** DONE *done in two steps*", "**Status:** DONE **`see notes`**",
+                     "**Status:** DONE `BLOCKED_REASON` enum added", "**Status:** DONE `BLOCKED-ON`", "**Status:** DONE **BLOCKED_ON** fixed"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
