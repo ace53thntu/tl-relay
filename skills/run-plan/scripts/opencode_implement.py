@@ -158,8 +158,7 @@ _AMBIGUOUS_TAIL = re.compile(r"[`*]*_|[`\"'”’“‘«»‹›*\u200b]*[^\W_A
 
 
 def _status_lines(text: str) -> list:
-    matches = (_STATUS_LINE.fullmatch(line) for line in text.splitlines())
-    return [match for match in matches if match]
+    return [line for line in text.splitlines() if _STATUS_LINE.fullmatch(_fold_tail(line)) or _STATUS_LINE.fullmatch(_nfkc(line))]
 
 
 def _fold_tail(tail: str) -> str:
@@ -173,11 +172,22 @@ def _fold_tail(tail: str) -> str:
     return tail.translate(folds)
 
 
+def _nfkc(text: str) -> str:
+    if text.isascii():
+        return text
+    return text.translate({ord(char): unicodedata.normalize("NFKC", char) for char in set(text)})
+
+
 def reply_status(text: str) -> str | None:
     lines = _status_lines(text)
-    if not lines or _AMBIGUOUS_TAIL.match(_fold_tail(lines[-1].group(2))):
+    match = _STATUS_LINE.fullmatch(lines[-1]) if lines else None
+    if not match:
         return None
-    return lines[-1].group(1)
+    folded = _fold_tail(match.group(2))
+    normal = _nfkc(match.group(2))
+    if _AMBIGUOUS_TAIL.match(folded) or (normal != folded and _AMBIGUOUS_TAIL.match(normal)):
+        return None
+    return match.group(1)
 
 
 def model_mismatches(export: dict, spec: str) -> list[str]:
