@@ -179,10 +179,11 @@ class PlanHandoffTest(unittest.TestCase):
 
     def test_fix_round_2_leaves_a_marker_a_resume_reads(self):
         fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
-        self.assertIn("leaves them unfixed. Before any round 2 fixer starts, fresh or escalated included, write"
+        self.assertIn("3. **Send the fix message.** Before any round 2 fixer starts, fresh or escalated included, write"
                       " `Task <N>: fix round 2 dispatched (FIX_BASE <b7>)`."
                       " `<b7>` comes from round 1's `fix round 1/2` line."
-                      " A batch writes the marker for each of its tasks.\n", fix_loop)
+                      " A batch writes the marker for each of its tasks."
+                      " Then send the message. Everything left goes in it, plus the instance rule:", fix_loop)
         self.assertIn("# before any round 2 fixer starts:\nTask <N>: fix round 2 dispatched (FIX_BASE <b7>)\n"
                       "# after each fix round R:\n", fix_loop)
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
