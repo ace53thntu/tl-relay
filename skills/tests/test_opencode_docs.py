@@ -192,7 +192,7 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("cleanup --run-dir <workspace>`. If it exits neither 0 nor 4, stop and ask the operator under condition 1.", resuming)
         handling = self.read("run-plan/references/handling-reports.md")
         self.assertIn("on exit 3: run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`, reset, write", handling)
-        self.assertIn("- If that cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, before the reset.", handling)
+        self.assertIn("- If either cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, before the reset.", handling)
         fix_loop = self.read("run-plan/references/fix-loop.md")
         self.assertIn("- If that cleanup exits neither 0 nor 4, name the exit code and each printed pid in the cap report.\n"
                       "- If that cleanup exits 4, run", fix_loop)
@@ -202,6 +202,17 @@ class RunPlanRulesTest(unittest.TestCase):
                       "Skip `rm -rf <workspace>` and push nothing.", final)
         self.assertIn("Send the steps 1–3 lists with that question.", final)
         self.assertNotIn("On any other non-zero exit, skip `rm -rf <workspace>`", final)
+
+    def test_attempt_2_cleans_up_before_reset(self):
+        handling = self.read("run-plan/references/handling-reports.md")
+        self.assertIn("- Attempt 2: run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`, "
+                      "reset, write `Task <N>: opencode attempt 2 started (BASE <sha>)`, then a fresh `run` without `--session`.", handling)
+        self.assertNotIn("- Attempt 2: reset,", handling)
+        self.assertLess(handling.index("- Attempt 2: run"), handling.index("- If either cleanup exits neither 0 nor 4"))
+        self.assertIn("If it exits 4, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace> --task <N>` "
+                      "and write `OpenCode cleanup failed: <ids from list>`. Then carry on.", handling)
+        skill = self.read("run-plan/SKILL.md")
+        self.assertIn("A task's attempt 2 and fallback run it with `--task <N>`.", skill)
 
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
