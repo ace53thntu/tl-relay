@@ -134,7 +134,7 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("--allow-repo", t)
         self.assertIn("OpenCode session: <id> (task <N>)", t)
 
-    def test_resume_falls_back_at_once_for_an_opencode_task(self):
+    def test_resume_falls_back_to_sonnet_for_an_opencode_task(self):
         t = self.read("run-plan/references/resuming.md")
         for s in ("For an opencode-marked task", "no `Task <N>: complete` line", "no `Task <N>: fallback to sonnet` line",
                   "`opencode attempt 1 started (BASE <sha>)`", "git -C <worktree> reset --hard <BASE>",
@@ -148,6 +148,8 @@ class RunPlanRulesTest(unittest.TestCase):
         finding = t.split("These are finding records")[1]
         self.assertNotIn("opencode attempt", finding)
         self.assertNotIn("fallback to sonnet", finding)
+        self.assertIn("no `Task <N>: fallback to sonnet` line, fall back to Sonnet. Run-plan resumes no OpenCode attempt and starts no attempt 2. Its other lines do not change this.", t)
+        self.assertNotIn("fall back at once", t)
 
     def test_final_review_cleanup_failure_keeps_workspace(self):
         t = self.read("run-plan/references/final-review.md")
