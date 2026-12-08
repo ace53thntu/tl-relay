@@ -1098,7 +1098,7 @@ class ParsersTest(unittest.TestCase):
     def test_reply_status_pipe_after_another_joiner_joins_tokens(self):
         for text in ("**Status:** DONE,|BLOCKED", "**Status:** DONE, | BLOCKED", "**Status:** DONE;|BLOCKED"):
             self.assertIsNone(oi.reply_status(text), text)
-        self.assertEqual(oi.reply_status("**Status:** DONE, | see notes"), "DONE")
+        self.assertEqual(oi.reply_status("**Status:** DONE, see notes"), "DONE")
 
     def test_reply_status_html_entities_are_decoded_before_matching(self):
         for text in ("**Status:** DONE&#95;WITH_CONCERNS", "**Status:** DONE&lowbar;WITH_CONCERNS", "**Status:** DONE &amp; BLOCKED",
@@ -1106,6 +1106,27 @@ class ParsersTest(unittest.TestCase):
             self.assertIsNone(oi.reply_status(text), text)
         for text in ("**Status:** DONE &amp; all green", "**Status:** DONE&nbsp;all green", "**Status:** DONE &copy; notes",
                      "**Status:** DONE &#" + "1" * 5000):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_pipe_or_slash_after_another_joiner_is_ambiguous(self):
+        for text in ("**Status:** DONE, | blocked", "**Status:** DONE, | see notes", "**Status:** DONE, / blocked",
+                     "**Status:** DONE; |", "**Status:** DONE. / blocked"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE, see notes / more", "**Status:** DONE (see notes)", "**Status:** DONE, " + ", " * 3000 + "x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_underscore_emphasis_on_a_joined_token_is_ambiguous(self):
+        for text in ("**Status:** DONE _or_ _BLOCKED_", "**Status:** DONE **or** _blocked_", "**Status:** DONE, _BLOCKED_",
+                     "**Status:** DONE and _blocked_"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE, _see notes_", "**Status:** DONE and _all green_", "**Status:** DONE, " + "_" * 3000 + "x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_emphasis_around_a_punctuation_joiner_joins_tokens(self):
+        for text in ("**Status:** DONE **/** BLOCKED", "**Status:** DONE **,** BLOCKED", "**Status:** DONE **|** BLOCKED",
+                     "**Status:** DONE _;_ BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE **,** all green", "**Status:** DONE " + "*,*" * 30 + " x", "**Status:** DONE " + "_._" * 3000 + " x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
