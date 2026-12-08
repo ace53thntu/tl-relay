@@ -1087,6 +1087,14 @@ class ParsersTest(unittest.TestCase):
         for line in ("**Status:** DONE", "  - `**Status:** BLOCKED` x", "* **Status:**NEEDS_CONTEXT", "**Status:** `DONE_WITH_CONCERNS`"):
             self.assertTrue(oi._STATUS_LINE.fullmatch(line) and oi._STATUS_HEADER.fullmatch(line), line)
 
+    def test_reply_status_emphasis_around_a_conjunction_joins_tokens(self):
+        for text in ("**Status:** DONE **or** BLOCKED", "**Status:** DONE *or* BLOCKED", "**Status:** DONE _and_ BLOCKED",
+                     "**Status:** DONE __but__ blocked", "**Status:** DONE \\_and\\_ BLOCKED", "**Status:** DONE **或** BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE **or** later", "**Status:** DONE, android BLOCKED", "**Status:** DONE *and* all green",
+                     "**Status:** DONE " + "*or*" * 30 + " x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
