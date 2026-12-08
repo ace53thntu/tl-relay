@@ -1088,6 +1088,15 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE " + "&lowast;" * 3000 + "x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_zero_padded_reference_is_decoded(self):
+        for text in ("**Status:** DONE &#00008727;&#00008727;BLOCKED&#00008727;&#00008727;", "**Status:** DONE &#00000124; BLOCKED",
+                     "**Status:** DONE &#000000042;&#000000042;BLOCKED&#000000042;&#000000042;",
+                     "**Status:** DONE &#" + "0" * 5000 + "44; BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE &#00000065;ll green", "**Status:** DONE &#00000000; x", "**Status:** DONE &#0x7C; fixed",
+                     "**Status:** DONE &#" + "0" * 5000 + "65;"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
         for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
                      "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",

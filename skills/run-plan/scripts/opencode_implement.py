@@ -166,6 +166,7 @@ _IGNORABLE = "".join(map(chr, (0x34F, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x
 _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 _LONG_DECIMAL_REFERENCE = re.compile(r"&#[0-9]{8,}")
 _ASTERISK_LOOKALIKES = str.maketrans("∗⁎✱٭⋆", "*****")
+_ZERO_PADDED_REFERENCE = re.compile(r"&#0+(?=[0-9])")
 
 
 def _status_lines(text: str) -> list:
@@ -241,7 +242,7 @@ def _variants(text: str) -> Iterator[str]:
 
 def _tail_forms(tail: str) -> Iterator[str]:
     seen = set()
-    for text in dict.fromkeys((tail, tail.translate(_ASTERISK_LOOKALIKES))):
+    for text in dict.fromkeys((tail, tail.translate(_ASTERISK_LOOKALIKES), _ZERO_PADDED_REFERENCE.sub("&#", tail))):
         for form in _variants(text):
             for each in (form, form.translate(_ASTERISK_LOOKALIKES)):
                 if each not in seen:
