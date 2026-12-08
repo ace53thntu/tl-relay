@@ -710,7 +710,8 @@ class DescendantPidsTest(unittest.TestCase):
     def test_walks_breadth_first_once_per_pid_and_skips_bad_lines(self):
         table = "  6  5\n  5  6\n\n  x  y\n  7  5\n  8  6\n  9  7\n"
         done = subprocess.CompletedProcess(["ps"], 0, table, "")
-        with mock.patch.object(oi.subprocess, "run", return_value=done) as run:
+        with mock.patch.object(oi.subprocess, "run", return_value=done) as run, \
+                mock.patch.object(oi.os, "getpid", return_value=1):
             self.assertEqual(oi.descendant_pids(5), [6, 7, 8, 9])
         self.assertEqual(run.call_args[0][0], ["ps", "-A", "-o", "pid=,ppid="])
 
