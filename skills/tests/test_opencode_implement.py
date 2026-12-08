@@ -525,6 +525,26 @@ class RunTest(StubCase):
         self.assertEqual(code, 4)
         self.assertIn("cannot write the ledger for pid", self.err)
 
+    def test_output_decode_failure_kills_child_records_pid_ended_and_exits_4(self):
+        real, procs = subprocess.Popen, []
+        def spy(*a, **k):
+            proc = real(*a, **k)
+            if a[0][0] == "opencode":
+                proc.kill = mock.Mock(wraps=proc.kill)
+                procs.append(proc)
+            return proc
+        bad = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.subprocess, "Popen", spy), \
+                mock.patch.object(oi, "session_id_from", side_effect=bad):
+            code, _ = self.run_main()
+        self.assertEqual(code, 4)
+        procs[0].kill.assert_called_once()
+        lines = (self.run_dir / "progress.md").read_text().splitlines()
+        pid = re.fullmatch(r"OpenCode pid: (\d+) \(task 2\)", lines[0]).group(1)
+        self.assertEqual(lines[-1], f"OpenCode pid ended: {pid}")
+        self.assertIn("cannot read the opencode output: ", self.err)
+
     def test_relative_run_dir_exits_2_and_writes_nothing(self):
         self.fake(reply="**Status:** DONE")
         argv = ["run", "--run-dir", "rel-run", "--worktree", str(self.worktree), "--task", "2",
