@@ -513,6 +513,11 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
                 proc.wait()
                 _record_pid_ended(progress, proc.pid)
                 return None, session, "".join(lines), f"cannot record the session: {exc}"
+            except UnicodeDecodeError as exc:
+                proc.kill()
+                proc.wait()
+                _record_pid_ended(progress, proc.pid)
+                return None, session, "".join(lines), f"cannot read the opencode output: {exc}"
             code = proc.wait()
             _record_pid_ended(progress, proc.pid)
         err.seek(0)
