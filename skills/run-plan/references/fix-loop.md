@@ -28,7 +28,7 @@ A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap 
 
 ## Procedure
 
-1. **Adjudicate.** Weigh every finding, every round. Push back on a wrong one with your reasoning, and log the decision.
+1. **Adjudicate.** Weigh every finding, every round. Push back on a wrong one with your reasoning, and log the decision. Log a dismissal from step 1, or from step 2's plan ruling, as `Ruling: Task <N> dismissed: <one-liner> — <why> — <cost>`. A key-class tag goes before `Task`. `<one-liner>` copies the finding's one-liner from its `fix round` line word for word, if one exists. A batch uses its first task's `<N>`.
 2. **Divert.** Three kinds of finding skip the loop entirely:
    - **Minor, unless it is `scope`.** Log it on discovery as `Task <N>: minor (deferred): <one-liner>`. Later, the final whole-branch review triages that list before merge. When final-review.md's one-task skip applies, you triage it instead, with one `Ruling:` line per minor. Nobody reads an un-triaged roll-up, which makes it a silent discard.
    - **`plan-mandated`, or in conflict with the plan text.** You rule; the spec outranks the plan text. The ruling enters the ledger before any action.

@@ -174,7 +174,7 @@ class PlanHandoffTest(unittest.TestCase):
             ' to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |'))
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         self.assertIn("Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say.", resuming)
-        self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> merge-base --is-ancestor <b7> HEAD` exits non-zero, stop and ask the operator under condition 7. If `git -C <worktree> rev-list --merges <b7>..HEAD` prints a commit, stop and ask the operator under condition 7. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, first read the report file's last `## Fix round` section. In a batch, read the first task's report file. Stop and ask the operator under condition 7 if no such section exists or its heading is not `## Fix round 2`. Stop the same way unless it holds fix-loop.md step 8's evidence and ends with a `**Status:** DONE` line. If both hold, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. For step 12's Y, the line's one-liners stand in for step 3's fix message. Leave out any one-liner that a later `Ruling:` line dismissed. Then act on the new `fix round 2/2` line per this row. With no commits, stop and ask the operator under condition 7 if a `Task <N>: fix round 2 dispatched` line follows the round 1 line. In a batch, any task's marker counts if it follows the batch's earliest round 1 line. Without one, start fix round 2.", resuming)
+        self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> merge-base --is-ancestor <b7> HEAD` exits non-zero, stop and ask the operator under condition 7. If `git -C <worktree> rev-list --merges <b7>..HEAD` prints a commit, stop and ask the operator under condition 7. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, first read the report file's last `## Fix round` section. In a batch, read the first task's report file. Stop and ask the operator under condition 7 if no such section exists or its heading is not `## Fix round 2`. Stop the same way unless it holds fix-loop.md step 8's evidence and ends with a `**Status:** DONE` line. If both hold, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. For step 12's Y, the line's one-liners stand in for step 3's fix message. Leave out any one-liner that a later dismissal ruling names. After `Ruling:` and any `[<key_class>]` tag, that ruling starts with `Task <N> dismissed:`. In a batch, the ruling's `<N>` is the batch's first task. Then act on the new `fix round 2/2` line per this row. With no commits, stop and ask the operator under condition 7 if a `Task <N>: fix round 2 dispatched` line follows the round 1 line. In a batch, any task's marker counts if it follows the batch's earliest round 1 line. Without one, start fix round 2.", resuming)
         self.assertNotIn("write the cap line, report to the operator and wait", resuming)
 
     def test_fix_round_2_leaves_a_marker_a_resume_reads(self):
@@ -199,6 +199,15 @@ class PlanHandoffTest(unittest.TestCase):
                       " Its reply follows the short contract.", fix_loop)
         self.assertIn("the script prefixes the message itself. The controller writes round 1 into the findings file. Log the fix round", fix_loop)
         self.assertIn("The one-liners name each Y finding, with `(new)` on those first raised this round.", fix_loop)
+
+    def test_fix_loop_dismissals_name_their_task(self):
+        fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
+        self.assertIn("Push back on a wrong one with your reasoning, and log the decision."
+                      " Log a dismissal from step 1, or from step 2's plan ruling, as"
+                      " `Ruling: Task <N> dismissed: <one-liner> — <why> — <cost>`."
+                      " A key-class tag goes before `Task`."
+                      " `<one-liner>` copies the finding's one-liner from its `fix round` line word for word, if one exists."
+                      " A batch uses its first task's `<N>`.\n", fix_loop)
 
     def test_the_final_review_leaves_status_lines_a_resume_reads(self):
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
