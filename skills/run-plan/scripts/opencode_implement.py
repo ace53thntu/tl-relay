@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import argparse
+import html
 import json
 import os
 import pathlib
@@ -159,6 +160,7 @@ _AMBIGUOUS_TAIL = re.compile(r"[A-Za-z0-9\u0300-\u034e\u0350-\u036f\u1ab0-\u1aff
 _BLANKS = "\u115f\u1160\u2800\u3164\uffa0"
 _IGNORABLE = "".join(map(chr, (0x34F, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180F, *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0))))
 _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+_LONG_DECIMAL_REFERENCE = re.compile(r"&#[0-9]{8,}")
 
 
 def _status_lines(text: str) -> list:
@@ -227,6 +229,9 @@ def _variants(text: str) -> Iterator[str]:
     unescaped = _MARKDOWN_ESCAPE.sub(r"\1", text)
     if unescaped != text:
         yield from _folds(unescaped)
+    decoded = html.unescape(_LONG_DECIMAL_REFERENCE.sub("&#65533", text))
+    if decoded != text:
+        yield from _folds(decoded)
 
 
 def reply_status(text: str) -> str | None:
