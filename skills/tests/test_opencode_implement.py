@@ -992,6 +992,14 @@ class ParsersTest(unittest.TestCase):
         for text in ('**Status:** DONE "all green"', "**Status:** DONE 'blocked-on' notes", "**Status:** DONE 'blockers' fixed"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_emphasis_inside_a_quoted_token_is_ambiguous(self):
+        for text in ('**Status:** DONE "__blocked__"', '**Status:** DONE "**blocked**"', "**Status:** DONE “*blocked*”",
+                     "**Status:** DONE '_needs_context_'", '**Status:** DONE, "**blocked**"', "**Status:** DONE «**_Blocked_**»"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ('**Status:** DONE "**all green**"', '**Status:** DONE "__init__" fixed', '**Status:** DONE "__blocked_by__" fixed',
+                     '**Status:** DONE "' + "*" * 3000 + 'blocked"'):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
         for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
                      "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",
