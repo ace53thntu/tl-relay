@@ -714,6 +714,20 @@ class DescendantPidsTest(unittest.TestCase):
             self.assertEqual(oi.descendant_pids(5), [6, 7, 8, 9])
         self.assertEqual(run.call_args[0][0], ["ps", "-A", "-o", "pid=,ppid="])
 
+    def test_skips_the_caller_its_subtree_and_its_ancestors(self):
+        table = "  5  1\n  6  5\n 10  5\n  7  6\n  9  6\n  8  7\n"
+        done = subprocess.CompletedProcess(["ps"], 0, table, "")
+        with mock.patch.object(oi.subprocess, "run", return_value=done), \
+                mock.patch.object(oi.os, "getpid", return_value=7):
+            self.assertEqual(oi.descendant_pids(5), [10, 9])
+
+    def test_skips_the_caller_with_a_parent_cycle_above_it(self):
+        table = "  7  6\n  6  5\n  5  6\n  8  5\n"
+        done = subprocess.CompletedProcess(["ps"], 0, table, "")
+        with mock.patch.object(oi.subprocess, "run", return_value=done), \
+                mock.patch.object(oi.os, "getpid", return_value=7):
+            self.assertEqual(oi.descendant_pids(5), [8])
+
     def test_lists_children_before_grandchildren(self):
         pids_file = pathlib.Path(tempfile.mkdtemp()) / "pids"
         self.addCleanup(subprocess.run, ["rm", "-rf", str(pids_file.parent)])

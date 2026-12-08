@@ -391,18 +391,27 @@ def descendant_pids(pid: int) -> list[int]:
     if result.returncode != 0:
         return []
     children: dict[int, list[int]] = {}
+    parents: dict[int, int] = {}
     for line in result.stdout.splitlines():
         fields = line.split()
         if len(fields) == 2 and all(field.isdigit() for field in fields):
             child, parent = (int(field) for field in fields)
             children.setdefault(parent, []).append(child)
+            parents[child] = parent
+    caller = os.getpid()
+    ancestors: set[int] = set()
+    current = parents.get(caller)
+    while current is not None and current not in ancestors:
+        ancestors.add(current)
+        current = parents.get(current)
     found: list[int] = []
-    queue, seen = [pid], {pid}
+    queue, seen = [pid], {pid, caller}
     while queue:
         for child in children.get(queue.pop(0), []):
             if child not in seen:
                 seen.add(child)
-                found.append(child)
+                if child not in ancestors:
+                    found.append(child)
                 queue.append(child)
     return found
 
