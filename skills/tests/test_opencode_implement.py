@@ -503,6 +503,28 @@ class RunTest(StubCase):
         procs[0].wait.assert_called()
         self.assertIn("disk full", self.err)
 
+    def test_output_read_failure_records_pid_ended(self):
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi, "session_id_from", side_effect=OSError("read failed")):
+            code, _ = self.run_main()
+        self.assertEqual(code, 4)
+        lines = (self.run_dir / "progress.md").read_text().splitlines()
+        pid = re.fullmatch(r"OpenCode pid: (\d+) \(task 2\)", lines[0]).group(1)
+        self.assertEqual(lines[-1], f"OpenCode pid ended: {pid}")
+
+    def test_output_read_failure_with_unwritable_ended_line_exits_4(self):
+        real = oi._append_line
+        def append(progress, existing, line):
+            if line.startswith("OpenCode pid ended:"):
+                raise OSError("disk full")
+            return real(progress, existing, line)
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi, "session_id_from", side_effect=OSError("read failed")), \
+                mock.patch.object(oi, "_append_line", append):
+            code, _ = self.run_main()
+        self.assertEqual(code, 4)
+        self.assertIn("cannot write the ledger for pid", self.err)
+
     def test_relative_run_dir_exits_2_and_writes_nothing(self):
         self.fake(reply="**Status:** DONE")
         argv = ["run", "--run-dir", "rel-run", "--worktree", str(self.worktree), "--task", "2",
