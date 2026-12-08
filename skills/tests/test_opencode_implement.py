@@ -545,6 +545,32 @@ class RunTest(StubCase):
         self.assertEqual(lines[-1], f"OpenCode pid ended: {pid}")
         self.assertIn("cannot read the opencode output: ", self.err)
 
+    def test_every_kill_branch_kills_the_childs_descendants(self):
+        cases = (("_record_pid", OSError("disk full")), ("session_id_from", OSError("read failed")),
+                 ("session_id_from", UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")))
+        real = subprocess.Popen
+        for target, exc in cases:
+            with self.subTest(target=target, error=type(exc).__name__):
+                events, procs = [], []
+                def spy(*a, **k):
+                    proc = real(*a, **k)
+                    if a[0][0] == "opencode":
+                        kill = proc.kill
+                        proc.kill = lambda: (events.append("kill"), kill())
+                        procs.append(proc)
+                    return proc
+                def descendants(pid):
+                    events.append(("descendants", pid))
+                    return [111, 222]
+                self.fake(reply="**Status:** DONE")
+                with mock.patch.object(oi.subprocess, "Popen", spy), \
+                        mock.patch.object(oi, target, side_effect=exc), \
+                        mock.patch.object(oi, "descendant_pids", side_effect=descendants), \
+                        mock.patch.object(oi, "kill_descendants") as kill_descendants:
+                    self.assertEqual(self.run_main()[0], 4)
+                self.assertEqual(events, [("descendants", procs[0].pid), "kill"])
+                kill_descendants.assert_called_once_with([111, 222])
+
     def test_relative_run_dir_exits_2_and_writes_nothing(self):
         self.fake(reply="**Status:** DONE")
         argv = ["run", "--run-dir", "rel-run", "--worktree", str(self.worktree), "--task", "2",
@@ -678,6 +704,57 @@ class RunTest(StubCase):
         export = {"messages": [{"type": "assistant", "model": "x"}]}
         self.assertEqual(oi.model_mismatches(export, MODEL),
                          [f"assistant message 0: model is None/None#None, expected {MODEL}"])
+
+
+class DescendantPidsTest(unittest.TestCase):
+    def test_walks_breadth_first_once_per_pid_and_skips_bad_lines(self):
+        table = "  6  5\n  5  6\n\n  x  y\n  7  5\n  8  6\n  9  7\n"
+        done = subprocess.CompletedProcess(["ps"], 0, table, "")
+        with mock.patch.object(oi.subprocess, "run", return_value=done) as run:
+            self.assertEqual(oi.descendant_pids(5), [6, 7, 8, 9])
+        self.assertEqual(run.call_args[0][0], ["ps", "-A", "-o", "pid=,ppid="])
+
+    def test_lists_children_before_grandchildren(self):
+        pids_file = pathlib.Path(tempfile.mkdtemp()) / "pids"
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(pids_file.parent)])
+        record = f"open({str(pids_file)!r}, 'a').write(str(__import__('os').getpid()) + '\\n')"
+        grandchild = f"import time; {record}; time.sleep(30)"
+        child = f"import subprocess, sys, time; {record}; subprocess.Popen([sys.executable, '-c', {grandchild!r}]); time.sleep(30)"
+        spawn = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(30)"
+        root = subprocess.Popen([sys.executable, "-c", spawn])
+        def recorded():
+            text = pids_file.read_text() if pids_file.exists() else ""
+            return [int(line) for line in text.split("\n")[:-1] if line.isdigit()]
+        def reap():
+            for pid in recorded():
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            root.kill()
+            root.wait()
+        self.addCleanup(reap)
+        found, deadline = [], time.monotonic() + 10
+        while time.monotonic() < deadline:
+            expected = recorded()
+            found = oi.descendant_pids(root.pid)
+            if len(expected) == 2 and found == expected:
+                break
+            time.sleep(0.1)
+        self.assertEqual(len(recorded()), 2)
+        self.assertEqual(found, recorded())
+
+    def test_returns_empty_when_ps_fails(self):
+        with mock.patch.object(oi.subprocess, "run", side_effect=OSError("no ps")):
+            self.assertEqual(oi.descendant_pids(1), [])
+        failed = subprocess.CompletedProcess(["ps"], 1, "", "boom")
+        with mock.patch.object(oi.subprocess, "run", return_value=failed):
+            self.assertEqual(oi.descendant_pids(1), [])
+
+    def test_kill_descendants_sends_sigkill_and_skips_gone_pids(self):
+        with mock.patch.object(oi.os, "kill", side_effect=[ProcessLookupError, PermissionError, None]) as kill:
+            oi.kill_descendants([7, 8, 9])
+        self.assertEqual(kill.call_args_list, [mock.call(pid, signal.SIGKILL) for pid in (7, 8, 9)])
 
 
 class ParsersTest(unittest.TestCase):
@@ -1525,6 +1602,7 @@ class PidCleanupTest(StubCase):
         ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
         with mock.patch.object(oi, "_alive", return_value=True), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[]), \
                 mock.patch.object(oi.os, "kill", side_effect=PermissionError), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.cleanup(), 7)
         self.assertEqual(oi.recorded_pids(ledger), [4242])
@@ -1534,6 +1612,7 @@ class PidCleanupTest(StubCase):
         err = io.StringIO()
         with mock.patch.object(oi, "_alive", return_value=True), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[]), \
                 mock.patch.object(oi.os, "kill") as kill, mock.patch.object(oi, "TERM_WAIT", 0), \
                 mock.patch.object(oi, "KILL_WAIT", 0), contextlib.redirect_stderr(err):
             self.assertEqual(self.cleanup(), 7)
@@ -1573,6 +1652,47 @@ class PidCleanupTest(StubCase):
         with mock.patch.object(oi, "_alive", return_value=False):
             self.cleanup("--task", "2")
         self.assertEqual(oi.recorded_pids(ledger), [11])
+
+    def test_stop_pid_kills_descendants_right_after_sigterm(self):
+        events = []
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", side_effect=lambda pid: events.append("descendants") or [7, 8]), \
+                mock.patch.object(oi.os, "kill", side_effect=lambda pid, sig: events.append(sig)), \
+                mock.patch.object(oi, "kill_descendants", side_effect=lambda pids: events.append(tuple(pids))), \
+                mock.patch.object(oi, "_wait_gone", side_effect=lambda pid, seconds: events.append("wait") or True):
+            self.assertTrue(oi.stop_pid(4242))
+        self.assertEqual(events, ["descendants", signal.SIGTERM, (7, 8), "wait"])
+
+    def test_stop_pid_kills_descendants_when_the_pid_is_gone_at_sigterm(self):
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[7, 8]), \
+                mock.patch.object(oi.os, "kill", side_effect=ProcessLookupError), \
+                mock.patch.object(oi, "kill_descendants") as kill_descendants:
+            self.assertTrue(oi.stop_pid(4242))
+        kill_descendants.assert_called_once_with([7, 8])
+
+    def test_stop_pid_kills_no_descendants_when_sigterm_is_denied(self):
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[7, 8]), \
+                mock.patch.object(oi.os, "kill", side_effect=PermissionError), \
+                mock.patch.object(oi, "kill_descendants") as kill_descendants, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(oi.stop_pid(4242))
+        kill_descendants.assert_not_called()
+
+    def test_stop_pid_leaves_descendants_of_a_non_opencode_pid(self):
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/usr/bin/vim notes.md"), \
+                mock.patch.object(oi, "descendant_pids") as descendants, \
+                mock.patch.object(oi, "kill_descendants") as kill_descendants, \
+                mock.patch.object(oi.os, "kill") as kill:
+            self.assertTrue(oi.stop_pid(4242))
+        descendants.assert_not_called()
+        kill_descendants.assert_not_called()
+        kill.assert_not_called()
 
 
 class StatusTest(unittest.TestCase):
