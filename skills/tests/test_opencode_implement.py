@@ -1028,6 +1028,15 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE 「blocked_by」 set"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_asterisk_lookalikes_count_as_emphasis_in_the_tail(self):
+        for text in ("**Status:** DONE ∗∗BLOCKED∗∗", "**Status:** DONE ⁎NEEDS_CONTEXT⁎", "**Status:** DONE ✱✱BLOCKED✱✱",
+                     "**Status:** DONE ٭BLOCKED٭", "**Status:** DONE ⋆⋆BLOCKED⋆⋆", '**Status:** DONE "∗∗blocked∗∗"',
+                     "**Status:** DONE ∗∗or∗∗ BLOCKED", "**Status:** DONE, ∗∗BLOCKED∗∗"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE ∗∗all green∗∗", "**Status:** DONE ∗∗/∗.py formatted", "**Status:** DONE 2∗3 rows",
+                     "**Status:** DONE ⋆ star rating", "**Status:** DONE " + "∗" * 3000 + "x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
         for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
                      "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",
