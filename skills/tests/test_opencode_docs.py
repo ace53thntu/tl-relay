@@ -198,10 +198,10 @@ class RunPlanRulesTest(unittest.TestCase):
                       "- If that cleanup exits 4, run", fix_loop)
         final = self.read("run-plan/references/final-review.md")
         self.assertIn("and carry on; on any other non-zero exit, name its exit code and each pid printed)", final)
-        self.assertIn("If cleanup exits 7, stop and ask the operator under condition 1, naming each pid it printed. "
+        self.assertIn("If cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, naming its exit code and stderr. "
                       "Skip `rm -rf <workspace>` and push nothing.", final)
         self.assertIn("Send the steps 1–3 lists with that question.", final)
-        self.assertIn("On any other non-zero exit, skip `rm -rf <workspace>` and report its exit code and stderr.", final)
+        self.assertNotIn("On any other non-zero exit, skip `rm -rf <workspace>`", final)
 
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
@@ -377,7 +377,7 @@ class ConfigDocsTest(unittest.TestCase):
         self.assertNotIn("<abs>", line)
         self.assertIn("opencode_implement.py list --run-dir", line)
         self.assertIn("On any non-zero exit, skip the delete,", line)
-        self.assertIn("On exit 7, also stop and report each pid it printed.", line)
+        self.assertIn("On an exit other than 4, also stop and report the exit code and each printed pid.", line)
 
     def test_config_md_states_model_required_and_empty_repos(self):
         t = (SKILLS / "using-tl-relay/config.md").read_text()
