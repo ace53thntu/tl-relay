@@ -422,9 +422,10 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
         return 0
     env = build_env(os.environ, run_dir / "opencode" / "config")
     failed = False
+    unstopped = False
     for pid in recorded_pids(progress, args.task):
         if not stop_pid(pid):
-            failed = True
+            unstopped = True
             continue
         try:
             _append_line(progress, progress.read_text(), f"OpenCode pid ended: {pid}")
@@ -448,7 +449,7 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
         except OSError as exc:
             failed = True
             print(f"cannot write the ledger for {session}: {exc}", file=sys.stderr)
-    return 4 if failed else 0
+    return 7 if unstopped else 4 if failed else 0
 
 
 def _error_events(stdout: str) -> list[str]:
