@@ -898,7 +898,7 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE《NEEDS_CONTEXT》", "**Status:** DONE『BLOCKED』", "**Status:** DONE〈BLOCKED〉",
                      "**Status:** DONE〔BLOCKED〕"):
             self.assertIsNone(oi.reply_status(text), text)
-        for text in ("**Status:** DONE「完成」", "**Status:** DONE【PR #3】", "**Status:** DONE「blocked」"):
+        for text in ("**Status:** DONE「完成」", "**Status:** DONE【PR #3】"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
     def test_reply_status_quotes_and_full_width_marks_after_a_dash_are_ambiguous(self):
@@ -1017,6 +1017,15 @@ class ParsersTest(unittest.TestCase):
             self.assertIsNone(oi.reply_status(text), text)
         for text in ('**Status:** DONE **"all green"**', '**Status:** DONE **"blocked_by"** set', '**Status:** DONE **"blocker"** fixed',
                      '**Status:** DONE ****"blocked"', '**Status:** DONE ,******"blocked"', '**Status:** DONE ' + "*" * 3000 + '"blocked"'):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_lowercase_token_in_corner_brackets_is_ambiguous(self):
+        for text in ("**Status:** DONE 「blocked」", "**Status:** DONE 『needs_context』", "**Status:** DONE 「**blocked**」",
+                     "**Status:** DONE **「Blocked」**", "**Status:** DONE 和「blocked」", "**Status:** DONE ｢blocked｣",
+                     "**Status:** DONE「blocked」", "**Status:** DONE and `「blocked」`", "**Status:** DONE 和`『blocked』`"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE 「完成」", "**Status:** DONE 「all green」", "**Status:** DONE 「blocker」 fixed",
+                     "**Status:** DONE 「blocked_by」 set"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
