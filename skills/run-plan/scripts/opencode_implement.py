@@ -312,6 +312,14 @@ def _append_line(progress: pathlib.Path, existing: str, line: str) -> None:
         handle.write(("\n" if existing and not existing.endswith("\n") else "") + line + "\n")
 
 
+def _record_pid_ended(progress: pathlib.Path, pid: int) -> None:
+    try:
+        existing = progress.read_text() if progress.exists() else ""
+        _append_line(progress, existing, f"OpenCode pid ended: {pid}")
+    except OSError as exc:
+        print(f"cannot write the ledger for pid {pid}: {exc}", file=sys.stderr)
+
+
 def recorded_sessions(ledger: pathlib.Path, task: str | None = None) -> list[str]:
     if not ledger.exists():
         return []
@@ -503,13 +511,10 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
             except OSError as exc:
                 proc.kill()
                 proc.wait()
+                _record_pid_ended(progress, proc.pid)
                 return None, session, "".join(lines), f"cannot record the session: {exc}"
             code = proc.wait()
-            try:
-                existing = progress.read_text() if progress.exists() else ""
-                _append_line(progress, existing, f"OpenCode pid ended: {proc.pid}")
-            except OSError as exc:
-                print(f"cannot write the ledger for pid {proc.pid}: {exc}", file=sys.stderr)
+            _record_pid_ended(progress, proc.pid)
         err.seek(0)
         return code, session, "".join(lines), err.read()
 
