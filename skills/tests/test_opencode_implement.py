@@ -1372,7 +1372,8 @@ class PidCleanupTest(StubCase):
                              "OpenCode pid: 33 (task 2)\nOpenCode pid ended: 33\n"
                              "OpenCode pid: 44 (task 1)\nOpenCode pid ended: 44\nOpenCode pid: 44 (task 2)\n")
         self.assertEqual(oi.recorded_pids(ledger), [11, 22, 44])
-        self.assertEqual(oi.recorded_pids(ledger, "2"), [22])
+        self.assertEqual(oi.recorded_pids(ledger, "2"), [22, 44])
+        self.assertEqual(oi.recorded_pids(ledger, "1"), [11])
         self.assertEqual(oi.recorded_pids(self.run_dir / "none.md"), [])
 
     def test_is_opencode_run(self):

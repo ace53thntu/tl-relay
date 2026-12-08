@@ -320,13 +320,13 @@ def recorded_pids(ledger: pathlib.Path, task: str | None = None) -> list[int]:
         return []
     last_start: dict[int, int] = {}
     last_ended: dict[int, int] = {}
-    first_task: dict[int, str] = {}
+    last_task: dict[int, str] = {}
     order: list[int] = []
     for index, line in enumerate(ledger.read_text().splitlines()):
         started = re.fullmatch(r"OpenCode pid: (\d+) \(task (\S+)\)", line)
         if started:
             pid = int(started.group(1))
-            first_task.setdefault(pid, started.group(2))
+            last_task[pid] = started.group(2)
             last_start[pid] = index
             if pid not in order:
                 order.append(pid)
@@ -335,7 +335,7 @@ def recorded_pids(ledger: pathlib.Path, task: str | None = None) -> list[int]:
         if ended:
             last_ended[int(ended.group(1))] = index
     return [pid for pid in order if last_start[pid] > last_ended.get(pid, -1)
-            and (task is None or first_task[pid] == task)]
+            and (task is None or last_task[pid] == task)]
 
 
 def is_opencode_run(command: str) -> bool:
