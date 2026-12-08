@@ -1602,6 +1602,7 @@ class PidCleanupTest(StubCase):
         ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
         with mock.patch.object(oi, "_alive", return_value=True), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[]), \
                 mock.patch.object(oi.os, "kill", side_effect=PermissionError), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.cleanup(), 7)
         self.assertEqual(oi.recorded_pids(ledger), [4242])
@@ -1611,6 +1612,7 @@ class PidCleanupTest(StubCase):
         err = io.StringIO()
         with mock.patch.object(oi, "_alive", return_value=True), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[]), \
                 mock.patch.object(oi.os, "kill") as kill, mock.patch.object(oi, "TERM_WAIT", 0), \
                 mock.patch.object(oi, "KILL_WAIT", 0), contextlib.redirect_stderr(err):
             self.assertEqual(self.cleanup(), 7)
@@ -1650,6 +1652,47 @@ class PidCleanupTest(StubCase):
         with mock.patch.object(oi, "_alive", return_value=False):
             self.cleanup("--task", "2")
         self.assertEqual(oi.recorded_pids(ledger), [11])
+
+    def test_stop_pid_kills_descendants_right_after_sigterm(self):
+        events = []
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", side_effect=lambda pid: events.append("descendants") or [7, 8]), \
+                mock.patch.object(oi.os, "kill", side_effect=lambda pid, sig: events.append(sig)), \
+                mock.patch.object(oi, "kill_descendants", side_effect=lambda pids: events.append(tuple(pids))), \
+                mock.patch.object(oi, "_wait_gone", side_effect=lambda pid, seconds: events.append("wait") or True):
+            self.assertTrue(oi.stop_pid(4242))
+        self.assertEqual(events, ["descendants", signal.SIGTERM, (7, 8), "wait"])
+
+    def test_stop_pid_kills_descendants_when_the_pid_is_gone_at_sigterm(self):
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[7, 8]), \
+                mock.patch.object(oi.os, "kill", side_effect=ProcessLookupError), \
+                mock.patch.object(oi, "kill_descendants") as kill_descendants:
+            self.assertTrue(oi.stop_pid(4242))
+        kill_descendants.assert_called_once_with([7, 8])
+
+    def test_stop_pid_kills_no_descendants_when_sigterm_is_denied(self):
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "descendant_pids", return_value=[7, 8]), \
+                mock.patch.object(oi.os, "kill", side_effect=PermissionError), \
+                mock.patch.object(oi, "kill_descendants") as kill_descendants, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(oi.stop_pid(4242))
+        kill_descendants.assert_not_called()
+
+    def test_stop_pid_leaves_descendants_of_a_non_opencode_pid(self):
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/usr/bin/vim notes.md"), \
+                mock.patch.object(oi, "descendant_pids") as descendants, \
+                mock.patch.object(oi, "kill_descendants") as kill_descendants, \
+                mock.patch.object(oi.os, "kill") as kill:
+            self.assertTrue(oi.stop_pid(4242))
+        descendants.assert_not_called()
+        kill_descendants.assert_not_called()
+        kill.assert_not_called()
 
 
 class StatusTest(unittest.TestCase):

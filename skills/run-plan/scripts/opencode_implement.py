@@ -436,13 +436,16 @@ def stop_pid(pid: int) -> bool:
         return False
     if not is_opencode_run(command):
         return True
+    descendants = descendant_pids(pid)
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
+        kill_descendants(descendants)
         return True
     except PermissionError:
         print(f"cannot stop pid {pid}", file=sys.stderr)
         return False
+    kill_descendants(descendants)
     if _wait_gone(pid, TERM_WAIT):
         return True
     try:
