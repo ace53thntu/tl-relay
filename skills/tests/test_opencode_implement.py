@@ -1,4 +1,4 @@
-import contextlib, importlib.util, io, json, os, pathlib, re, subprocess, tempfile, unittest
+import contextlib, importlib.util, io, json, os, pathlib, re, signal, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "opencode_implement.py"
@@ -1342,6 +1342,130 @@ class CleanupTest(StubCase):
     def test_no_ledger_is_a_clean_noop(self):
         self.assertEqual(self.cleanup(), 0)
         self.assertEqual(self.all_calls(), [])
+
+
+SLEEPER = "#!/usr/bin/env python3\nimport signal, sys, time\n{ignore}print('ready', flush=True)\ntime.sleep(60)\n"
+
+
+class PidCleanupTest(StubCase):
+    def ledger(self, text):
+        (self.run_dir / "progress.md").write_text(text)
+        return self.run_dir / "progress.md"
+
+    def cleanup(self, *extra):
+        return oi.main(["cleanup", "--run-dir", str(self.run_dir), *extra])
+
+    def sleeper(self, ignore_term=False):
+        script = self.run_dir / "sleepers" / "opencode"
+        script.parent.mkdir(exist_ok=True)
+        script.write_text(SLEEPER.format(ignore="signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignore_term else ""))
+        script.chmod(0o755)
+        proc = subprocess.Popen([str(script), "run", "--standalone"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.addCleanup(proc.stdout.close)
+        self.assertEqual(proc.stdout.readline().strip(), "ready")
+        threading.Thread(target=proc.wait, daemon=True).start()
+        return proc
+
+    def test_recorded_pids_minus_ended_and_per_task(self):
+        ledger = self.ledger("OpenCode pid: 11 (task 1)\nOpenCode pid: 22 (task 2)\nOpenCode pid: 11 (task 1)\n"
+                             "OpenCode pid: 33 (task 2)\nOpenCode pid ended: 33\n"
+                             "OpenCode pid: 44 (task 1)\nOpenCode pid ended: 44\nOpenCode pid: 44 (task 2)\n")
+        self.assertEqual(oi.recorded_pids(ledger), [11, 22, 44])
+        self.assertEqual(oi.recorded_pids(ledger, "2"), [22])
+        self.assertEqual(oi.recorded_pids(self.run_dir / "none.md"), [])
+
+    def test_is_opencode_run(self):
+        for yes in ("/usr/local/bin/opencode run --standalone x", "node /x/bin/opencode run -m m",
+                    "/usr/bin/python3 /t/opencode run"):
+            self.assertTrue(oi.is_opencode_run(yes), yes)
+        for no in ("opencode session delete ses_1", "opencode session run x", "vim run", "/x/opencode-run run",
+                   "run opencode", ""):
+            self.assertFalse(oi.is_opencode_run(no), no)
+
+    def test_cleanup_kills_live_run_then_marks_it_ended(self):
+        proc = self.sleeper()
+        ledger = self.ledger(f"OpenCode pid: {proc.pid} (task 1)\n")
+        self.assertEqual(self.cleanup(), 0)
+        proc.wait(timeout=5)
+        self.assertEqual(proc.returncode, -signal.SIGTERM)
+        self.assertIn(f"OpenCode pid ended: {proc.pid}", ledger.read_text())
+        self.assertEqual(oi.recorded_pids(ledger), [])
+
+    def test_cleanup_sigkills_a_run_that_ignores_term(self):
+        proc = self.sleeper(ignore_term=True)
+        self.ledger(f"OpenCode pid: {proc.pid} (task 1)\n")
+        with mock.patch.object(oi, "TERM_WAIT", 0.3):
+            self.assertEqual(self.cleanup(), 0)
+        proc.wait(timeout=5)
+        self.assertEqual(proc.returncode, -signal.SIGKILL)
+
+    def test_dead_pid_is_marked_ended_with_no_signal(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
+        with mock.patch.object(oi, "_alive", return_value=False), mock.patch.object(oi.os, "kill") as kill:
+            self.assertEqual(self.cleanup(), 0)
+        kill.assert_not_called()
+        self.assertIn("OpenCode pid ended: 4242", ledger.read_text())
+
+    def test_reused_pid_gets_no_signal(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/usr/bin/vim notes.md"), \
+                mock.patch.object(oi.os, "kill") as kill:
+            self.assertEqual(self.cleanup(), 0)
+        kill.assert_not_called()
+        self.assertIn("OpenCode pid ended: 4242", ledger.read_text())
+
+    def test_ps_failure_exits_4_and_keeps_the_pid(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value=None), \
+                mock.patch.object(oi.os, "kill") as kill, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.cleanup(), 4)
+        kill.assert_not_called()
+        self.assertEqual(oi.recorded_pids(ledger), [4242])
+
+    def test_pid_gone_before_ps_counts_as_ended(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
+        with mock.patch.object(oi, "_alive", side_effect=[True, False]), \
+                mock.patch.object(oi, "_pid_command", return_value=None), mock.patch.object(oi.os, "kill") as kill:
+            self.assertEqual(self.cleanup(), 0)
+        kill.assert_not_called()
+        self.assertEqual(oi.recorded_pids(ledger), [])
+
+    def test_permission_error_on_kill_exits_4(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi.os, "kill", side_effect=PermissionError), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.cleanup(), 4)
+        self.assertEqual(oi.recorded_pids(ledger), [4242])
+
+    def test_survivor_exits_4_and_keeps_the_pid(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
+        err = io.StringIO()
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi.os, "kill") as kill, mock.patch.object(oi, "TERM_WAIT", 0), \
+                mock.patch.object(oi, "KILL_WAIT", 0), contextlib.redirect_stderr(err):
+            self.assertEqual(self.cleanup(), 4)
+        self.assertEqual([c.args for c in kill.call_args_list], [(4242, signal.SIGTERM), (4242, signal.SIGKILL)])
+        self.assertIn("4242", err.getvalue())
+        self.assertEqual(oi.recorded_pids(ledger), [4242])
+
+    def test_pids_stop_before_sessions_are_deleted(self):
+        self.ledger("OpenCode pid: 4242 (task 1)\nOpenCode session: ses_1 (task 1)\n")
+        seen = []
+        with mock.patch.object(oi, "stop_pid", side_effect=lambda pid: seen.append(len(self.all_calls())) or True):
+            self.assertEqual(self.cleanup(), 0)
+        self.assertEqual(seen, [0])
+        self.assertEqual(len(self.all_calls()), 1)
+
+    def test_task_filter_leaves_other_pids(self):
+        ledger = self.ledger("OpenCode pid: 11 (task 1)\nOpenCode pid: 22 (task 2)\n")
+        with mock.patch.object(oi, "_alive", return_value=False):
+            self.cleanup("--task", "2")
+        self.assertEqual(oi.recorded_pids(ledger), [11])
 
 
 class StatusTest(unittest.TestCase):
