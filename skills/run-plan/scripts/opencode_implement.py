@@ -239,14 +239,22 @@ def _variants(text: str) -> Iterator[str]:
         yield from _folds(decoded)
 
 
+def _tail_forms(tail: str) -> Iterator[str]:
+    seen = set()
+    for text in dict.fromkeys((tail, tail.translate(_ASTERISK_LOOKALIKES))):
+        for form in _variants(text):
+            for each in (form, form.translate(_ASTERISK_LOOKALIKES)):
+                if each not in seen:
+                    seen.add(each)
+                    yield each
+
+
 def reply_status(text: str) -> str | None:
     lines = _status_lines(text)
     match = _STATUS_LINE.fullmatch(lines[-1]) if lines else None
     if not match:
         return None
-    tail = match.group(2)
-    tails = dict.fromkeys((tail, tail.translate(_ASTERISK_LOOKALIKES)))
-    if any(_AMBIGUOUS_TAIL.match(form) for each in tails for form in _variants(each)):
+    if any(_AMBIGUOUS_TAIL.match(form) for form in _tail_forms(match.group(2))):
         return None
     return match.group(1)
 
