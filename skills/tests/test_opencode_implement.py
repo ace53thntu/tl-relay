@@ -1095,6 +1095,11 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE " + "*or*" * 30 + " x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_pipe_after_another_joiner_joins_tokens(self):
+        for text in ("**Status:** DONE,|BLOCKED", "**Status:** DONE, | BLOCKED", "**Status:** DONE;|BLOCKED"):
+            self.assertIsNone(oi.reply_status(text), text)
+        self.assertEqual(oi.reply_status("**Status:** DONE, | see notes"), "DONE")
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
