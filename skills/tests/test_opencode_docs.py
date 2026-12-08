@@ -142,7 +142,7 @@ class RunPlanRulesTest(unittest.TestCase):
                   "fallback to sonnet — resumed mid-attempt", "review round 1", "full cap",
                   "stop and ask the operator", "plain Sonnet tasks keep"):
             self.assertIn(s, t)
-        self.assertIn("Its other lines do not change this. If the attempt-1 line has no BASE, stop and ask the operator, since there is nothing to reset to. First run the live-run check below, with the attempt-1 BASE as `<sha>`; skip its last step. Run `git -C <worktree> reset --hard <BASE>`", t)
+        self.assertIn("Its other lines do not change this. If the attempt-1 line has no BASE, stop and ask the operator, since there is nothing to reset to. First run the live-run check below, with the attempt-1 BASE as `<sha>`; skip its last step. Run-plan resets a lost attempt even when it finished, before or during the wait; its commits get no review. Run `git -C <worktree> reset --hard <BASE>`", t)
         for gone in ("opencode attempt 1 failed", "attempt 2 failed", "attempt <k> fix round", "model mismatch"):
             self.assertNotIn(gone, t)
         finding = t.split("These are finding records")[1]
