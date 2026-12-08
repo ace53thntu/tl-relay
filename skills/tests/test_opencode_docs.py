@@ -151,6 +151,15 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("no `Task <N>: fallback to sonnet` line, fall back to Sonnet. Run-plan resumes no OpenCode attempt and starts no attempt 2. Its other lines do not change this.", t)
         self.assertNotIn("fall back at once", t)
 
+    def test_resumed_sonnet_fallback_checks_the_worktree(self):
+        t = self.read("run-plan/references/resuming.md")
+        row = next(l for l in t.splitlines() if l.startswith("   | `Task <N>: fallback to sonnet …` with nothing after it |"))
+        self.assertTrue(row.endswith(
+            "| Sonnet is next | Run the live-run check below, with the attempt-1 BASE as `<sha>`; skip its last step."
+            " If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1."
+            " If `git -C <worktree> rev-parse HEAD` differs from that BASE, stop and ask the operator under condition 7."
+            " Otherwise dispatch Sonnet fresh, at review round 1 |"), row)
+
     def test_final_review_cleanup_failure_keeps_workspace(self):
         t = self.read("run-plan/references/final-review.md")
         self.assertIn("exits 4", t)
