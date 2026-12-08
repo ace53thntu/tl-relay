@@ -165,6 +165,7 @@ _BLANKS = "\u115f\u1160\u2800\u3164\uffa0"
 _IGNORABLE = "".join(map(chr, (0x34F, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180F, *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0))))
 _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 _LONG_DECIMAL_REFERENCE = re.compile(r"&#[0-9]{8,}")
+_ASTERISK_LOOKALIKES = str.maketrans("∗⁎✱٭⋆", "*****")
 
 
 def _status_lines(text: str) -> list:
@@ -243,7 +244,9 @@ def reply_status(text: str) -> str | None:
     match = _STATUS_LINE.fullmatch(lines[-1]) if lines else None
     if not match:
         return None
-    if any(_AMBIGUOUS_TAIL.match(form) for form in _variants(match.group(2))):
+    tail = match.group(2)
+    tails = dict.fromkeys((tail, tail.translate(_ASTERISK_LOOKALIKES)))
+    if any(_AMBIGUOUS_TAIL.match(form) for each in tails for form in _variants(each)):
         return None
     return match.group(1)
 
