@@ -1037,6 +1037,15 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE ⋆ star rating", "**Status:** DONE " + "∗" * 3000 + "x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_entity_for_an_asterisk_lookalike_counts_as_emphasis(self):
+        for text in ("**Status:** DONE &lowast;&lowast;BLOCKED&lowast;&lowast;", "**Status:** DONE &#x2217;&#x2217;BLOCKED&#x2217;&#x2217;",
+                     "**Status:** DONE &#8727;NEEDS_CONTEXT&#8727;", "**Status:** DONE &sstarf;BLOCKED&sstarf;",
+                     '**Status:** DONE "&lowast;&lowast;blocked&lowast;&lowast;"', "**Status:** DONE — \\∗"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE &lowast;&lowast;all green&lowast;&lowast;", "**Status:** DONE 2&lowast;3 rows",
+                     "**Status:** DONE " + "&lowast;" * 3000 + "x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
         for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
                      "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",
