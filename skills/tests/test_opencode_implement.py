@@ -1189,6 +1189,17 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE &#" + "0" * 5000 + "65;"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_zero_padded_reference_in_a_status_header_counts(self):
+        for text in ("**Status:** DONE\n**Status&#00000058;** BLOCKED",
+                     "**Status:** DONE\n&#00000042;&#00000042;Status:&#00000042;&#00000042; BLOCKED",
+                     "**Status:** DONE\n**Status&#" + "0" * 5000 + "58;** BLOCKED",
+                     "**Status:** DONE\n**Status&#58;** BLOCKED &#00000010;"):
+            self.assertIsNone(oi.reply_status(text), text)
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in ("**Status:** DONE", "**Status&#00000058;** BLOCKED"))
+        self.assertIsNone(oi.reply_status(oi.final_text(out)))
+        for text in ("**Status:** DONE\nnotes &#00000058; fine", "**Status:** DONE\n**Status&#00000059;** BLOCKED"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
         for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
                      "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",

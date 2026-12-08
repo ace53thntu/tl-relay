@@ -170,7 +170,7 @@ _ZERO_PADDED_REFERENCE = re.compile(r"&#0+(?=[0-9])")
 
 
 def _status_lines(text: str) -> list:
-    return [line for line in text.splitlines() if any(_STATUS_HEADER.fullmatch(form) for form in _variants(line))]
+    return [line for line in text.splitlines() if any(_STATUS_HEADER.fullmatch(form) for form in _header_forms(line))]
 
 
 def _fold_tail(tail: str) -> str:
@@ -238,6 +238,11 @@ def _variants(text: str) -> Iterator[str]:
     decoded = html.unescape(_LONG_DECIMAL_REFERENCE.sub("&#65533", text))
     if decoded != text:
         yield from _folds(decoded)
+
+
+def _header_forms(line: str) -> Iterator[str]:
+    for text in dict.fromkeys((line, _ZERO_PADDED_REFERENCE.sub("&#", line))):
+        yield from _variants(text)
 
 
 def _tail_forms(tail: str) -> Iterator[str]:
