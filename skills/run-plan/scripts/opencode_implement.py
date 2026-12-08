@@ -383,6 +383,38 @@ def _pid_command(pid: int) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def descendant_pids(pid: int) -> list[int]:
+    try:
+        result = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True)
+    except OSError:
+        return []
+    if result.returncode != 0:
+        return []
+    children: dict[int, list[int]] = {}
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and all(field.isdigit() for field in fields):
+            child, parent = (int(field) for field in fields)
+            children.setdefault(parent, []).append(child)
+    found: list[int] = []
+    queue, seen = [pid], {pid}
+    while queue:
+        for child in children.get(queue.pop(0), []):
+            if child not in seen:
+                seen.add(child)
+                found.append(child)
+                queue.append(child)
+    return found
+
+
+def kill_descendants(pids: list[int]) -> None:
+    for child in pids:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
 def _wait_gone(pid: int, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     while True:
@@ -499,7 +531,9 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
             try:
                 _record_pid(progress, proc.pid, args.task)
             except OSError as exc:
+                descendants = descendant_pids(proc.pid)
                 proc.kill()
+                kill_descendants(descendants)
                 proc.wait()
                 return None, None, "", f"cannot record the pid: {exc}"
             try:
@@ -510,12 +544,16 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
                         if session:
                             _record_session(progress, session, args.task)
             except OSError as exc:
+                descendants = descendant_pids(proc.pid)
                 proc.kill()
+                kill_descendants(descendants)
                 proc.wait()
                 _record_pid_ended(progress, proc.pid)
                 return None, session, "".join(lines), f"cannot record the session: {exc}"
             except UnicodeDecodeError as exc:
+                descendants = descendant_pids(proc.pid)
                 proc.kill()
+                kill_descendants(descendants)
                 proc.wait()
                 _record_pid_ended(progress, proc.pid)
                 return None, session, "".join(lines), f"cannot read the opencode output: {exc}"
