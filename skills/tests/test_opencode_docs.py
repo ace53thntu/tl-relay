@@ -200,6 +200,8 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("and carry on; on exit 7, name each pid it printed)", final)
         self.assertIn("If cleanup exits 7, stop and ask the operator under condition 1, naming each pid it printed. "
                       "Skip `rm -rf <workspace>` and push nothing.", final)
+        self.assertIn("Send the steps 1–3 lists with that question.", final)
+        self.assertIn("On any other non-zero exit, skip `rm -rf <workspace>` and report its exit code and stderr.", final)
 
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
@@ -374,7 +376,7 @@ class ConfigDocsTest(unittest.TestCase):
         self.assertIn("<skill dir>/../run-plan/scripts/opencode_implement.py cleanup", line)
         self.assertNotIn("<abs>", line)
         self.assertIn("opencode_implement.py list --run-dir", line)
-        self.assertIn("On exit 4 or 7, skip the delete,", line)
+        self.assertIn("On any non-zero exit, skip the delete,", line)
         self.assertIn("On exit 7, also stop and report each pid it printed.", line)
 
     def test_config_md_states_model_required_and_empty_repos(self):
