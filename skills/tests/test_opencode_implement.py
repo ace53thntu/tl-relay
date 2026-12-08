@@ -1115,6 +1115,13 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE, see notes / more", "**Status:** DONE (see notes)", "**Status:** DONE, " + ", " * 3000 + "x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_underscore_emphasis_on_a_joined_token_is_ambiguous(self):
+        for text in ("**Status:** DONE _or_ _BLOCKED_", "**Status:** DONE **or** _blocked_", "**Status:** DONE, _BLOCKED_",
+                     "**Status:** DONE and _blocked_"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE, _see notes_", "**Status:** DONE and _all green_", "**Status:** DONE, " + "_" * 3000 + "x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
