@@ -1129,6 +1129,21 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE **,** all green", "**Status:** DONE " + "*,*" * 30 + " x", "**Status:** DONE " + "_._" * 3000 + " x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_double_underscore_bold_after_a_conjunction_is_ambiguous(self):
+        for text in ("**Status:** DONE and __blocked__", "**Status:** DONE **or** __blocked__", "**Status:** DONE _or_ ___blocked___",
+                     "**Status:** DONE and __blocked__ items"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE and blocked_by_x", "**Status:** DONE and blocked__init", "**Status:** DONE and blocked-_x",
+                     "**Status:** DONE and blocked" + "_" * 3000 + "x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
+    def test_reply_status_emphasised_pipe_or_slash_is_ambiguous(self):
+        for text in ("**Status:** DONE **|** blocked", "**Status:** DONE, **|** see notes", "**Status:** DONE */* see notes",
+                     "**Status:** DONE _|_ x"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for text in ("**Status:** DONE **,** all green", "**Status:** DONE, " + "*,*" * 30 + " x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
