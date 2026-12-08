@@ -1144,6 +1144,14 @@ class ParsersTest(unittest.TestCase):
         for text in ("**Status:** DONE **,** all green", "**Status:** DONE, " + "*,*" * 30 + " x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_unclosed_emphasis_before_a_slash_keeps_the_status(self):
+        for text in ("**Status:** DONE **/*.py formatted", "**Status:** DONE `**/*.py` formatted", "**Status:** DONE, **/*.ts linted",
+                     "**Status:** DONE — **/*.test.ts pass", "**Status:** DONE _/tmp/x_ written", "**Status:** DONE `*/5 * * * *` cron set"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+        for text in ("**Status:** DONE *_|_* blocked", "**Status:** DONE _**|**_ blocked", "**Status:** DONE. **|**", "**Status:** DONE `*|*`",
+                     "**Status:** DONE / see notes"):
+            self.assertIsNone(oi.reply_status(text), text)
+
     def test_final_text_never_falls_back_past_an_ambiguous_last_status(self):
         out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in (
             "**Status:** DONE", "**Status:** DONE | BLOCKED"))
