@@ -1,4 +1,4 @@
-import contextlib, importlib.util, io, json, os, pathlib, subprocess, tempfile, unittest
+import contextlib, importlib.util, io, json, os, pathlib, re, subprocess, tempfile, unittest
 from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "opencode_implement.py"
@@ -460,8 +460,18 @@ class RunTest(StubCase):
     def test_session_line_starts_on_its_own_line_after_unterminated_ledger(self):
         (self.run_dir / "progress.md").write_text("Task 1: complete")
         self.fake(reply="**Status:** DONE"); self.run_main()
-        self.assertEqual((self.run_dir / "progress.md").read_text(),
-                         "Task 1: complete\nOpenCode session: ses_1 (task 2)\n")
+        self.assertRegex((self.run_dir / "progress.md").read_text(),
+                         r"\ATask 1: complete\nOpenCode pid: \d+ \(task 2\)\nOpenCode session: ses_1 \(task 2\)\nOpenCode pid ended: \d+\n\Z")
+
+    def test_run_records_pid_before_session(self):
+        self.fake(reply="**Status:** DONE")
+        self.assertEqual(self.run_main()[0], 0)
+        lines = (self.run_dir / "progress.md").read_text().splitlines()
+        pid_lines = [i for i, line in enumerate(lines) if re.fullmatch(r"OpenCode pid: \d+ \(task 2\)", line)]
+        self.assertEqual(len(pid_lines), 1)
+        self.assertLess(pid_lines[0], lines.index("OpenCode session: ses_1 (task 2)"))
+        pid = re.fullmatch(r"OpenCode pid: (\d+) \(task 2\)", lines[pid_lines[0]]).group(1)
+        self.assertEqual(lines[-1], f"OpenCode pid ended: {pid}")
 
     def test_missing_opencode_binary_exits_4_without_traceback(self):
         real = subprocess.Popen
