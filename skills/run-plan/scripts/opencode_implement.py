@@ -6,9 +6,11 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from typing import Iterator, Mapping, Sequence
 
@@ -29,6 +31,8 @@ ENV_FLAGS = {
     "OPENCODE_DISABLE_AUTOUPDATE": "1",
     "OPENCODE_DISABLE_MODELS_FETCH": "1",
 }
+TERM_WAIT = 5.0
+KILL_WAIT = 2.0
 
 
 def parse_model(spec: str) -> tuple[str, str, str]:
@@ -287,6 +291,11 @@ def _record_session(progress: pathlib.Path, session: str, task: str) -> None:
         _append_line(progress, existing, line)
 
 
+def _record_pid(progress: pathlib.Path, pid: int, task: str) -> None:
+    existing = progress.read_text() if progress.exists() else ""
+    _append_line(progress, existing, f"OpenCode pid: {pid} (task {task})")
+
+
 def _append_line(progress: pathlib.Path, existing: str, line: str) -> None:
     with progress.open("a") as handle:
         handle.write(("\n" if existing and not existing.endswith("\n") else "") + line + "\n")
@@ -306,6 +315,97 @@ def recorded_sessions(ledger: pathlib.Path, task: str | None = None) -> list[str
     return found
 
 
+def recorded_pids(ledger: pathlib.Path, task: str | None = None) -> list[int]:
+    if not ledger.exists():
+        return []
+    last_start: dict[int, int] = {}
+    last_ended: dict[int, int] = {}
+    last_task: dict[int, str] = {}
+    order: list[int] = []
+    for index, line in enumerate(ledger.read_text().splitlines()):
+        started = re.fullmatch(r"OpenCode pid: (\d+) \(task (\S+)\)", line)
+        if started:
+            pid = int(started.group(1))
+            last_task[pid] = started.group(2)
+            last_start[pid] = index
+            if pid not in order:
+                order.append(pid)
+            continue
+        ended = re.fullmatch(r"OpenCode pid ended: (\d+)", line)
+        if ended:
+            last_ended[int(ended.group(1))] = index
+    return [pid for pid in order if last_start[pid] > last_ended.get(pid, -1)
+            and (task is None or last_task[pid] == task)]
+
+
+def is_opencode_run(command: str) -> bool:
+    tokens = command.split()
+    return any(token.rsplit("/", 1)[-1] == "opencode" and i + 1 < len(tokens) and tokens[i + 1] == "run"
+               for i, token in enumerate(tokens))
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _pid_command(pid: int) -> str | None:
+    try:
+        result = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)],
+                                capture_output=True, text=True)
+    except OSError:
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _wait_gone(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        if not _alive(pid):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+def stop_pid(pid: int) -> bool:
+    if not _alive(pid):
+        return True
+    command = _pid_command(pid)
+    if command is None:
+        if not _alive(pid):
+            return True
+        print(f"cannot read the command of pid {pid}", file=sys.stderr)
+        return False
+    if not is_opencode_run(command):
+        return True
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        print(f"cannot stop pid {pid}", file=sys.stderr)
+        return False
+    if _wait_gone(pid, TERM_WAIT):
+        return True
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        print(f"cannot stop pid {pid}", file=sys.stderr)
+        return False
+    if _wait_gone(pid, KILL_WAIT):
+        return True
+    print(f"cannot stop pid {pid}", file=sys.stderr)
+    return False
+
+
 def _list_or_cleanup(args: argparse.Namespace) -> int:
     run_dir = pathlib.Path(args.run_dir)
     if not run_dir.is_absolute():
@@ -322,6 +422,15 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
         return 0
     env = build_env(os.environ, run_dir / "opencode" / "config")
     failed = False
+    for pid in recorded_pids(progress, args.task):
+        if not stop_pid(pid):
+            failed = True
+            continue
+        try:
+            _append_line(progress, progress.read_text(), f"OpenCode pid ended: {pid}")
+        except OSError as exc:
+            failed = True
+            print(f"cannot write the ledger for pid {pid}: {exc}", file=sys.stderr)
     for session in sessions:
         try:
             result = subprocess.run(["opencode", "session", "delete", session, "--standalone"],
@@ -367,6 +476,12 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
             return None, None, "", f"cannot run opencode: {exc}"
         with proc:
             try:
+                _record_pid(progress, proc.pid, args.task)
+            except OSError as exc:
+                proc.kill()
+                proc.wait()
+                return None, None, "", f"cannot record the pid: {exc}"
+            try:
                 for line in proc.stdout:
                     lines.append(line)
                     if session is None:
@@ -378,6 +493,11 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
                 proc.wait()
                 return None, session, "".join(lines), f"cannot record the session: {exc}"
             code = proc.wait()
+            try:
+                existing = progress.read_text() if progress.exists() else ""
+                _append_line(progress, existing, f"OpenCode pid ended: {proc.pid}")
+            except OSError as exc:
+                print(f"cannot write the ledger for pid {proc.pid}: {exc}", file=sys.stderr)
         err.seek(0)
         return code, session, "".join(lines), err.read()
 
