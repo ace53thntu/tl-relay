@@ -232,7 +232,7 @@ class RunPlanRulesTest(unittest.TestCase):
         line = next(l for l in skill.splitlines() if l.startswith("When a plan ends"))
         self.assertIn("`final-review.md` Finish step 4 and `fix-loop.md` Rules give the exit rules for the finish and the cap.", line)
         self.assertIn("For an operator-ended run, on exit 4, write `OpenCode cleanup failed: <ids from list>` from "
-                      "`python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`.", line)
+                      "`python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and report those lines to the operator.", line)
         self.assertIn("In that run, on any other non-zero exit, quote its exit code and stderr to the operator.", line)
 
     def test_finish_collects_cleanup_failed_lines(self):
