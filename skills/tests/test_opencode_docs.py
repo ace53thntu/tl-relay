@@ -241,6 +241,15 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("Quote its exit code and stderr to the operator. On exit 4, carry on without a ledger line: "
                       "the Finish or cap cleanup retries those sessions.", line)
 
+    def test_final_review_exit_4_names_the_list_command(self):
+        f = self.read("run-plan/references/final-review.md")
+        cap_row = next(l for l in f.splitlines() if l.startswith("| Findings still open"))
+        step_4 = next(l for l in f.splitlines() if l.startswith("4. **Cleanup.**"))
+        from_list = ("write `OpenCode cleanup failed: <ids from list>` from "
+                     "`python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`")
+        self.assertIn(f"(on exit 4, {from_list} and carry on;", cap_row)
+        self.assertIn(f"If cleanup exits 4, {from_list}, skip `rm -rf <workspace>`, and carry on.", step_4)
+
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
         self.assertIn("Collect every `OpenCode cleanup failed:` ledger line", f)
