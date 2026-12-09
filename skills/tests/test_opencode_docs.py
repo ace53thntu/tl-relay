@@ -239,7 +239,7 @@ class RunPlanRulesTest(unittest.TestCase):
         resuming = self.read("run-plan/references/resuming.md")
         line = next(l for l in resuming.splitlines() if l.startswith("- On resume, run"))
         self.assertIn("Quote its exit code and stderr to the operator. On exit 4, carry on without a ledger line: "
-                      "the Finish or cap cleanup retries those sessions.", line)
+                      "the next plan-end cleanup or resume retries those sessions.", line)
 
     def test_final_review_exit_4_names_the_list_command(self):
         f = self.read("run-plan/references/final-review.md")

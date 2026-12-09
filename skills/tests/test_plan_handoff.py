@@ -263,7 +263,8 @@ class PlanHandoffTest(unittest.TestCase):
     def test_a_resume_at_a_cap_reports_again(self):
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         self.assertIn("   | `Task <N>: stopped at the cap …` | Waiting on the operator's word | Never re-dispatch it."
-                      " Take the open findings from the cap line. Report again as fix-loop.md's Rules say, then wait |\n",
+                      " Take the open findings from the cap line. Run the cap cleanup and report again"
+                      " as fix-loop.md's Rules say, then wait |\n",
                       resuming)
         self.assertIn("   | `Final: stopped at the cap …` | Start nothing and write no cap line. Take the open findings from the cap line."
                       " From its cleanup step on, report again as final-review.md's `Findings still open` row says, then wait |\n",
