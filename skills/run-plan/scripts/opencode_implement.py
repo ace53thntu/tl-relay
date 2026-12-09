@@ -167,6 +167,7 @@ _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 _LONG_DECIMAL_REFERENCE = re.compile(r"&#[0-9]{8,}")
 _ASTERISK_LOOKALIKES = str.maketrans("∗⁎✱٭⋆", "*****")
 _ZERO_PADDED_REFERENCE = re.compile(r"&#0+(?=[0-9])")
+_SECOND_HEADER = re.compile(r"(?<![A-Za-z0-9])(?i:status)\s*(?:[*_∗⁎✱٭⋆]+\s*)?[:∶]\s*(?:[*_∗⁎✱٭⋆]+\s*)?`?(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9])")
 
 
 def _status_lines(text: str) -> list:
@@ -260,7 +261,7 @@ def reply_status(text: str) -> str | None:
     match = _STATUS_LINE.fullmatch(lines[-1]) if lines else None
     if not match:
         return None
-    if any(_AMBIGUOUS_TAIL.match(form) for form in _tail_forms(match.group(2))):
+    if any(_AMBIGUOUS_TAIL.match(form) or _SECOND_HEADER.search(form) for form in _tail_forms(match.group(2))):
         return None
     return match.group(1)
 
