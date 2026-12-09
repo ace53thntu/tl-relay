@@ -1227,6 +1227,17 @@ class ParsersTest(unittest.TestCase):
                      "**Status:** DONE status" + " " * 3000 + ":" + "*" * 3000 + "x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_second_status_header_with_a_wrapped_token_is_ambiguous(self):
+        for text in ('**Status:** DONE, Status: "BLOCKED"', "**Status:** DONE, Status: ~~BLOCKED~~", "**Status:** DONE, Status: [BLOCKED]",
+                     "**Status:** DONE (status: 'blocked')", "**Status:** DONE, Status: «BLOCKED»", "**Status:** DONE, Status: 「BLOCKED」",
+                     '**Status:** DONE, Status: **"BLOCKED"**', "**Status:** DONE, Status: {NEEDS_CONTEXT}"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for mark in "~\"'“‘„‚«‹»”’›〝‟‛「『【《〈〔〖〘〚⦅([{":
+            self.assertIsNone(oi.reply_status("**Status:** DONE, Status: " + mark + "BLOCKED"), mark)
+        for text in ("**Status:** DONE, status: (see notes)", '**Status:** DONE, status: "green"', "**Status:** DONE, status: [blocker] fixed",
+                     "**Status:** DONE status:" + "~" * 3000 + "x"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
         for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
                      "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",

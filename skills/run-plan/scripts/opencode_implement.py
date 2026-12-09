@@ -167,7 +167,7 @@ _MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 _LONG_DECIMAL_REFERENCE = re.compile(r"&#[0-9]{8,}")
 _ASTERISK_LOOKALIKES = str.maketrans("∗⁎✱٭⋆", "*****")
 _ZERO_PADDED_REFERENCE = re.compile(r"&#0+(?=[0-9])")
-_SECOND_HEADER = re.compile(r"(?<![A-Za-z0-9])(?i:status)\s*(?:[*_∗⁎✱٭⋆]+\s*)?[:∶]\s*(?:[*_∗⁎✱٭⋆]+\s*)?`?(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9])")
+_SECOND_HEADER = re.compile(r"(?<![A-Za-z0-9])(?i:status)\s*(?:[*_∗⁎✱٭⋆]+\s*)?[:∶]\s*(?:[*_∗⁎✱٭⋆]+\s*)?[`~\"'“‘„‚«‹»”’›〝‟‛「『【《〈〔〖〘〚⦅(\[{]*(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9])")
 
 
 def _status_lines(text: str) -> list:
