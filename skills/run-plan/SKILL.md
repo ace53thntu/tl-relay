@@ -34,7 +34,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 | Anything else | Keep going |
 
 Condition 1 exempts `git -C <worktree> reset --hard <BASE>` followed by `git -C <worktree> clean -fd` on the OpenCode path, at two moments: before attempt 2 and on fallback to Sonnet. `BASE` is the task's own start commit.
-When a plan ends, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` before reporting: the normal finish, the cap and an operator-ended run. A task's attempt 2 and fallback run it with `--task <N>`.
+When a plan ends, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` before reporting: the normal finish, the cap and an operator-ended run. A task's attempt 2 and fallback run it with `--task <N>`. `final-review.md` Finish step 4 and `fix-loop.md` Rules give the exit rules for the finish and the cap. For an operator-ended run, on exit 4, write `OpenCode cleanup failed: <ids from list>` from `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and report those lines to the operator. In that run, on any other non-zero exit, quote its exit code and stderr to the operator.
 Stops 1, 2, 3, 5, 6 and 7 that wait for the operator and then continue do not clean up.
 
 Keep going means no check-in between tasks, no "Should I continue?", and no progress summary mid-plan.

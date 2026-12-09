@@ -227,6 +227,14 @@ class RunPlanRulesTest(unittest.TestCase):
             self.assertNotIn("each printed pid", text, rel)
             self.assertNotIn("each pid printed", text, rel)
 
+    def test_plan_end_cleanup_has_the_exit_rules(self):
+        skill = self.read("run-plan/SKILL.md")
+        line = next(l for l in skill.splitlines() if l.startswith("When a plan ends"))
+        self.assertIn("`final-review.md` Finish step 4 and `fix-loop.md` Rules give the exit rules for the finish and the cap.", line)
+        self.assertIn("For an operator-ended run, on exit 4, write `OpenCode cleanup failed: <ids from list>` from "
+                      "`python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and report those lines to the operator.", line)
+        self.assertIn("In that run, on any other non-zero exit, quote its exit code and stderr to the operator.", line)
+
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
         self.assertIn("Collect every `OpenCode cleanup failed:` ledger line", f)
