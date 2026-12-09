@@ -247,7 +247,7 @@ class RunPlanRulesTest(unittest.TestCase):
         step_4 = next(l for l in f.splitlines() if l.startswith("4. **Cleanup.**"))
         from_list = ("write `OpenCode cleanup failed: <ids from list>` from "
                      "`python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`")
-        self.assertIn(f"(on exit 4, {from_list} and carry on;", cap_row)
+        self.assertIn(f"(on exit 4, {from_list}, quote cleanup's stderr and carry on;", cap_row)
         self.assertIn(f"If cleanup exits 4, {from_list}, skip `rm -rf <workspace>`, and carry on.", step_4)
 
     def test_plan_end_cleanup_exit_7_writes_failed_lines(self):
@@ -266,6 +266,21 @@ class RunPlanRulesTest(unittest.TestCase):
         line = next(l for l in skill.splitlines() if l.startswith("When a plan ends"))
         self.assertTrue(line.endswith(f"quote its exit code and stderr to the operator. On exit 7, also {clause}. "
                                       "Report those lines to the operator."))
+
+    def test_cleanup_exit_4_quotes_stderr_where_the_run_reports(self):
+        final = self.read("run-plan/references/final-review.md")
+        step_4 = next(l for l in final.splitlines() if l.startswith("4. **Cleanup.**"))
+        self.assertIn("skip `rm -rf <workspace>`, and carry on. Quote cleanup's stderr in the final message. "
+                      "Collect every", step_4)
+        fix_loop = self.read("run-plan/references/fix-loop.md")
+        self.assertIn("Include those `OpenCode cleanup failed:` lines in the cap report to the operator. "
+                      "Quote cleanup's stderr in the cap report too.\n", fix_loop)
+        tl = self.read("tl-implement/SKILL.md")
+        line = next(l for l in tl.splitlines() if "Remove the workspace" in l)
+        self.assertIn("and report its ids. On exit 4, also quote cleanup's stderr. On an exit other than 4,", line)
+        skill = self.read("run-plan/SKILL.md")
+        line = next(l for l in skill.splitlines() if l.startswith("When a plan ends"))
+        self.assertIn("and report those lines to the operator. Quote cleanup's stderr too. In that run,", line)
 
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
