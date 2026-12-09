@@ -1593,6 +1593,30 @@ class PidCleanupTest(StubCase):
         self.assertEqual(oi.recorded_pids(ledger, "1"), [11])
         self.assertEqual(oi.recorded_pids(self.run_dir / "none.md"), [])
 
+    def test_recorded_pid_tasks_reads_each_pids_last_start_line(self):
+        ledger = self.ledger("OpenCode pid: 11 (task 1)\nOpenCode pid: 22 (task 2)\nOpenCode pid: 11 (task 3)\n")
+        self.assertEqual(oi.recorded_pid_tasks(ledger), {11: "3", 22: "2"})
+        self.assertEqual(oi.recorded_pid_tasks(self.run_dir / "none.md"), {})
+
+    def test_stop_failure_keeps_that_tasks_sessions_and_deletes_the_rest(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\nOpenCode session: ses_1 (task 1)\n"
+                             "OpenCode pid: 5353 (task 2)\nOpenCode session: ses_2 (task 2)\n")
+        err = io.StringIO()
+        with mock.patch.object(oi, "stop_pid", side_effect=lambda pid: pid != 4242), contextlib.redirect_stderr(err):
+            self.assertEqual(self.cleanup(), 7)
+        deletes = [call["argv"][2] for call in self.all_calls() if call["argv"][:2] == ["session", "delete"]]
+        self.assertEqual(deletes, ["ses_2"])
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+        self.assertIn("kept ses_1: task 1 still has a running pid", err.getvalue())
+
+    def test_task_cleanup_keeps_its_sessions_when_its_pid_is_not_stopped(self):
+        ledger = self.ledger("OpenCode pid: 4242 (task 1)\nOpenCode session: ses_1 (task 1)\n"
+                             "OpenCode session: ses_2 (task 2)\n")
+        with mock.patch.object(oi, "stop_pid", return_value=False), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.cleanup("--task", "1"), 7)
+        self.assertEqual([call for call in self.all_calls() if call["argv"][:2] == ["session", "delete"]], [])
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1", "ses_2"])
+
     def test_is_opencode_run(self):
         for yes in ("/usr/local/bin/opencode run --standalone x", "node /x/bin/opencode run -m m",
                     "/usr/bin/python3 /t/opencode run"):
@@ -1676,7 +1700,7 @@ class PidCleanupTest(StubCase):
         self.assertEqual(oi.recorded_pids(ledger), [4242])
 
     def test_stop_failure_exits_7_even_when_a_session_delete_fails(self):
-        self.ledger("OpenCode pid: 4242 (task 1)\nOpenCode session: ses_1 (task 1)\n")
+        self.ledger("OpenCode pid: 4242 (task 1)\nOpenCode session: ses_1 (task 2)\n")
         self.fake(exit_code=1)
         with mock.patch.object(oi, "stop_pid", return_value=False), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.cleanup(), 7)

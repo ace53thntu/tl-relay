@@ -364,6 +364,17 @@ def recorded_pids(ledger: pathlib.Path, task: str | None = None) -> list[int]:
             and (task is None or last_task[pid] == task)]
 
 
+def recorded_pid_tasks(ledger: pathlib.Path) -> dict[int, str]:
+    if not ledger.exists():
+        return {}
+    tasks: dict[int, str] = {}
+    for line in ledger.read_text().splitlines():
+        started = re.fullmatch(r"OpenCode pid: (\d+) \(task (\S+)\)", line)
+        if started:
+            tasks[int(started.group(1))] = started.group(2)
+    return tasks
+
+
 def is_opencode_run(command: str) -> bool:
     tokens = command.split()
     return any(token.rsplit("/", 1)[-1] == "opencode" and i + 1 < len(tokens) and tokens[i + 1] == "run"
@@ -517,16 +528,27 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
     env = build_env(os.environ, run_dir / "opencode" / "config")
     failed = False
     unstopped = False
+    pid_tasks = recorded_pid_tasks(progress)
+    held_tasks: set[str] = set()
     for pid in recorded_pids(progress, args.task):
         if not stop_pid(pid):
             unstopped = True
+            if pid in pid_tasks:
+                held_tasks.add(pid_tasks[pid])
             continue
         try:
             _append_line(progress, progress.read_text(), f"OpenCode pid ended: {pid}")
         except OSError as exc:
             failed = True
             print(f"cannot write the ledger for pid {pid}: {exc}", file=sys.stderr)
+    held_session_tasks: dict[str, str] = {}
+    for task in held_tasks:
+        for session in recorded_sessions(progress, task):
+            held_session_tasks[session] = task
     for session in sessions:
+        if session in held_session_tasks:
+            print(f"kept {session}: task {held_session_tasks[session]} still has a running pid", file=sys.stderr)
+            continue
         try:
             result = subprocess.run(["opencode", "session", "delete", session, "--standalone"],
                                     cwd=run_dir, env=env, capture_output=True, text=True)
