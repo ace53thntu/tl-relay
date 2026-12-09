@@ -64,6 +64,7 @@ A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap 
 - Before reporting at the cap, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
 - If that cleanup exits neither 0 nor 4, name the exit code and quote its stderr in the cap report.
 - If that cleanup exits 4, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and write `OpenCode cleanup failed: <ids from list>`. Include those `OpenCode cleanup failed:` lines in the cap report to the operator.
+- If that cleanup exits 7, also write `OpenCode cleanup failed: <ids>` with the ids of its `cannot delete <id>:` stderr lines, when it has any. Include those lines in the cap report too.
 - After the cap line, report the open findings and every `pre-existing:` ledger line to the operator. Also list "Rulings I made", per Finish steps 1–2 of final-review.md. Then wait.
 
 ## Ledger lines

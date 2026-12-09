@@ -197,7 +197,7 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("- If that cleanup exits neither 0 nor 4, name the exit code and quote its stderr in the cap report.\n"
                       "- If that cleanup exits 4, run", fix_loop)
         final = self.read("run-plan/references/final-review.md")
-        self.assertIn("and carry on; on any other non-zero exit, name its exit code and quote its stderr)", final)
+        self.assertIn("and carry on; on any other non-zero exit, name its exit code and quote its stderr;", final)
         self.assertIn("If cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, naming its exit code and stderr. "
                       "Skip `rm -rf <workspace>` and push nothing.", final)
         self.assertIn("Send the steps 1–3 lists with that question.", final)
@@ -249,6 +249,23 @@ class RunPlanRulesTest(unittest.TestCase):
                      "`python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`")
         self.assertIn(f"(on exit 4, {from_list} and carry on;", cap_row)
         self.assertIn(f"If cleanup exits 4, {from_list}, skip `rm -rf <workspace>`, and carry on.", step_4)
+
+    def test_plan_end_cleanup_exit_7_writes_failed_lines(self):
+        clause = ("write `OpenCode cleanup failed: <ids>` with the ids of its "
+                  "`cannot delete <id>:` stderr lines, when it has any")
+        final = self.read("run-plan/references/final-review.md")
+        cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
+        step_4 = next(l for l in final.splitlines() if l.startswith("4. **Cleanup.**"))
+        self.assertIn(f"quote its stderr; on exit 7, also {clause})", cap_row)
+        self.assertIn(f"Send the steps 1–3 lists with that question. On exit 7, first {clause}. "
+                      "Send those lines with that question too.", step_4)
+        fix_loop = self.read("run-plan/references/fix-loop.md")
+        self.assertIn(f"\n- If that cleanup exits 7, also {clause}. Include those lines in the cap report too.\n",
+                      fix_loop)
+        skill = self.read("run-plan/SKILL.md")
+        line = next(l for l in skill.splitlines() if l.startswith("When a plan ends"))
+        self.assertTrue(line.endswith(f"quote its exit code and stderr to the operator. On exit 7, also {clause}. "
+                                      "Report those lines to the operator."))
 
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")

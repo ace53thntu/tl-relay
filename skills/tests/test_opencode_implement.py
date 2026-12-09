@@ -1735,8 +1735,10 @@ class PidCleanupTest(StubCase):
     def test_stop_failure_exits_7_even_when_a_session_delete_fails(self):
         self.ledger("OpenCode pid: 4242 (task 1)\nOpenCode session: ses_1 (task 2)\n")
         self.fake(exit_code=1)
-        with mock.patch.object(oi, "stop_pid", return_value=False), contextlib.redirect_stderr(io.StringIO()):
+        err = io.StringIO()
+        with mock.patch.object(oi, "stop_pid", return_value=False), contextlib.redirect_stderr(err):
             self.assertEqual(self.cleanup(), 7)
+        self.assertIn("cannot delete ses_1:", err.getvalue())
 
     def test_ended_line_write_failure_stays_exit_4(self):
         self.ledger("OpenCode pid: 4242 (task 1)\n")
