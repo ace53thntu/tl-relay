@@ -1260,6 +1260,29 @@ class ParsersTest(unittest.TestCase):
         for text in ('**Status:** DONE, status: "**green**"', "**Status:** DONE\nStatus: [****BLOCKED]", "**Status:** DONE, status: " + '"*' * 3000 + "x"):
             self.assertEqual(oi.reply_status(text), "DONE", text)
 
+    def test_reply_status_skips_status_headers_inside_fenced_code(self):
+        for text in ("**Status:** DONE\n```ts\nstatus: 'done',\n```", "**Status:** DONE\n~~~yaml\nstatus: blocked\n~~~", "**Status:** DONE\n````\nStatus: BLOCKED\n````",
+                     "**Status:** DONE\n```\nStatus: BLOCKED\n````", "**Status:** DONE\n~~~ `y`\nStatus: BLOCKED\n~~~", "**Status:** DONE\n```\nStatus: BLOCKED\n``` \t",
+                     "**Status:** DONE\n```\nx\n```\n```ts\nstatus: 'done',\n```", "**Status:** DONE\n```html\n<div>\nstatus: 'done',\n```", "```\n**Status:** DONE\n```"):
+            self.assertEqual(oi.reply_status(text), "DONE", text)
+        out = json.dumps({"type": "text", "part": {"text": "**Status:** DONE\n```ts\nstatus: 'blocked',\n```"}})
+        self.assertEqual(oi.reply_status(oi.final_text(out)), "DONE")
+        out = "\n".join(json.dumps({"type": "text", "part": {"text": t}}) for t in ("**Status:** DONE", "```ts\nstatus: 'blocked',\n```"))
+        self.assertEqual(oi.final_text(out), "```ts\nstatus: 'blocked',\n```")
+        for text in ("**Status:** DONE\n```\nx\n```\nStatus: BLOCKED", "**Status:** DONE\n```\nStatus: BLOCKED", "**Status:** DONE\n``` `x`\nStatus: BLOCKED\n```",
+                     "**Status:** DONE\n``\nStatus: BLOCKED\n```", "**Status:** DONE\n````\nStatus: BLOCKED\n```\n````", "**Status:** DONE\n```\nStatus: BLOCKED\n``` x\n```",
+                     "**Status:** DONE\n```\nStatus: BLOCKED\n``` \n```", "**Status:** DONE\n~~~\nStatus: BLOCKED\n```\n~~~", "**Status:** DONE\n~~~\nStatus: BLOCKED\n```ts\n```",
+                     "**Status:** DONE\n- ```ts\n  status: 'done',\n  ```", "**Status:** DONE\n> ```\n> Status: BLOCKED\n> ```", "**Status:** DONE\n    ```\nStatus: BLOCKED\n    ```",
+                     "**Status:** DONE\n  ~~~\n~~~\nStatus: BLOCKED\n~~~", "**Status:** DONE\n  <!--\n```\nStatus: BLOCKED\n```", "**Status:** DONE ```x```\n```\nStatus: BLOCKED\n```",
+                     "**Status:** DONE\n- RED: ```bash\n  x\n  ```\n  Status: BLOCKED on flaky test\n- GREEN: ```bash\n  y\n  ```", "**Status:** DONE\n```\nx\n  ```\nStatus: BLOCKED\n```",
+                     "**Status:** DONE\n>     ```\n> Status: BLOCKED\n>     ```", "**Status:** DONE\n- x\n  ```\nStatus: BLOCKED\n  ```"):
+            self.assertIsNone(oi.reply_status(text), text)
+        for sep in "\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+            self.assertIsNone(oi.reply_status("**Status:** DONE\nx" + sep + "```\nStatus: BLOCKED\n```"), repr(sep))
+        for text in ("**Status:** DONE_WITH_CONCERNS\n- RED: ```bash\n  x\n  ```\n**Status:** BLOCKED", "**Status:** DONE\n```\n**Status:** BLOCKED\n```",
+                     "**Status:** DONE\n> ```\n**Status:** BLOCKED\n```", "**Status:** DONE\n\n    ```\n**Status:** BLOCKED\n```"):
+            self.assertEqual(oi.reply_status(text), "BLOCKED", text)
+
     def test_reply_status_markup_before_second_token_is_ambiguous(self):
         for text in ("**Status:** DONE**BLOCKED**", "**Status:** DONE `BLOCKED`", "**Status:** DONE _BLOCKED_",
                      "**Status:** DONE *NEEDS_CONTEXT*", "**Status:** DONE ~~BLOCKED~~", "**Status:** `DONE` `BLOCKED`",
