@@ -168,10 +168,29 @@ _LONG_DECIMAL_REFERENCE = re.compile(r"&#[0-9]{8,}")
 _ASTERISK_LOOKALIKES = str.maketrans("∗⁎✱٭⋆", "*****")
 _ZERO_PADDED_REFERENCE = re.compile(r"&#0+(?=[0-9])")
 _SECOND_HEADER = re.compile(r"(?<![A-Za-z0-9])(?i:status)\s*(?:[*_∗⁎✱٭⋆]+\s*)?[:∶]\s*(?:[*_∗⁎✱٭⋆]+\s*)?(?:[`~\"'“‘„‚«‹»”’›〝‟‛「『【《〈〔〖〘〚⦅(\[{]+[*_∗⁎✱٭⋆]{0,3})?(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9])")
+_FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
+_OTHER_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]")
 
 
 def _status_lines(text: str) -> list:
-    return [line for line in text.splitlines() if any(_STATUS_HEADER.fullmatch(form) for form in _header_forms(line))]
+    headers, fenced, held, fence, sure = [], set(), [], "", not _OTHER_BREAK.search(text)
+    for line in text.splitlines():
+        mark = _FENCE.fullmatch(line)
+        if fence and mark and mark.group(1).startswith(fence) and not mark.group(2).strip(" \t"):
+            fenced.update(held)
+            held, fence = [], ""
+        elif not fence and mark and not (mark.group(1)[0] == "`" and "`" in mark.group(2)):
+            fence = mark.group(1)
+        else:
+            if "```" in line or "~~~" in line or not fence and line.lstrip(" ").startswith("<"):
+                sure = False
+            if any(_STATUS_HEADER.fullmatch(form) for form in _header_forms(line)):
+                if fence:
+                    held.append(len(headers))
+                headers.append(line)
+    if sure and headers and not _STATUS_LINE.fullmatch(headers[-1]):
+        return [line for index, line in enumerate(headers) if index not in fenced] or headers
+    return headers
 
 
 def _fold_tail(tail: str) -> str:
