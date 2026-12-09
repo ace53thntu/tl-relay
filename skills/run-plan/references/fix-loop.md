@@ -62,7 +62,7 @@ A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap 
 - The cap: the review after fix round 2 still shows an open Critical, Important or `scope` finding, `pre-existing` aside.
 - At the cap you stop the whole plan. You park nothing and start no next task.
 - Before reporting at the cap, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`.
-- If that cleanup exits neither 0 nor 4, name the exit code and each printed pid in the cap report.
+- If that cleanup exits neither 0 nor 4, name the exit code and quote its stderr in the cap report.
 - If that cleanup exits 4, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and write `OpenCode cleanup failed: <ids from list>`. Include those `OpenCode cleanup failed:` lines in the cap report to the operator.
 - After the cap line, report the open findings and every `pre-existing:` ledger line to the operator. Also list "Rulings I made", per Finish steps 1–2 of final-review.md. Then wait.
 

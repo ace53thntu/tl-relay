@@ -142,7 +142,7 @@ class RunPlanRulesTest(unittest.TestCase):
                   "fallback to sonnet — resumed mid-attempt", "review round 1", "full cap",
                   "stop and ask the operator", "plain Sonnet tasks keep"):
             self.assertIn(s, t)
-        self.assertIn("Its other lines do not change this. If the attempt-1 line has no BASE, stop and ask the operator, since there is nothing to reset to. First run the live-run check below, with the attempt-1 BASE as `<sha>`; skip its last step. Run-plan resets a lost attempt even when it finished, before or during the wait, and reviews its commits no further. Run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`; it kills a recorded live run. If that cleanup exits neither 0 nor 4, stop and ask the operator under condition 1. If it exits 4, follow handling-reports.md: write `OpenCode cleanup failed: <ids from list>` and carry on. If `git -C <worktree> status --porcelain` lists edits, run `git -C <worktree> stash push -u -m 'run-plan lost attempt Task <N>'`. If the stash exits non-zero, stop and ask the operator under condition 1. After a stash, write `Task <N>: lost attempt edits stashed (<stash>)`, with `<stash>` from `git -C <worktree> rev-parse stash@{0}`. Run `git -C <worktree> reset --hard <BASE>`", t)
+        self.assertIn("Its other lines do not change this. If the attempt-1 line has no BASE, stop and ask the operator, since there is nothing to reset to. First run the live-run check below, with the attempt-1 BASE as `<sha>`; skip its last step. Run-plan resets a lost attempt even when it finished, before or during the wait, and reviews its commits no further. Run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`; it kills a recorded live run. If that cleanup exits neither 0 nor 4, stop and ask the operator under condition 1. Quote its exit code and stderr to the operator. If it exits 4, follow handling-reports.md: write `OpenCode cleanup failed: <ids from list>` and carry on. If `git -C <worktree> status --porcelain` lists edits, run `git -C <worktree> stash push -u -m 'run-plan lost attempt Task <N>'`. If the stash exits non-zero, stop and ask the operator under condition 1. After a stash, write `Task <N>: lost attempt edits stashed (<stash>)`, with `<stash>` from `git -C <worktree> rev-parse stash@{0}`. Run `git -C <worktree> reset --hard <BASE>`", t)
         self.assertNotIn("clean -fd`. Then run `python3 <abs>/scripts/opencode_implement.py cleanup", t)
         self.assertIn("\n- `OpenCode pid:` and `OpenCode pid ended:` lines are finding records too.\n", t)
         for gone in ("opencode attempt 1 failed", "attempt 2 failed", "attempt <k> fix round", "model mismatch"):
@@ -194,10 +194,10 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("on exit 3: run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace> --task <N>`, reset, write", handling)
         self.assertIn("- If either cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, before the reset.", handling)
         fix_loop = self.read("run-plan/references/fix-loop.md")
-        self.assertIn("- If that cleanup exits neither 0 nor 4, name the exit code and each printed pid in the cap report.\n"
+        self.assertIn("- If that cleanup exits neither 0 nor 4, name the exit code and quote its stderr in the cap report.\n"
                       "- If that cleanup exits 4, run", fix_loop)
         final = self.read("run-plan/references/final-review.md")
-        self.assertIn("and carry on; on any other non-zero exit, name its exit code and each pid printed)", final)
+        self.assertIn("and carry on; on any other non-zero exit, name its exit code and quote its stderr)", final)
         self.assertIn("If cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, naming its exit code and stderr. "
                       "Skip `rm -rf <workspace>` and push nothing.", final)
         self.assertIn("Send the steps 1–3 lists with that question.", final)
@@ -213,6 +213,19 @@ class RunPlanRulesTest(unittest.TestCase):
                       "and write `OpenCode cleanup failed: <ids from list>`. Then carry on.", handling)
         skill = self.read("run-plan/SKILL.md")
         self.assertIn("A task's attempt 2 and fallback run it with `--task <N>`.", skill)
+
+    def test_cleanup_stops_quote_stderr_so_kept_sessions_reach_the_operator(self):
+        resuming = self.read("run-plan/references/resuming.md")
+        self.assertIn("If it exits neither 0 nor 4, stop and ask the operator under condition 1. "
+                      "Quote its exit code and stderr to the operator.", resuming)
+        handling = self.read("run-plan/references/handling-reports.md")
+        self.assertIn("stop and ask the operator under condition 1, before the reset. "
+                      "Quote its exit code and stderr to the operator.", handling)
+        for rel in ("run-plan/references/resuming.md", "run-plan/references/handling-reports.md",
+                    "run-plan/references/fix-loop.md", "run-plan/references/final-review.md", "tl-implement/SKILL.md"):
+            text = self.read(rel)
+            self.assertNotIn("each printed pid", text, rel)
+            self.assertNotIn("each pid printed", text, rel)
 
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
@@ -388,7 +401,7 @@ class ConfigDocsTest(unittest.TestCase):
         self.assertNotIn("<abs>", line)
         self.assertIn("opencode_implement.py list --run-dir", line)
         self.assertIn("On any non-zero exit, skip the delete,", line)
-        self.assertIn("On an exit other than 4, also stop and report the exit code and each printed pid.", line)
+        self.assertIn("On an exit other than 4, also stop, report the exit code and quote cleanup's stderr.", line)
 
     def test_config_md_states_model_required_and_empty_repos(self):
         t = (SKILLS / "using-tl-relay/config.md").read_text()
