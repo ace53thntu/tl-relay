@@ -235,6 +235,12 @@ class RunPlanRulesTest(unittest.TestCase):
                       "`python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>` and report those lines to the operator.", line)
         self.assertIn("In that run, on any other non-zero exit, quote its exit code and stderr to the operator.", line)
 
+    def test_resume_cleanup_has_an_exit_4_rule(self):
+        resuming = self.read("run-plan/references/resuming.md")
+        line = next(l for l in resuming.splitlines() if l.startswith("- On resume, run"))
+        self.assertIn("Quote its exit code and stderr to the operator. On exit 4, carry on without a ledger line: "
+                      "the Finish or cap cleanup retries those sessions.", line)
+
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
         self.assertIn("Collect every `OpenCode cleanup failed:` ledger line", f)

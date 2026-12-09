@@ -43,7 +43,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
 - From step 3 on, match each ledger line after skipping its leading `#`, `-`, `*` or `>` marks and spaces.
 - `OpenCode session:` and `OpenCode session deleted:` lines are finding records: skipped when finding a task's status line.
 - `OpenCode pid:` and `OpenCode pid ended:` lines are finding records too.
-- On resume, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`. If the plan is complete or stopped, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`. If it exits neither 0 nor 4, stop and ask the operator under condition 1. Quote its exit code and stderr to the operator.
+- On resume, run `python3 <abs>/scripts/opencode_implement.py list --run-dir <workspace>`. If the plan is complete or stopped, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`. If it exits neither 0 nor 4, stop and ask the operator under condition 1. Quote its exit code and stderr to the operator. On exit 4, carry on without a ledger line: the Finish or cap cleanup retries those sessions.
 - A `Final: pre-existing:` line is a finding record and decides nothing. Step 7's status lines, `Final: skipped` included, decide the final review.
 - A `Final: skipped` line proves the final review is done. No fix wave starts.
 - The Finish report needs every `pre-existing:` line, so keep them all.
