@@ -729,6 +729,22 @@ class DescendantPidsTest(unittest.TestCase):
                 mock.patch.object(oi.os, "getpid", return_value=7):
             self.assertEqual(oi.descendant_pids(5), [8])
 
+    def test_is_caller_ancestor_walks_up_from_the_caller(self):
+        table = "  5  1\n  6  5\n  7  6\n  9  5\n"
+        done = subprocess.CompletedProcess(["ps"], 0, table, "")
+        with mock.patch.object(oi.subprocess, "run", return_value=done) as run, \
+                mock.patch.object(oi.os, "getpid", return_value=7):
+            self.assertEqual([oi.is_caller_ancestor(pid) for pid in (1, 5, 6, 7, 9)],
+                             [True, True, True, False, False])
+        self.assertEqual(run.call_args[0][0], ["ps", "-A", "-o", "pid=,ppid="])
+
+    def test_is_caller_ancestor_is_false_when_ps_fails(self):
+        with mock.patch.object(oi.subprocess, "run", side_effect=OSError("no ps")):
+            self.assertFalse(oi.is_caller_ancestor(1))
+        failed = subprocess.CompletedProcess(["ps"], 1, "", "boom")
+        with mock.patch.object(oi.subprocess, "run", return_value=failed):
+            self.assertFalse(oi.is_caller_ancestor(1))
+
     def test_lists_children_before_grandchildren(self):
         pids_file = pathlib.Path(tempfile.mkdtemp()) / "pids"
         self.addCleanup(subprocess.run, ["rm", "-rf", str(pids_file.parent)])
@@ -1627,6 +1643,7 @@ class PidCleanupTest(StubCase):
     def test_permission_error_on_kill_exits_7(self):
         ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
         with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "is_caller_ancestor", return_value=False), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
                 mock.patch.object(oi, "descendant_pids", return_value=[]), \
                 mock.patch.object(oi.os, "kill", side_effect=PermissionError), contextlib.redirect_stderr(io.StringIO()):
@@ -1637,6 +1654,7 @@ class PidCleanupTest(StubCase):
         ledger = self.ledger("OpenCode pid: 4242 (task 1)\n")
         err = io.StringIO()
         with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "is_caller_ancestor", return_value=False), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
                 mock.patch.object(oi, "descendant_pids", return_value=[]), \
                 mock.patch.object(oi.os, "kill") as kill, mock.patch.object(oi, "TERM_WAIT", 0), \
@@ -1682,6 +1700,7 @@ class PidCleanupTest(StubCase):
     def test_stop_pid_kills_descendants_right_after_sigterm(self):
         events = []
         with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "is_caller_ancestor", return_value=False), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
                 mock.patch.object(oi, "descendant_pids", side_effect=lambda pid: events.append("descendants") or [7, 8]), \
                 mock.patch.object(oi.os, "kill", side_effect=lambda pid, sig: events.append(sig)), \
@@ -1692,6 +1711,7 @@ class PidCleanupTest(StubCase):
 
     def test_stop_pid_kills_descendants_when_the_pid_is_gone_at_sigterm(self):
         with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "is_caller_ancestor", return_value=False), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
                 mock.patch.object(oi, "descendant_pids", return_value=[7, 8]), \
                 mock.patch.object(oi.os, "kill", side_effect=ProcessLookupError), \
@@ -1701,6 +1721,7 @@ class PidCleanupTest(StubCase):
 
     def test_stop_pid_kills_no_descendants_when_sigterm_is_denied(self):
         with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "is_caller_ancestor", return_value=False), \
                 mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
                 mock.patch.object(oi, "descendant_pids", return_value=[7, 8]), \
                 mock.patch.object(oi.os, "kill", side_effect=PermissionError), \
@@ -1719,6 +1740,20 @@ class PidCleanupTest(StubCase):
         descendants.assert_not_called()
         kill_descendants.assert_not_called()
         kill.assert_not_called()
+
+    def test_stop_pid_refuses_an_ancestor_of_the_caller(self):
+        err = io.StringIO()
+        with mock.patch.object(oi, "_alive", return_value=True), \
+                mock.patch.object(oi, "_pid_command", return_value="/bin/opencode run x"), \
+                mock.patch.object(oi, "is_caller_ancestor", return_value=True), \
+                mock.patch.object(oi, "descendant_pids") as descendants, \
+                mock.patch.object(oi, "kill_descendants") as kill_descendants, \
+                mock.patch.object(oi.os, "kill") as kill, contextlib.redirect_stderr(err):
+            self.assertFalse(oi.stop_pid(4242))
+        descendants.assert_not_called()
+        kill_descendants.assert_not_called()
+        kill.assert_not_called()
+        self.assertEqual(err.getvalue(), "cannot stop pid 4242: it is an ancestor of this process\n")
 
 
 class StatusTest(unittest.TestCase):

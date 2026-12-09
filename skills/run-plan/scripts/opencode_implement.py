@@ -388,27 +388,48 @@ def _pid_command(pid: int) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def descendant_pids(pid: int) -> list[int]:
+def _ps_parents() -> dict[int, int] | None:
     try:
         result = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True)
     except OSError:
-        return []
+        return None
     if result.returncode != 0:
-        return []
-    children: dict[int, list[int]] = {}
+        return None
     parents: dict[int, int] = {}
     for line in result.stdout.splitlines():
         fields = line.split()
         if len(fields) == 2 and all(field.isdigit() for field in fields):
             child, parent = (int(field) for field in fields)
-            children.setdefault(parent, []).append(child)
             parents[child] = parent
-    caller = os.getpid()
+    return parents
+
+
+def _ancestors(pid: int, parents: dict[int, int]) -> set[int]:
     ancestors: set[int] = set()
-    current = parents.get(caller)
+    current = parents.get(pid)
     while current is not None and current not in ancestors:
         ancestors.add(current)
         current = parents.get(current)
+    ancestors.discard(pid)
+    return ancestors
+
+
+def is_caller_ancestor(pid: int) -> bool:
+    parents = _ps_parents()
+    if parents is None:
+        return False
+    return pid in _ancestors(os.getpid(), parents)
+
+
+def descendant_pids(pid: int) -> list[int]:
+    parents = _ps_parents()
+    if parents is None:
+        return []
+    children: dict[int, list[int]] = {}
+    for child, parent in parents.items():
+        children.setdefault(parent, []).append(child)
+    caller = os.getpid()
+    ancestors = _ancestors(caller, parents)
     found: list[int] = []
     queue, seen = [pid], {pid, caller}
     while queue:
@@ -450,6 +471,9 @@ def stop_pid(pid: int) -> bool:
         return False
     if not is_opencode_run(command):
         return True
+    if is_caller_ancestor(pid):
+        print(f"cannot stop pid {pid}: it is an ancestor of this process", file=sys.stderr)
+        return False
     descendants = descendant_pids(pid)
     try:
         os.kill(pid, signal.SIGTERM)
