@@ -1591,6 +1591,16 @@ class CleanupTest(StubCase):
         with mock.patch.dict(os.environ, {"PATH": str(self.run_dir)}):
             self.assertEqual(self.cleanup(), 4)
 
+    def test_delete_that_times_out_exits_4_and_stays_recorded(self):
+        ledger = self.ledger("OpenCode session: ses_1 (task 1)\n")
+        timeout = subprocess.TimeoutExpired(["opencode"], oi.DELETE_WAIT)
+        with mock.patch.object(oi.subprocess, "run", side_effect=timeout) as run, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.cleanup(), 4)
+        self.assertEqual(run.call_args.kwargs["timeout"], oi.DELETE_WAIT)
+        self.assertIn("cannot delete ses_1: timed out after 60s", err.getvalue())
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+
     def test_deleted_line_follows_a_ledger_without_trailing_newline(self):
         ledger = self.ledger("OpenCode session: ses_1 (task 1)")
         self.cleanup()
