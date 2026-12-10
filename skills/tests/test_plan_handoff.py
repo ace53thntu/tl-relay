@@ -167,7 +167,6 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("- After the cap line, report the open findings and every `pre-existing:` ledger line"
                       " to the operator. In the cap report, list the ids of every `OpenCode cleanup failed:`"
                       " ledger line, each once. Leave out ids with a later `OpenCode session deleted:` line."
-                      " This list replaces the lines the exit 4 and exit 7 bullets include."
                       ' Also list "Rulings I made", per Finish steps 1–2 of final-review.md.'
                       " Then wait.\n", fix_loop)
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
