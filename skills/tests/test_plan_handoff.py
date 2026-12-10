@@ -165,7 +165,10 @@ class PlanHandoffTest(unittest.TestCase):
     def test_both_cap_stops_report_the_rulings(self):
         fix_loop = (ROOT / "skills/run-plan/references/fix-loop.md").read_text()
         self.assertIn("- After the cap line, report the open findings and every `pre-existing:` ledger line"
-                      ' to the operator. Also list "Rulings I made", per Finish steps 1–2 of final-review.md.'
+                      " to the operator. In the cap report, list the ids of every `OpenCode cleanup failed:`"
+                      " ledger line, each once. Leave out ids with a later `OpenCode session deleted:` line."
+                      " This list replaces the lines the exit 4 and exit 7 bullets include."
+                      ' Also list "Rulings I made", per Finish steps 1–2 of final-review.md.'
                       " Then wait.\n", fix_loop)
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
         cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
