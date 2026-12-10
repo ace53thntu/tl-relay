@@ -253,7 +253,7 @@ class RunPlanRulesTest(unittest.TestCase):
 
     def test_plan_end_cleanup_exit_7_writes_failed_lines(self):
         clause = ("write `OpenCode cleanup failed: <ids>` with the ids of its "
-                  "`cannot delete <id>:` stderr lines, when it has any")
+                  "`cannot delete <id>:` and `kept <id>:` stderr lines, when it has any")
         final = self.read("run-plan/references/final-review.md")
         cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
         step_4 = next(l for l in final.splitlines() if l.startswith("4. **Cleanup.**"))
