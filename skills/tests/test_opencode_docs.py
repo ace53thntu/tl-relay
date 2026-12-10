@@ -295,7 +295,7 @@ class RunPlanRulesTest(unittest.TestCase):
                       "Quote cleanup's stderr in the cap report.\n", fix_loop)
         tl = self.read("tl-implement/SKILL.md")
         line = next(l for l in tl.splitlines() if "Remove the workspace" in l)
-        self.assertIn("and report its ids. On exit 4, also quote cleanup's stderr. On an exit other than 4,", line)
+        self.assertIn("stderr lines. On exit 4, also quote cleanup's stderr. On an exit other than 4,", line)
         skill = self.read("run-plan/SKILL.md")
         line = next(l for l in skill.splitlines() if l.startswith("When a plan ends"))
         self.assertIn("stderr lines, when it has any. Quote cleanup's stderr to the operator. In that run,", line)
@@ -494,8 +494,9 @@ class ConfigDocsTest(unittest.TestCase):
         line = next((l for l in t.splitlines() if "Remove the workspace" in l), "")
         self.assertIn("<skill dir>/../run-plan/scripts/opencode_implement.py cleanup", line)
         self.assertNotIn("<abs>", line)
-        self.assertIn("opencode_implement.py list --run-dir", line)
-        self.assertIn("On any non-zero exit, skip the delete,", line)
+        self.assertNotIn("opencode_implement.py list", line)
+        self.assertIn("On any non-zero exit, skip the delete and report the ids of cleanup's "
+                      "`cannot delete <id>:` and `kept <id>:` stderr lines. On exit 4,", line)
         self.assertIn("On an exit other than 4, also stop, report the exit code and quote cleanup's stderr.", line)
 
     def test_config_md_states_model_required_and_empty_repos(self):
