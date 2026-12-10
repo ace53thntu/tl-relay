@@ -296,6 +296,15 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("# when a rule writes one cleanup run's failed ids, joined by spaces:\n"
                       "OpenCode cleanup failed: <id> <id> …\n```", fix_loop)
 
+    def test_task_cap_reports_every_failed_line(self):
+        fix_loop = self.read("run-plan/references/fix-loop.md")
+        self.assertIn("to the operator. In the cap report, list the ids of every `OpenCode cleanup failed:` "
+                      "ledger line, each once. Leave out ids with a later `OpenCode session deleted:` line. "
+                      "This list replaces the lines the exit 4 and exit 7 bullets include. "
+                      'Also list "Rulings I made"', fix_loop)
+        handling = self.read("run-plan/references/handling-reports.md")
+        self.assertIn("Then carry on. Finish or a cap report lists those ids.\n", handling)
+
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
         self.assertIn("Collect every `OpenCode cleanup failed:` ledger line", f)
