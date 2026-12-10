@@ -490,12 +490,17 @@ def kill_descendants(pids: list[int]) -> None:
 
 def _run_bounded(cmd: list[str], cwd: pathlib.Path, env: dict[str, str],
                  wait: float) -> subprocess.CompletedProcess:
-    with subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+    with subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, errors="replace") as proc:
         try:
             stdout, stderr = proc.communicate(timeout=wait)
         except BaseException:
-            descendants = descendant_pids(proc.pid)
-            proc.kill()
+            descendants: list[int] = []
+            try:
+                if proc.returncode is None:
+                    descendants = descendant_pids(proc.pid)
+            finally:
+                proc.kill()
             kill_descendants(descendants)
             raise
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)

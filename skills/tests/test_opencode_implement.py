@@ -661,6 +661,16 @@ class RunTest(StubCase):
         self.assertIn("export timed out after 2s", out)
         self.assertTrue(oi._wait_gone(int(pid_file.read_text()), 5))
 
+    def test_export_with_a_non_utf8_byte_on_stderr_still_checks_the_model(self):
+        self.fake(reply="**Status:** DONE")
+        stub = self.bin / "opencode"
+        stub.rename(self.bin / "stub")
+        stub.write_text(f"#!/bin/sh\nif [ \"$2\" = export ]; then printf '\\377' >&2; fi\nexec '{self.bin}/stub' \"$@\"\n")
+        stub.chmod(0o755)
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("model check: 1 assistant messages", out)
+
     def test_export_with_null_messages_exits_3(self):
         self.fake(reply="**Status:** DONE", export={"messages": None})
         self.assertEqual(self.run_main()[0], 3)
@@ -1650,6 +1660,41 @@ class CleanupTest(StubCase):
                         self.assertRaises(type(exc)):
                     oi._run_bounded(["sleep", "10"], self.run_dir, dict(os.environ), 1)
                 self.assertEqual(events, ["list", "kill", (7, 8)])
+
+    def test_delete_with_non_utf8_output_goes_by_its_exit_code(self):
+        ledger = self.ledger(self.TWO)
+        (self.bin / "opencode").write_text("#!/bin/sh\nprintf '\\377' >&2\n[ \"$3\" != ses_1 ]\n")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.cleanup(), 4)
+        replaced = io.TextIOWrapper(io.BytesIO(b"\xff"), errors="replace").read()
+        self.assertIn(f"cannot delete ses_1: {replaced}", err.getvalue())
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+
+    def test_run_bounded_kills_the_child_when_the_listing_is_interrupted(self):
+        real, procs = subprocess.Popen, []
+        def spy(*a, **k):
+            procs.append(real(*a, **k))
+            return procs[-1]
+        with mock.patch.object(oi.subprocess, "Popen", spy), \
+                mock.patch.object(oi, "descendant_pids", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            oi._run_bounded(["sleep", "3"], self.run_dir, dict(os.environ), 0.1)
+        self.assertEqual(procs[0].wait(), -signal.SIGKILL)
+
+    def test_run_bounded_lists_no_descendants_of_a_reaped_child(self):
+        real = subprocess.Popen
+        def spy(*a, **k):
+            proc = real(*a, **k)
+            def reap_then_interrupt(timeout):
+                proc.wait()
+                raise KeyboardInterrupt
+            proc.communicate = reap_then_interrupt
+            return proc
+        with mock.patch.object(oi.subprocess, "Popen", spy), \
+                mock.patch.object(oi, "descendant_pids", return_value=[]) as descendants, \
+                self.assertRaises(KeyboardInterrupt):
+            oi._run_bounded(["true"], self.run_dir, dict(os.environ), 1)
+        descendants.assert_not_called()
 
     def test_deleted_line_follows_a_ledger_without_trailing_newline(self):
         ledger = self.ledger("OpenCode session: ses_1 (task 1)")
