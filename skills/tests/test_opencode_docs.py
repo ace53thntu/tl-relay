@@ -282,6 +282,18 @@ class RunPlanRulesTest(unittest.TestCase):
         line = next(l for l in skill.splitlines() if l.startswith("When a plan ends"))
         self.assertIn("and report those lines to the operator. Quote cleanup's stderr too. In that run,", line)
 
+    def test_one_cap_cleanup_and_one_failed_line_form(self):
+        final = self.read("run-plan/references/final-review.md")
+        cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
+        self.assertIn("The plan stops as at the fix-loop cap in references/fix-loop.md, "
+                      "but runs only this row's cleanup.", cap_row)
+        self.assertIn("Collect every `OpenCode cleanup failed:` ledger line. "
+                      "List each of their ids once in the final message.", final)
+        self.assertIn("and the ids of any `OpenCode cleanup failed:` lines, each once, to the operator.", cap_row)
+        fix_loop = self.read("run-plan/references/fix-loop.md")
+        self.assertIn("# when a cleanup leaves sessions undeleted, one line per cleanup run:\n"
+                      "OpenCode cleanup failed: <id> <id> …\n```", fix_loop)
+
     def test_finish_collects_cleanup_failed_lines(self):
         f = self.read("run-plan/references/final-review.md")
         self.assertIn("Collect every `OpenCode cleanup failed:` ledger line", f)
