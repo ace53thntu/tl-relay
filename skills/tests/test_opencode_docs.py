@@ -259,7 +259,10 @@ class RunPlanRulesTest(unittest.TestCase):
         step_4 = next(l for l in final.splitlines() if l.startswith("4. **Cleanup.**"))
         self.assertIn(f"quote its stderr; on exit 7, also {clause})", cap_row)
         self.assertIn(f"Send the steps 1–3 lists with that question. On exit 7, first {clause}. "
-                      "Send those lines with that question too.", step_4)
+                      "With that question, also send the ids of every `OpenCode cleanup failed:` ledger line, "
+                      "each once. Leave out ids with a later `OpenCode session deleted:` line. "
+                      "If cleanup exits 4,", step_4)
+        self.assertNotIn("Send those lines with that question too.", step_4)
         fix_loop = self.read("run-plan/references/fix-loop.md")
         self.assertIn(f"\n- If that cleanup exits 7, also {clause}.\n", fix_loop)
         self.assertNotIn("Include those", fix_loop)
