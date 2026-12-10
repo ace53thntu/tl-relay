@@ -639,6 +639,21 @@ class RunTest(StubCase):
         self.assertEqual(code, 3)
         self.assertIn("model check could not run", out)
 
+    def test_export_that_times_out_exits_3_on_stdout(self):
+        real = subprocess.run
+        timeouts = []
+        def slow_export(cmd, *a, **k):
+            if cmd[:3] == ["opencode", "session", "export"]:
+                timeouts.append(k.get("timeout"))
+                raise subprocess.TimeoutExpired(cmd, k.get("timeout"))
+            return real(cmd, *a, **k)
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.subprocess, "run", slow_export):
+            code, out = self.run_main()
+        self.assertEqual(code, 3)
+        self.assertEqual(timeouts, [oi.EXPORT_WAIT])
+        self.assertIn("model check could not run: export timed out after 60s", out)
+
     def test_export_with_null_messages_exits_3(self):
         self.fake(reply="**Status:** DONE", export={"messages": None})
         self.assertEqual(self.run_main()[0], 3)

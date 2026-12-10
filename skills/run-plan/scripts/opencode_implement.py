@@ -34,6 +34,7 @@ ENV_FLAGS = {
 TERM_WAIT = 5.0
 KILL_WAIT = 2.0
 DELETE_WAIT = 60.0
+EXPORT_WAIT = 60.0
 
 
 def parse_model(spec: str) -> tuple[str, str, str]:
@@ -745,7 +746,10 @@ def main(argv: list[str]) -> int:
         return 4
     try:
         export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
-                                cwd=worktree, env=env, capture_output=True, text=True)
+                                cwd=worktree, env=env, capture_output=True, text=True, timeout=EXPORT_WAIT)
+    except subprocess.TimeoutExpired:
+        print(f"model check could not run: export timed out after {EXPORT_WAIT:g}s")
+        return 3
     except OSError as exc:
         print(f"model check could not run: {exc}")
         return 3
