@@ -488,6 +488,16 @@ def kill_descendants(pids: list[int]) -> None:
             pass
 
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    descendants: list[int] = []
+    try:
+        if proc.returncode is None:
+            descendants = descendant_pids(proc.pid)
+    finally:
+        proc.kill()
+    kill_descendants(descendants)
+
+
 def _run_bounded(cmd: list[str], cwd: pathlib.Path, env: dict[str, str],
                  wait: float) -> subprocess.CompletedProcess:
     with subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -495,13 +505,7 @@ def _run_bounded(cmd: list[str], cwd: pathlib.Path, env: dict[str, str],
         try:
             stdout, stderr = proc.communicate(timeout=wait)
         except BaseException:
-            descendants: list[int] = []
-            try:
-                if proc.returncode is None:
-                    descendants = descendant_pids(proc.pid)
-            finally:
-                proc.kill()
-            kill_descendants(descendants)
+            _kill_tree(proc)
             raise
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
 
@@ -634,7 +638,7 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
     cmd.append(message)
     lines: list[str] = []
     session = None
-    with tempfile.TemporaryFile("w+") as err:
+    with tempfile.TemporaryFile("w+", errors="replace") as err:
         try:
             proc = subprocess.Popen(cmd, cwd=args.worktree, env=env, stdout=subprocess.PIPE, stderr=err, text=True)
         except OSError as exc:
@@ -643,9 +647,7 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
             try:
                 _record_pid(progress, proc.pid, args.task)
             except OSError as exc:
-                descendants = descendant_pids(proc.pid)
-                proc.kill()
-                kill_descendants(descendants)
+                _kill_tree(proc)
                 proc.wait()
                 return None, None, "", f"cannot record the pid: {exc}"
             try:
@@ -656,16 +658,12 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
                         if session:
                             _record_session(progress, session, args.task)
             except OSError as exc:
-                descendants = descendant_pids(proc.pid)
-                proc.kill()
-                kill_descendants(descendants)
+                _kill_tree(proc)
                 proc.wait()
                 _record_pid_ended(progress, proc.pid)
                 return None, session, "".join(lines), f"cannot record the session: {exc}"
             except UnicodeDecodeError as exc:
-                descendants = descendant_pids(proc.pid)
-                proc.kill()
-                kill_descendants(descendants)
+                _kill_tree(proc)
                 proc.wait()
                 _record_pid_ended(progress, proc.pid)
                 return None, session, "".join(lines), f"cannot read the opencode output: {exc}"
