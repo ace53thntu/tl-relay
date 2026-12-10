@@ -33,6 +33,7 @@ ENV_FLAGS = {
 }
 TERM_WAIT = 5.0
 KILL_WAIT = 2.0
+DELETE_WAIT = 60.0
 
 
 def parse_model(spec: str) -> tuple[str, str, str]:
@@ -575,7 +576,11 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
             continue
         try:
             result = subprocess.run(["opencode", "session", "delete", session, "--standalone"],
-                                    cwd=run_dir, env=env, capture_output=True, text=True)
+                                    cwd=run_dir, env=env, capture_output=True, text=True, timeout=DELETE_WAIT)
+        except subprocess.TimeoutExpired:
+            failed = True
+            print(f"cannot delete {session}: timed out after {DELETE_WAIT:g}s", file=sys.stderr)
+            continue
         except OSError as exc:
             failed = True
             print(f"cannot delete {session}: {exc}", file=sys.stderr)
