@@ -170,8 +170,8 @@ class PlanHandoffTest(unittest.TestCase):
         final = (ROOT / "skills/run-plan/references/final-review.md").read_text()
         cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
         self.assertTrue(cap_row.endswith(
-            "report the findings, every `pre-existing:` ledger line and any `OpenCode cleanup failed:` lines"
-            ' to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |'))
+            "report the findings, every `pre-existing:` ledger line and the ids of any `OpenCode cleanup failed:` lines,"
+            ' each once, to the operator. Also list "Rulings I made", per Finish steps 1–2. Then wait. |'))
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         self.assertIn("Y above 0 after round 2: write the cap line, then report and wait as fix-loop.md's Rules say.", resuming)
         self.assertIn("Y above 0 after round 1: run the live-run check, with the line's `<b7>` as `<sha>`, skipping its last step. If `git -C <worktree> status --porcelain` lists edits, stop and ask the operator under condition 1. If `git -C <worktree> merge-base --is-ancestor <b7> HEAD` exits non-zero, stop and ask the operator under condition 7. If `git -C <worktree> rev-list --merges <b7>..HEAD` prints a commit, stop and ask the operator under condition 7. If `git -C <worktree> log --oneline <b7>..HEAD` lists commits, first read the report file's last `## Fix round` section. In a batch, read the first task's report file. Stop and ask the operator under condition 7 if no such section exists or its heading is not `## Fix round 2`. Stop the same way unless it holds fix-loop.md step 8's evidence and ends with a `**Status:** DONE` line. If both hold, run round 2's closing review over `<b7>..HEAD`. Follow fix-loop.md steps 9 to 12, with the line's findings as findings already reported. For step 12's Y, the line's one-liners stand in for step 3's fix message. Leave out any one-liner that a later dismissal ruling names. After `Ruling:` and any `[<key_class>]` tag, that ruling starts with `Task <N> dismissed:`. In a batch, the ruling's `<N>` is the batch's first task. Then act on the new `fix round 2/2` line per this row. With no commits, stop and ask the operator under condition 7 if a `Task <N>: fix round 2 dispatched` line follows the round 1 line. In a batch, any task's marker counts if it follows the batch's earliest round 1 line. Without one, start fix round 2.", resuming)
@@ -218,7 +218,7 @@ class PlanHandoffTest(unittest.TestCase):
         self.assertIn("| Nothing open except `pre-existing` | Write `Final: complete (<base7>..<head7>)`,"
                       " then go to Finish |\n", final)
         cap_row = next(l for l in final.splitlines() if l.startswith("| Findings still open"))
-        self.assertIn("The plan stops under the fix-loop cap in references/fix-loop.md."
+        self.assertIn("The plan stops as at the fix-loop cap in references/fix-loop.md, but runs only this row's cleanup."
                       " Write `Final: stopped at the cap — <finding one-liners>`. Run `python3", cap_row)
         self.assertTrue(cap_row.endswith("per Finish steps 1–2. Then wait. |"))
         self.assertTrue(final.endswith(
