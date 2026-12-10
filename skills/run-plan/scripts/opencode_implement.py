@@ -488,6 +488,19 @@ def kill_descendants(pids: list[int]) -> None:
             pass
 
 
+def _run_bounded(cmd: list[str], cwd: pathlib.Path, env: dict[str, str],
+                 wait: float) -> subprocess.CompletedProcess:
+    with subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=wait)
+        except BaseException:
+            descendants = descendant_pids(proc.pid)
+            proc.kill()
+            kill_descendants(descendants)
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
 def _wait_gone(pid: int, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     while True:
@@ -576,8 +589,8 @@ def _list_or_cleanup(args: argparse.Namespace) -> int:
             print(f"kept {session}: task {held_session_tasks[session]} still has a running pid", file=sys.stderr)
             continue
         try:
-            result = subprocess.run(["opencode", "session", "delete", session, "--standalone"],
-                                    cwd=run_dir, env=env, capture_output=True, text=True, timeout=DELETE_WAIT)
+            result = _run_bounded(["opencode", "session", "delete", session, "--standalone"],
+                                  run_dir, env, DELETE_WAIT)
         except subprocess.TimeoutExpired:
             failed = True
             print(f"cannot delete {session}: timed out after {DELETE_WAIT:g}s", file=sys.stderr)
@@ -745,8 +758,8 @@ def main(argv: list[str]) -> int:
         _print_error_events(stdout)
         return 4
     try:
-        export = subprocess.run(["opencode", "session", "export", session, "--standalone"],
-                                cwd=worktree, env=env, capture_output=True, text=True, timeout=EXPORT_WAIT)
+        export = _run_bounded(["opencode", "session", "export", session, "--standalone"],
+                              worktree, env, EXPORT_WAIT)
     except subprocess.TimeoutExpired:
         print(f"model check could not run: export timed out after {EXPORT_WAIT:g}s")
         return 3

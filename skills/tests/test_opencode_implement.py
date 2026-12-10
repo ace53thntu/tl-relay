@@ -269,6 +269,14 @@ class StubCase(unittest.TestCase):
         (self.bin / "fake.json").write_text(json.dumps(
             {"run_stdout": lines, "export": export, "exit_code": exit_code}))
 
+    def hang_ses_1(self, verb):
+        stub, pid_file = self.bin / "opencode", self.bin / "grandchild"
+        stub.rename(self.bin / "stub")
+        stub.write_text(f"#!/bin/sh\nif [ \"$2 $3\" = '{verb} ses_1' ]; then\n"
+                        f"sleep 30 &\necho $! > '{pid_file}'\nwait\nfi\nexec '{self.bin}/stub' \"$@\"\n")
+        stub.chmod(0o755)
+        return pid_file
+
     def run_main(self, **overrides):
         opts = {"task": "2", "allow": ["tl-relay"], "affects": ["tl-relay"], "model": MODEL,
                 "brief": self.run_dir / "task-2-brief.md", "report": self.run_dir / "task-2-report.md",
@@ -628,31 +636,30 @@ class RunTest(StubCase):
         self.assertEqual(self.err, "cannot run opencode: boom\n")
 
     def test_missing_binary_at_export_exits_3_on_stdout(self):
-        real = subprocess.run
-        def fail_export(cmd, *a, **k):
-            if cmd[:3] == ["opencode", "session", "export"]:
-                raise FileNotFoundError("opencode")
-            return real(cmd, *a, **k)
         self.fake(reply="**Status:** DONE")
-        with mock.patch.object(oi.subprocess, "run", fail_export):
+        with mock.patch.object(oi, "_run_bounded", side_effect=FileNotFoundError("opencode")):
             code, out = self.run_main()
         self.assertEqual(code, 3)
         self.assertIn("model check could not run", out)
 
     def test_export_that_times_out_exits_3_on_stdout(self):
-        real = subprocess.run
-        timeouts = []
-        def slow_export(cmd, *a, **k):
-            if cmd[:3] == ["opencode", "session", "export"]:
-                timeouts.append(k.get("timeout"))
-                raise subprocess.TimeoutExpired(cmd, k.get("timeout"))
-            return real(cmd, *a, **k)
+        timeout = subprocess.TimeoutExpired(["opencode"], oi.EXPORT_WAIT)
         self.fake(reply="**Status:** DONE")
-        with mock.patch.object(oi.subprocess, "run", slow_export):
+        with mock.patch.object(oi, "_run_bounded", side_effect=timeout) as run:
             code, out = self.run_main()
         self.assertEqual(code, 3)
-        self.assertEqual(timeouts, [oi.EXPORT_WAIT])
+        run.assert_called_once_with(["opencode", "session", "export", "ses_1", "--standalone"],
+                                    self.worktree, mock.ANY, oi.EXPORT_WAIT)
         self.assertIn("model check could not run: export timed out after 60s", out)
+
+    def test_export_timeout_kills_the_childs_descendants(self):
+        self.fake(reply="**Status:** DONE")
+        pid_file = self.hang_ses_1("export")
+        with mock.patch.object(oi, "EXPORT_WAIT", 2.0):
+            code, out = self.run_main()
+        self.assertEqual(code, 3)
+        self.assertIn("export timed out after 2s", out)
+        self.assertTrue(oi._wait_gone(int(pid_file.read_text()), 5))
 
     def test_export_with_null_messages_exits_3(self):
         self.fake(reply="**Status:** DONE", export={"messages": None})
@@ -1609,12 +1616,40 @@ class CleanupTest(StubCase):
     def test_delete_that_times_out_exits_4_and_stays_recorded(self):
         ledger = self.ledger("OpenCode session: ses_1 (task 1)\n")
         timeout = subprocess.TimeoutExpired(["opencode"], oi.DELETE_WAIT)
-        with mock.patch.object(oi.subprocess, "run", side_effect=timeout) as run, \
+        with mock.patch.object(oi, "_run_bounded", side_effect=timeout) as run, \
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(self.cleanup(), 4)
-        self.assertEqual(run.call_args.kwargs["timeout"], oi.DELETE_WAIT)
+        run.assert_called_once_with(["opencode", "session", "delete", "ses_1", "--standalone"],
+                                    self.run_dir, mock.ANY, oi.DELETE_WAIT)
         self.assertIn("cannot delete ses_1: timed out after 60s", err.getvalue())
         self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+
+    def test_delete_timeout_kills_the_childs_descendants_and_deletes_the_rest(self):
+        ledger = self.ledger(self.TWO)
+        pid_file = self.hang_ses_1("delete")
+        with mock.patch.object(oi, "DELETE_WAIT", 5.0), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(self.cleanup(), 4)
+        self.assertIn("cannot delete ses_1: timed out after 5s", err.getvalue())
+        self.assertEqual(oi.recorded_sessions(ledger), ["ses_1"])
+        self.assertTrue(oi._wait_gone(int(pid_file.read_text()), 5))
+
+    def test_run_bounded_lists_descendants_then_kills_the_child_then_them(self):
+        real = subprocess.Popen
+        for exc in (subprocess.TimeoutExpired(["opencode"], 1), KeyboardInterrupt()):
+            with self.subTest(error=type(exc).__name__):
+                events = []
+                def spy(*a, **k):
+                    proc = real(*a, **k)
+                    kill = proc.kill
+                    proc.kill = lambda: (events.append("kill"), kill())
+                    proc.communicate = mock.Mock(side_effect=exc)
+                    return proc
+                with mock.patch.object(oi.subprocess, "Popen", spy), \
+                        mock.patch.object(oi, "descendant_pids", side_effect=lambda pid: events.append("list") or [7, 8]), \
+                        mock.patch.object(oi, "kill_descendants", side_effect=lambda pids: events.append(tuple(pids))), \
+                        self.assertRaises(type(exc)):
+                    oi._run_bounded(["sleep", "10"], self.run_dir, dict(os.environ), 1)
+                self.assertEqual(events, ["list", "kill", (7, 8)])
 
     def test_deleted_line_follows_a_ledger_without_trailing_newline(self):
         ledger = self.ledger("OpenCode session: ses_1 (task 1)")
