@@ -170,12 +170,17 @@ _ZERO_PADDED_REFERENCE = re.compile(r"&#0+(?=[0-9])")
 _SECOND_HEADER = re.compile(r"(?<![A-Za-z0-9])(?i:status)\s*(?:[*_∗⁎✱٭⋆]+\s*)?[:∶]\s*(?:[*_∗⁎✱٭⋆]+\s*)?(?:[`~\"'“‘„‚«‹»”’›〝‟‛「『【《〈〔〖〘〚⦅(\[{]+[*_∗⁎✱٭⋆]{0,3})?(?i:" + _TOKEN_ALT + r")(?![A-Za-z0-9])")
 _FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
 _OTHER_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]")
+_LIST_ITEM = re.compile(r"[-*+] ")
 
 
 def _status_lines(text: str) -> list:
-    headers, fenced, held, fence, sure = [], set(), [], "", not _OTHER_BREAK.search(text)
+    headers, fenced, held, fence, indent, sure = [], set(), [], "", "", not _OTHER_BREAK.search(text)
     for line in text.splitlines():
-        mark = _FENCE.fullmatch(line)
+        if not fence:
+            indent = "  " if _LIST_ITEM.match(line) else ""
+        elif line.strip(" \t") and not line.startswith(indent):
+            sure = False
+        mark = _FENCE.fullmatch(line[len(indent):])
         if fence and mark and mark.group(1).startswith(fence) and not mark.group(2).strip(" \t"):
             fenced.update(held)
             held, fence = [], ""
