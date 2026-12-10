@@ -579,6 +579,40 @@ class RunTest(StubCase):
                 self.assertEqual(events, [("descendants", procs[0].pid), "kill"])
                 kill_descendants.assert_called_once_with([111, 222])
 
+    def test_every_kill_branch_kills_the_child_when_the_listing_is_interrupted(self):
+        cases = (("_record_pid", OSError("disk full")), ("session_id_from", OSError("read failed")),
+                 ("session_id_from", UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")))
+        real = subprocess.Popen
+        (self.bin / "opencode").write_text("#!/bin/sh\necho '{}'\nexec sleep 3\n")
+        for target, exc in cases:
+            with self.subTest(target=target, error=type(exc).__name__):
+                procs = []
+                def spy(*a, **k):
+                    proc = real(*a, **k)
+                    if a[0][0] == "opencode":
+                        procs.append(proc)
+                    return proc
+                with mock.patch.object(oi.subprocess, "Popen", spy), \
+                        mock.patch.object(oi, target, side_effect=exc), \
+                        mock.patch.object(oi, "descendant_pids", side_effect=KeyboardInterrupt), \
+                        self.assertRaises(KeyboardInterrupt):
+                    self.run_main()
+                self.assertEqual(procs[0].wait(), -signal.SIGKILL)
+
+    def test_non_utf8_byte_on_stderr_keeps_the_reply(self):
+        self.fake(reply="**Status:** DONE")
+        stub = self.bin / "opencode"
+        stub.rename(self.bin / "stub")
+        stub.write_text(f"#!/bin/sh\nif [ \"$1\" = run ]; then printf '\\377' >&2; fi\nexec '{self.bin}/stub' \"$@\"\n")
+        stub.chmod(0o755)
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** DONE", out)
+        self.fake(exit_code=1)
+        self.assertEqual(self.run_main()[0], 4)
+        replaced = io.TextIOWrapper(io.BytesIO(b"\xff"), errors="replace").read()
+        self.assertEqual(self.err, f"opencode exited 1\n{replaced}\n")
+
     def test_relative_run_dir_exits_2_and_writes_nothing(self):
         self.fake(reply="**Status:** DONE")
         argv = ["run", "--run-dir", "rel-run", "--worktree", str(self.worktree), "--task", "2",
