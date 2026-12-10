@@ -288,10 +288,12 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("The plan stops as at the fix-loop cap in references/fix-loop.md, "
                       "but runs only this row's cleanup.", cap_row)
         self.assertIn("Collect every `OpenCode cleanup failed:` ledger line. "
-                      "List each of their ids once in the final message.", final)
-        self.assertIn("and the ids of any `OpenCode cleanup failed:` lines, each once, to the operator.", cap_row)
+                      "List each of their ids once in the final message, "
+                      "except ids with a later `OpenCode session deleted:` line.", final)
+        self.assertIn("and the ids of any `OpenCode cleanup failed:` lines, each once, except ids with a later "
+                      "`OpenCode session deleted:` line, to the operator.", cap_row)
         fix_loop = self.read("run-plan/references/fix-loop.md")
-        self.assertIn("# when a cleanup leaves sessions undeleted, one line per cleanup run:\n"
+        self.assertIn("# when a rule writes one cleanup run's failed ids, joined by spaces:\n"
                       "OpenCode cleanup failed: <id> <id> …\n```", fix_loop)
 
     def test_finish_collects_cleanup_failed_lines(self):

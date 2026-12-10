@@ -77,6 +77,6 @@ Task <N>: fix round 2 dispatched (FIX_BASE <b7>)
 Task <N>: fix round <R>/2 (<X> addressed, <Y> open — <finding one-liners>; commits <a7>..<b7>)
 # when the cap is reached:
 Task <N>: stopped at the cap — <finding one-liners>
-# when a cleanup leaves sessions undeleted, one line per cleanup run:
+# when a rule writes one cleanup run's failed ids, joined by spaces:
 OpenCode cleanup failed: <id> <id> …
 ```
