@@ -2,7 +2,7 @@
 
 **Use it when** a test waits for async work with a fixed delay such as `setTimeout`, `sleep` or `time.sleep()`. Typical signs: a suite that times out only with parallel workers, failures under load that vanish on rerun, and async completion awaited through a sleep.
 
-**Skip it when** timing is the thing under test, such as a debounce window or a throttle interval. The fixed delay stays, and a comment records WHY.
+**Skip it when** timing is the thing under test, such as a debounce window or a throttle interval. The fixed delay stays, and a named constant carries its reason.
 
 A fixed delay encodes an assumption about machine speed. A CI runner under load breaks that assumption, and the test flips between pass and fail.
 
@@ -10,11 +10,11 @@ A fixed delay encodes an assumption about machine speed. A CI runner under load 
 digraph wait_choice {
     "Fixed setTimeout or sleep in the test?" [shape=diamond];
     "Is the timing itself under test?" [shape=diamond];
-    "Keep the delay; write down why" [shape=box];
+    "Keep the delay; name its interval" [shape=box];
     "Poll for the condition instead" [shape=box];
 
     "Fixed setTimeout or sleep in the test?" -> "Is the timing itself under test?" [label="yes"];
-    "Is the timing itself under test?" -> "Keep the delay; write down why" [label="yes"];
+    "Is the timing itself under test?" -> "Keep the delay; name its interval" [label="yes"];
     "Is the timing itself under test?" -> "Poll for the condition instead" [label="no"];
 }
 ```
@@ -64,13 +64,19 @@ digraph wait_choice {
 5. Keep a fixed delay only when the test checks timing, and only after the trigger:
 
    ```typescript
-   // The heartbeat timer fires every 100 ms; the assertion needs two beats.
+   const HEARTBEAT_INTERVAL_MS = 100;
+   const TWO_HEARTBEATS_MS = 2 * HEARTBEAT_INTERVAL_MS;
+
    await waitForEvent(threadManager, threadId, 'HEARTBEAT_STARTED');
-   await new Promise((r) => setTimeout(r, 200)); // 200 ms = 2 beats of the 100 ms timer
+   await new Promise((r) => setTimeout(r, TWO_HEARTBEATS_MS));
    expect(beats(threadId)).toBeGreaterThanOrEqual(2);
    ```
 
-   Any fixed delay you keep needs the three things this one has. A comment says why it exists. Its length comes from a known interval. And it starts only after the test has awaited the condition that begins the timed behaviour.
+   A fixed delay you keep has three parts, as this one does:
+
+   - a named constant for its length, built from the known interval it covers
+   - no comment: the constant's name says why the delay exists
+   - a start after the test awaits the condition that begins the timed behaviour
 
 ## Rules
 
