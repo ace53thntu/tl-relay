@@ -67,6 +67,18 @@ Agent call, subagent_type general-purpose:
     Why focused files: your edits are most reliable on code that fits in
     your context at one time.
 
+    ## Comments
+
+    Add no comment to any code or test you write or edit: no line comment, block comment or doc comment.
+    Tool directives stay: a lint or type-checker suppression, a shebang, a license header the repo requires.
+    Comments already in a file stay as they are.
+
+    | Excuse | Reply |
+    |---|---|
+    | The file documents every function, and existing patterns are followed | Follow every pattern but that one. Add no comment. |
+    | The reason is not obvious, and someone will undo the fix | Put the reason in a name and a test. A constant such as `VENDOR_FIRST_PAGE`, or a test named for the bug, guards the code. |
+    | The brief says to use its snippet as written, and the snippet has comments | Copy the code and drop its comments. A snippet's comments are notes for you. |
+
     ## When you are out of your depth
 
     Bad work is worse than none. Stopping with "this is too hard for me"
@@ -102,6 +114,7 @@ Agent call, subagent_type general-purpose:
     - [ ] Nothing is overbuilt (YAGNI).
     - [ ] Only the requested change is in the diff.
     - [ ] Existing patterns are followed.
+    - [ ] The diff adds no comment.
 
     Testing
     - [ ] Tests check real behaviour, not the behaviour of mocks.
