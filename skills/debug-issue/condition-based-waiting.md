@@ -34,6 +34,28 @@ digraph wait_choice {
    expect(uploads.get(jobId)?.status).toBe('stored');
    ```
 
+   A cancellation test needed two waits. With guessed sleeps, its assertion failed at random:
+
+   ```typescript
+   const sending = agent.send(threadId, 'list the repo and read two files');
+   await new Promise((r) => setTimeout(r, 300));
+   agent.abort();
+   await sending;
+   await new Promise((r) => setTimeout(r, 50));
+   expect(resultsFor(threadId)).toHaveLength(2);
+   ```
+
+   Polling for the tool calls before the abort, and for their results after it, made it hold on every run:
+
+   ```typescript
+   const sending = agent.send(threadId, 'list the repo and read two files');
+   await waitForEventCount(threadManager, threadId, 'TOOL_CALL', 2);
+   agent.abort();
+   await sending;
+   await waitForEventCount(threadManager, threadId, 'TOOL_RESULT', 2);
+   expect(resultsFor(threadId)).toHaveLength(2);
+   ```
+
 3. Pick the poll shape that fits the condition:
 
    | Waiting for | Poll |
