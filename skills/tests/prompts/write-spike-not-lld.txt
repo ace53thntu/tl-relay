@@ -1,0 +1,2 @@
+expect: write-lld
+We already agreed to use Postgres advisory locks to serialise the invoice-numbering step, so no more evaluation is needed. What I need now is the low-level design for the numbering module: table schema, the function contracts, how concurrent allocations behave under retry, and the metrics it should emit. The story is ready for LLD.

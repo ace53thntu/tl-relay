@@ -25,6 +25,7 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 | `plans/lld/` | `write-lld` |
 | `designs/<handle>/` | `tl-design`, `write-*`, `ingest-sources` |
 | `hlds/<slug>.md` | `write-hla` |
+| `plans/spikes/YYYY-MM-DD-<slug>.md` | `write-spike` |
 | `audits/` | `technical-writing` |
 | `plan-runs/<plan>/` | `run-plan` |
 
