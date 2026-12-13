@@ -54,7 +54,7 @@ digraph wait_choice {
        if (value) return value;
        const waited = Date.now() - began;
        if (waited > timeoutMs) throw new Error(`Timeout waiting for ${description} after ${timeoutMs}ms`);
-       await new Promise((r) => setTimeout(r, 10)); // next probe in 10 ms
+       await new Promise((r) => setTimeout(r, 10));
      }
    }
    ```
@@ -65,7 +65,8 @@ digraph wait_choice {
 
    ```typescript
    const HEARTBEAT_INTERVAL_MS = 100;
-   const TWO_HEARTBEATS_MS = 2 * HEARTBEAT_INTERVAL_MS;
+   const TIMER_SLACK_MS = 50;
+   const TWO_HEARTBEATS_MS = 2 * HEARTBEAT_INTERVAL_MS + TIMER_SLACK_MS;
 
    await waitForEvent(threadManager, threadId, 'HEARTBEAT_STARTED');
    await new Promise((r) => setTimeout(r, TWO_HEARTBEATS_MS));
@@ -74,9 +75,11 @@ digraph wait_choice {
 
    A fixed delay you keep has three parts, as this one does:
 
-   - a named constant for its length, built from the known interval it covers
+   - a named constant for its length, built from the known interval it covers plus a named slack
    - no comment: the constant's name says why the delay exists
    - a start after the test awaits the condition that begins the timed behaviour
+
+   The slack matters: a delay of exactly two intervals wakes the test in the same millisecond the second beat falls due, and the test can wake first.
 
 ## Rules
 
