@@ -1,0 +1,2 @@
+expect: write-load-test
+We expect about 1,200 requests per second on the order-lookup endpoint during Friday's promotion, and I need to know beforehand whether it holds that. p99 must stay under 400 ms with fewer than 0.5% errors. Set out what to run, the pass/fail numbers, and when to stop if things go wrong.

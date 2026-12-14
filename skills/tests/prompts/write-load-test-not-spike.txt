@@ -1,0 +1,2 @@
+expect: write-spike
+We have to choose between two in-memory caching libraries for the pricing service. Give me a two-day timeboxed comparison where we benchmark both on our real key sizes and decide from the measured hit latency and memory use.

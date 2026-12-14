@@ -1,0 +1,2 @@
+expect: write-load-test
+Please draft a load test plan for our checkout API ahead of the autumn sale. I want an SLA gate table with p95 and error-rate limits, load profiles for baseline, stress and soak runs, and a k6 script I can run from CI.
