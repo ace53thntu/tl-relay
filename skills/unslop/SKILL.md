@@ -49,6 +49,8 @@ A design document or other reference page skips this step. `technical-writing` s
 
 Read the text aloud. A press release or a chatbot voice fails. A sharp colleague explaining the thing over coffee passes.
 
+Then hold each sentence of your version against the source. Cut every sentence that says something the source does not: a comparison with an older version, a prediction about readers, a reason, an audience, advice, or a remark about the source or your edits. A sentence that only rephrases a stated fact stays.
+
 ## Common mistakes
 
 - **Over-correcting into terse robot.** Keep the adjectives that carry meaning.
