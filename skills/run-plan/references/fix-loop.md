@@ -69,14 +69,32 @@ A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap 
 
 ## Ledger lines
 
+Each deferred Minor finding gets its own line:
+
 ```
 Task <N>: minor (deferred): <one-liner>
-# before any round 2 fixer starts or resumes:
+```
+
+Before any round 2 fixer starts or resumes, write:
+
+```
 Task <N>: fix round 2 dispatched (FIX_BASE <b7>)
-# after each fix round R:
+```
+
+After each fix round R, write:
+
+```
 Task <N>: fix round <R>/2 (<X> addressed, <Y> open — <finding one-liners>; commits <a7>..<b7>)
-# when the cap is reached:
+```
+
+When the cap is reached, write:
+
+```
 Task <N>: stopped at the cap — <finding one-liners>
-# when a rule writes one cleanup run's failed ids, joined by spaces:
+```
+
+When a rule writes one cleanup run's failed ids, join them with spaces:
+
+```
 OpenCode cleanup failed: <id> <id> …
 ```

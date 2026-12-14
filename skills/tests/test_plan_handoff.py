@@ -189,8 +189,8 @@ class PlanHandoffTest(unittest.TestCase):
                       " Then draft the message. Everything left goes in it, plus the instance rule:", fix_loop)
         self.assertIn("leaves them unfixed. The message names its fix round, 1 or 2, and asks for a matching `## Fix round <R>` heading. Send it once steps 4 to 6 have added their parts.\n4. **Name tests.**", fix_loop)
         self.assertNotIn("Then send the message.", fix_loop)
-        self.assertIn("# before any round 2 fixer starts or resumes:\nTask <N>: fix round 2 dispatched (FIX_BASE <b7>)\n"
-                      "# after each fix round R:\n", fix_loop)
+        self.assertIn("Before any round 2 fixer starts or resumes, write:\n\n```\nTask <N>: fix round 2 dispatched (FIX_BASE <b7>)\n```\n\n"
+                      "After each fix round R, write:\n", fix_loop)
         resuming = (ROOT / "skills/run-plan/references/resuming.md").read_text()
         records = resuming.split("These are finding records")[1].split("```")[1]
         self.assertIn("  OpenCode cleanup failed:\n  fix round 2 dispatched\n", records)

@@ -105,14 +105,14 @@ Write the least code that satisfies the test. For the VAT test, that is one line
 export const grossPrice = (net: number): number => net * 1.2;
 ```
 
-The over-built version adds options no test requested, then leaves the body empty with a YAGNI note.
+The over-built version adds three options that no test requested.
 
 ```typescript
 export function grossPrice(
   net: number,
   opts: { currency?: string; rounding?: 'up' | 'down'; rateTable?: Record<string, number> } = {},
 ): number {
-  // YAGNI
+  return net * 1.2;
 }
 ```
 
@@ -161,29 +161,36 @@ test('rejects a zero quantity', () => {
 });
 ```
 
-Verify RED:
+Verify RED runs the suite:
 
 ```bash
 npm test
-# FAIL: expected 'Quantity must be positive', got undefined
 ```
 
-GREEN. A guard in `addToCart` returns that error when the quantity is not above zero.
+The run fails on the assertion:
+
+```text
+FAIL: expected 'Quantity must be positive', got undefined
+```
+
+GREEN. A guard at the top of `addToCart` returns that error when the quantity is not above zero. The rest of the function stays as it was.
 
 ```typescript
-function addToCart(line: { sku: string; quantity: number }) {
-  if (!(line.quantity > 0)) {
-    return { error: "Quantity must be positive" };
-  }
-  // ...
+if (!(line.quantity > 0)) {
+  return { error: "Quantity must be positive" };
 }
 ```
 
-Verify GREEN:
+Verify GREEN runs the same command:
 
 ```bash
 npm test
-# PASS
+```
+
+The run passes:
+
+```text
+PASS
 ```
 
 REFACTOR. If more fields need the same kind of check, extract the validation.
