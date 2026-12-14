@@ -23,6 +23,11 @@ Read [patterns.md](patterns.md) whole. It lists the words, structures and format
 
 Replace each hit with the plain statement. Keep every fact, name and number. Add no claim the source lacks.
 
+Two hits survive a first pass most often:
+
+- A row of three adjectives or abstract nouns, such as `clean, modern, and intuitive`. Keep only the items the text backs with a fact, and state that fact. A pair left from the three is still the tell. Three named, concrete things, such as the three bugs a release fixed, stay.
+- A false range, such as `from startups to enterprises`. Cut it. Rewriting it as "startups and enterprises both use it" adds a claim the source never made.
+
 Delete a contrast with something nobody claimed. "It is more than a linter" still carries the "not just X" tell. Say what the thing does.
 
 ## Add voice
