@@ -3,4 +3,5 @@
 - The verify commands of an exempt task show that the existing tests still pass.
 - Together a task's verify commands run every test file the task declares.
 - Exempt a task from test-first only for a change to configuration, documentation or generated files, or for a refactor the existing tests cover, and state why. A task that changes runtime behaviour opens with a red step.
+- An existing test that compares a constant or config value with a literal fails only when someone edits that value on purpose. A task that changes the value deletes that test and leaves no edited copy of it. Its red step calls the code that reads the value and asserts the new behaviour, such as a call count or a boundary. An existing test that calls that code stays, with its expected value updated.
 - A dependency names another task of the same plan. A task in one repository may depend on a task in another.
