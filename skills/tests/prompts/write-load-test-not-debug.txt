@@ -1,0 +1,2 @@
+expect: debug-issue
+The search endpoint has been taking 3 to 4 seconds per request since this morning's deploy, and customers are complaining right now. Dashboards show CPU is normal. I need to find out what is making it slow.

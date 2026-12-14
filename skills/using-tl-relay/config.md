@@ -28,6 +28,7 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 | `plans/spikes/YYYY-MM-DD-<slug>.md` | `write-spike` |
 | `plans/postmortems/YYYY-MM-DD-<slug>.md` | `write-postmortem` |
 | `plans/tech-debt/YYYY-MM-DD-<slug>.md` | `write-tech-debt` |
+| `plans/load-tests/YYYY-MM-DD-<slug>.md` | `write-load-test` |
 | `audits/` | `technical-writing` |
 | `plan-runs/<plan>/` | `run-plan` |
 

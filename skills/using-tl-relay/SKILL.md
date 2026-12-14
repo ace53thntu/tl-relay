@@ -24,6 +24,7 @@ Talking yourself past the bar is the failure the red flags below describe.
 | `write-spike` | A design waits on one technical unknown that a timeboxed spike must answer first. |
 | `write-postmortem` | An incident is over and needs its written record: impact, timeline, root cause, actions. |
 | `write-tech-debt` | Fragile or legacy code needs a costed case for fixing it before anyone funds the work. |
+| `write-load-test` | A service must prove it holds a traffic level, and no load plan or script exists yet. |
 | `run-plan` | A plan is ready and its independent tasks go to subagents. |
 | `route-subagents` | A subagent is about to be dispatched, or someone asks which model or effort delegated work gets. |
 | `debug-issue` | The next fix for a bug, failing test or unexpected behavior is not proposed yet. |
