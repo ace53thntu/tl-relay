@@ -1,0 +1,2 @@
+expect: write-spike
+We have to replace our PDF rendering library, and four candidates are on the table. Give me a timeboxed spike of three days that measures render time and memory on our 200 largest documents, so we can pick one by the end of the week.

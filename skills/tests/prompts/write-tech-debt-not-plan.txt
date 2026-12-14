@@ -1,0 +1,2 @@
+expect: write-plan
+The steering group already signed off on splitting the monolithic reporting module into separate services. Now I need the implementation plan with ordered tasks, the files each one touches, and the checks after every step.

@@ -1,0 +1,2 @@
+expect: write-tech-debt
+The nightly billing batch is a 9-year-old script that three people are afraid to touch, and every quarter it eats a week of on-call time. Leadership controls next quarter's headcount, so help me write up why we should spend two sprints cleaning it up and what happens if we do not.
