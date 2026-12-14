@@ -80,6 +80,10 @@ test('price works', () => {
 });
 ```
 
+The red step adds or changes test files only. It may add a new source file as a stub that loads and returns a wrong value. It edits no existing non-test file, type declarations included. When the test needs a member the type lacks, reach it through a cast in the test, as in `{ ...user, nickname: 'Al' } as unknown as User`.
+
+When a case you were given contradicts the stated rule or another case, stop before you write its test. Name the case and ask which side is right. A red test that asserts the wrong behaviour drives the code toward it.
+
 The rules in [core.md](core.md) govern every red step.
 
 ### Verify RED (mandatory)
