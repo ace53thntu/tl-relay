@@ -5,7 +5,7 @@ SKILLS = pathlib.Path(__file__).resolve().parents[1]
 
 
 class PortableWritersTest(unittest.TestCase):
-    NAMES = ("ingest-sources", "write-contract", "write-lld", "write-hla", "write-task-breakdown", "write-design", "write-spike", "write-postmortem")
+    NAMES = ("ingest-sources", "write-contract", "write-lld", "write-hla", "write-task-breakdown", "write-design", "write-spike", "write-postmortem", "write-tech-debt")
 
     def test_no_home_skill_paths(self):
         for name in self.NAMES:

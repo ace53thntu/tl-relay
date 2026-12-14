@@ -1,0 +1,2 @@
+expect: write-tech-debt
+I need a tech debt proposal for our order-sync module. List each debt item in a numbered register with its monthly cost in engineer hours, add a risk matrix, compare the proposed rewrite against leaving it as is, and lay out the migration phases with rollback triggers.
