@@ -1,0 +1,2 @@
+expect: debug-issue
+The payments API has been returning 502s for the last twenty minutes and error rates are climbing. Nobody knows why yet. Look at the gateway logs and the latest deploy and find the cause so we can stop it.

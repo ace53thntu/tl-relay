@@ -1,0 +1,2 @@
+expect: write-spike
+Our HLA is stuck on one question: can we replace the nightly batch export with change data capture off the primary database without pushing replication lag past 5 seconds? I can give you two days to look into it. Compare the two or three realistic tools on measured lag, operational cost and failure behaviour, and write up what we find and which one we should pick.

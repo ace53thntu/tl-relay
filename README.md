@@ -175,6 +175,8 @@ With `npx skills`, no hook loads `using-tl-relay`. The skill runs only when the 
 | Design pages | `write-hla` | Writes a High-Level Architecture document |
 | Design pages | `write-design` | Writes or changes a page of a design set |
 | Design pages | `write-lld` | Writes a Low-Level Design |
+| Design pages | `write-spike` | Writes a timeboxed spike that answers one technical question |
+| Design pages | `write-postmortem` | Writes the blameless record of an incident that is over |
 | Design pages | `write-contract` | Writes an OpenAPI 3.1 contract and checks it against the design |
 | Design pages | `write-task-breakdown` | Generates and checks the task breakdown of a signed design |
 | Design pages | `technical-writing` | Sets the writing rules and runs the Vale gate |

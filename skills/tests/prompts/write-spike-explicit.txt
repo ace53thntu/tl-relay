@@ -1,0 +1,2 @@
+expect: write-spike
+Please write a spike doc for us: we need to know whether SQLite in WAL mode can handle our edge gateway's write load of about 800 inserts per second on a small ARM box before we commit to the local-buffer design. Timebox it to three days, compare it against an embedded key-value store on write throughput and recovery time after power loss, and record the answer with the numbers.

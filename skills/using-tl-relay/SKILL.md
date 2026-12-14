@@ -21,6 +21,8 @@ Talking yourself past the bar is the failure the red flags below describe.
 |-------|------|
 | `brainstorm` | Creative work lies ahead: a feature, a component, a behavior change, anything new. |
 | `write-plan` | No code exists yet, and a spec or approved requirements for a change with several steps are available. The plan may start by reading the code. |
+| `write-spike` | A design waits on one technical unknown that a timeboxed spike must answer first. |
+| `write-postmortem` | An incident is over and needs its written record: impact, timeline, root cause, actions. |
 | `run-plan` | A plan is ready and its independent tasks go to subagents. |
 | `route-subagents` | A subagent is about to be dispatched, or someone asks which model or effort delegated work gets. |
 | `debug-issue` | The next fix for a bug, failing test or unexpected behavior is not proposed yet. |

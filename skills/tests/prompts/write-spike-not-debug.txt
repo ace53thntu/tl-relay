@@ -1,0 +1,2 @@
+expect: debug-issue
+Since Tuesday's deploy the search endpoint's p99 latency jumped from 120 ms to 2.4 seconds, and only for requests with a date filter. The performance dashboard shows the slow query plan changed, and a test that asserts a 300 ms ceiling is now failing in CI. Find the root cause of this regression before we touch anything.
