@@ -24,12 +24,16 @@ digraph wait_choice {
 1. Name the condition the test is really waiting for: an event, a state, a count, a file.
 2. Replace the sleep with a poll on that condition:
 
+   This sleep guesses that the upload worker finishes inside 400 ms:
+
    ```typescript
-   // ❌ Guesses that the upload worker finishes inside 400 ms
    await new Promise((r) => setTimeout(r, 400));
    expect(uploads.get(jobId)?.status).toBe('stored');
+   ```
 
-   // ✅ Waits until the worker reports the job as stored
+   This poll waits until the worker reports the job as stored:
+
+   ```typescript
    await waitFor(() => uploads.get(jobId)?.status === 'stored', 'upload stored');
    expect(uploads.get(jobId)?.status).toBe('stored');
    ```
@@ -108,23 +112,44 @@ digraph wait_choice {
 - The assertion needs a state, so the test waits for that state. A sleep only bets on when the state arrives.
 - Poll at 10 ms intervals.
 
+  A 1 ms interval spins the CPU for no gain:
+
   ```typescript
-  // ❌ setTimeout(check, 1) spins the CPU for no gain
-  // ✅ setTimeout(check, 10)
+  setTimeout(check, 1);
+  ```
+
+  A 10 ms interval keeps the poll cheap:
+
+  ```typescript
+  setTimeout(check, 10);
   ```
 
 - A poll with no upper bound can hang the suite. End each poll with an error that names what never happened.
 
+  This loop never ends if the queue never drains:
+
   ```typescript
-  // ❌ while (!queue.drained) await tick();
-  // ✅ await waitFor(() => queue.drained, 'queue drained', 3000);
+  while (!queue.drained) await tick();
+  ```
+
+  This poll fails after 3 s and names the missing state:
+
+  ```typescript
+  await waitFor(() => queue.drained, 'queue drained', 3000);
   ```
 
 - Call the getter inside the loop. A value captured before the loop never changes.
 
+  This poll checks a snapshot taken once, so it never sees the change:
+
   ```typescript
-  // ❌ const snapshot = store.read(); await waitFor(() => snapshot.ready, 'ready');
-  // ✅ await waitFor(() => store.read().ready, 'ready');
+  const snapshot = store.read(); await waitFor(() => snapshot.ready, 'ready');
+  ```
+
+  This poll reads the store on every probe:
+
+  ```typescript
+  await waitFor(() => store.read().ready, 'ready');
   ```
 
 ## Recorded result
