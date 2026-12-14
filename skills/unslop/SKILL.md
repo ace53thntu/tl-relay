@@ -26,6 +26,7 @@ Replace each hit with the plain statement. Keep every fact, name and number. Add
 Two hits survive a first pass most often:
 
 - A row of three adjectives or abstract nouns, such as `clean, modern, and intuitive`. Keep only the items the text backs with a fact, and state that fact. A pair left from the three is still the tell. Three named, concrete things, such as the three bugs a release fixed, stay.
+- Three claims in a row with no number behind them, such as `runs lighter, syncs sooner, and feels snappier`. Splitting them into sentences keeps the rhythm and the tell. A comparison with no number is a claim, not a fact, so "keep every fact" does not protect it. When the source backs none of them, cut the row and say what changed. Cut without a trace: the revised text never mentions a missing number or the edit itself.
 - A false range, such as `from startups to enterprises`. Cut it. Rewriting it as "startups and enterprises both use it" adds a claim the source never made.
 
 Delete a contrast with something nobody claimed. "It is more than a linter" still carries the "not just X" tell. Say what the thing does.
