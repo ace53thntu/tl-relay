@@ -1,0 +1,2 @@
+expect: write-postmortem
+Last week a nightly sync job quietly stopped copying invoices to the ledger, and finance only noticed 11 days later. It is fixed and backfilled now. Can you write up what happened, who was affected, how we found it, and what we change so it cannot go unnoticed again, without pointing fingers?

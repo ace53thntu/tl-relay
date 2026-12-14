@@ -1,0 +1,2 @@
+expect: write-plan
+After the queue backlog incident we agreed the fix: add a dead-letter topic, cap retries at five, and alert on consumer lag. The spec is approved. Turn it into an ordered implementation plan with tasks per service and the test steps for each.

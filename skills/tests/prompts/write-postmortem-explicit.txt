@@ -1,0 +1,2 @@
+expect: write-postmortem
+We had a four-hour checkout outage last Tuesday and leadership wants a postmortem by Friday. I have the Slack export, the deploy log and the pager timeline. Please draft the RCA with impact, UTC timeline, root cause, fix and action items.
