@@ -296,13 +296,21 @@ Such a finding stays out of the fix loop and never gets a `minor (deferred)` lin
 If `pre-existing` findings remain, append `, <P> pre-existing` to the completion line.
 In that case "review clean" means nothing was found beyond them.
 
-Completion line formats:
+A task with a clean review gets this completion line:
 
 ```
 Task <N>: complete (commits <base7>..<head7>, review clean)
-# when only Minor findings remain open:
+```
+
+When only Minor findings remain open, the line counts them:
+
+```
 Task <N>: complete (commits <base7>..<head7>, <K> minor deferred)
-# when the design-doc lane skipped review:
+```
+
+When the design-doc lane skipped review, the line says so:
+
+```
 Task <N>: complete (commits <base7>..<head7>, review skipped: design-doc lane)
 ```
 

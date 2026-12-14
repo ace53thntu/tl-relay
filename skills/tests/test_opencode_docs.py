@@ -311,7 +311,7 @@ class RunPlanRulesTest(unittest.TestCase):
         self.assertIn("and the ids of any `OpenCode cleanup failed:` lines, each once, except ids with a later "
                       "`OpenCode session deleted:` line, to the operator.", cap_row)
         fix_loop = self.read("run-plan/references/fix-loop.md")
-        self.assertIn("# when a rule writes one cleanup run's failed ids, joined by spaces:\n"
+        self.assertIn("When a rule writes one cleanup run's failed ids, join them with spaces:\n\n```\n"
                       "OpenCode cleanup failed: <id> <id> …\n```", fix_loop)
 
     def test_task_cap_reports_every_failed_line(self):
