@@ -91,7 +91,7 @@ npm test src/example/example.test.ts
 ```
 
 Check three things:
-- The run reports a failure, not an error.
+- The test fails on its assertion. A thrown error does not count, even when the runner prints FAIL. If the code under test throws, assert on that first, as in `expect(() => applyCoupon('')).not.toThrow()`. If a stub throws `not implemented`, make it return a wrong value instead.
 - The failure message is the one you expected.
 - A missing feature causes the failure, not a typo.
 
