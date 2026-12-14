@@ -195,6 +195,10 @@ PASS
 
 REFACTOR. If more fields need the same kind of check, extract the validation.
 
+## Code blocks you show
+
+A code block holds only code. The sentence before it names the file, and says whether to copy the code or avoid it: "The test goes in `src/time.test.ts`:" or "Do not write this over-built version:". A file path or a verdict written as a comment inside the block gets copied into the file along with the code.
+
 ## Debugging
 
 You found a bug? Write a failing test that reproduces it, then run the cycle. That test proves the fix, and it stops the bug from coming back.
