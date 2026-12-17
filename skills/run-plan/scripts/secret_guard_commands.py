@@ -13,7 +13,7 @@ EVAL_PATH = re.compile(r"\A/[A-Za-z0-9._/+@=, -]+\Z")
 LEADING = re.compile(r"\A(cd [^\s;&|<>()$`\\'\"]+ && )?(GH_TOKEN=\$\(gh auth token -u [A-Za-z0-9][A-Za-z0-9-]*\) )?")
 OPERATOR_CHARS = "();<>|&"
 BLANKS = " \t\n"
-NOT_PLAIN = "\n\r`$\\"
+NOT_PLAIN = "\r`$\\"
 BRACES = re.compile(r"\{(?=.*(?:,|\.\.))", re.DOTALL)
 GLOB = re.compile(r"[*?\[]")
 MULTIPLE = re.compile(BRACES.pattern + "|" + GLOB.pattern, re.DOTALL)
@@ -25,6 +25,7 @@ MAX_ROOTS = 5
 MAX_DIRECTORIES = 25
 ALLOWED_GIT_CONFIG = ("user.name=", "user.email=")
 ALLOWED_GIT_HELPERS = ("credential.helper=", "credential.helper=!gh auth git-credential")
+DIRECTORY_FLAGS = ("-C", "--dir", "--prefix")
 PATH_OPTIONS = {"git": ("-C",), "pnpm": ("-C", "--dir", "--prefix"), "yarn": ("-C",), "npm": ("--dir", "--prefix")}
 PREVIEW_LONG = ("patch", "verbose", "interactive", "edit")
 PREVIEW_SHORT = "pvie"
@@ -174,6 +175,8 @@ def _lex(text: str) -> Optional[List[Tok]]:
             index = _skip_continuations(text, index)
         elif char in BLANKS:
             flush()
+            if char == "\n" and tokens:
+                tokens.append(Tok(char, "op", "", 0))
             index += 1
         elif char == "'":
             end = text.find("'", index + 1)
@@ -289,11 +292,15 @@ def target_roots(command: str, cwd: str) -> List[str]:
     candidates = [cwd]
     if tokens is not None:
         home = os.path.expanduser("~")
+        base = cwd
         if (len(tokens) > 2 and tokens[0].kind == "word" and tokens[0].text == "cd" and tokens[1].kind == "word"
                 and tokens[2].kind == "op" and tokens[2].text in ("&&", ";")):
             path = _leading_path(tokens[1], home)
             if path:
-                candidates.append(_absolute(path, cwd))
+                base = _absolute(path, cwd)
+                candidates.append(base)
+        values = [_leading_path(value, home) for flag, value in zip(tokens, tokens[1:]) if flag.text in DIRECTORY_FLAGS]
+        candidates += [_absolute(value, base) for value in values if value]
         candidates += [path for path in (_leading_path(token, home) for token in tokens) if path.startswith("/")]
     roots: List[str] = []
     seen = set()
@@ -360,12 +367,21 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
     if text.startswith("-"):
         letters = len(text) - len(text[1:].lstrip(string.ascii_letters))
         starts.update(range(2, letters + 1))
+    glob = GLOB.search(token.unquoted)
+    rest = text[glob.start():] if glob else ""
     for start in sorted(starts):
-        glob = GLOB.search(token.unquoted, start)
-        end = glob.start() if glob else len(text)
-        yield text[start:end], text[end:]
-        if not glob:
-            yield re.split('[#,"]', text[start:])[0], ""
+        if glob and glob.start() < start:
+            glob = GLOB.search(token.unquoted, start)
+            rest = text[glob.start():] if glob else ""
+        if glob:
+            yield text[start:min(glob.start(), start + MAX_PATH + 1)], rest
+            continue
+        whole = text[start:start + MAX_PATH + 1]
+        if len(whole) <= MAX_PATH:
+            yield whole, ""
+        piece = re.split('[#,"]', whole, maxsplit=1)[0]
+        if piece != whole:
+            yield piece, ""
 
 
 def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
@@ -374,7 +390,7 @@ def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opene
     if not files:
         return False
     for token in args:
-        for path, rest in dict.fromkeys(_path_parts(token)):
+        for path, rest in _path_parts(token):
             if ".." in rest:
                 return True
             if not path and not rest or len(path) > MAX_PATH:
@@ -481,7 +497,7 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
 
 
 def _is_file_hook(command: str) -> bool:
-    if any(char in command for char in NOT_PLAIN):
+    if any(char in command for char in NOT_PLAIN + "\n"):
         return False
     tokens = _lex(command)
     if tokens is None or len(tokens) != 4 or any(token.kind != "word" or token.expansion for token in tokens):

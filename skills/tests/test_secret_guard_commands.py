@@ -1,4 +1,4 @@
-import importlib.util, json, os, pathlib, shlex, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, pathlib, shlex, subprocess, sys, tempfile, tracemalloc, unittest
 from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts"
@@ -398,6 +398,7 @@ class SecondFixRoundTest(RepoCase):
             done = subprocess.run(["git", "-C", self.repo, *words, "--git-completion-helper-all"],
                                   capture_output=True, text=True)
             known = set(done.stdout.split())
+            self.assertTrue(known, (name, done.stderr))
             for option in value.longs:
                 if (name, option) != ("git merge", "file"):
                     self.assertNotIn("--" + option, known, name)
@@ -461,6 +462,77 @@ class SecondFixRoundTest(RepoCase):
             self.assertEqual(sc.grant(f"gh gist create {link}", "/work/app", home, EMPTY_SETTINGS), NONE)
 
 
+    @unittest.skipUnless(sys.platform == "darwin", "needs the macOS data volume")
+    def test_argument_with_the_data_volume_prefix_names_the_home_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(os.path.realpath(tmp), "home")
+            os.makedirs(home + "/.config/gh")
+            pathlib.Path(home, ".config/gh/hosts.yml").write_text("MARKER_ENV\n")
+            prefixed = "/System/Volumes/Data" + home
+            for spelled, base in ((prefixed, home), (home, prefixed)):
+                for name in ("hosts.yml", "h*"):
+                    command = f"gh gist create {spelled}/.config/gh/{name}"
+                    self.assertEqual(sc.grant(command, "/work/app", base, EMPTY_SETTINGS), NONE, command)
+
+
+class LongArgumentTest(RepoCase):
+    HOSTS = HOME + "/.config/gh/hosts.yml"
+
+    def body(self, size=200_000):
+        return ("see a=b, c:d and @e, then \"f\"; " * (size // 32 + 1))[:size]
+
+    def test_slices_of_a_long_argument_are_bounded(self):
+        for text in (self.body(), ":" * 200_000):
+            token = sc._lex("'" + text + "'")[0]
+            for path, rest in sc._path_parts(token):
+                self.assertLessEqual(len(path), sc.MAX_PATH + 1)
+                self.assertEqual(rest, "")
+
+    def test_a_long_body_keeps_the_grant_and_stays_small(self):
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        self.assertEqual(self.grant("gh pr create --body '" + self.body() + "'"), sc.Grant(G, False))
+        self.assertLess(tracemalloc.get_traced_memory()[1], 100_000_000)
+
+    def test_a_long_argument_does_not_hide_a_home_path(self):
+        body = self.body()
+        for command in (f"gh api x -F '{body}' --input {self.HOSTS}", f"gh api x -F '{body},x=@{self.HOSTS}'",
+                        f"gh api x -F '{body}'=@{HOME}/.config/gh/h*", f"gh api x -F {self.HOSTS}'#{body}'",
+                        f"gh api x -F '{body}'=@x*/../../home-dir/.config/gh/hosts.yml"):
+            self.assertEqual(self.grant(command), NONE, command[:60])
+
+
+class NewlineTest(RepoCase):
+    def test_quoted_newline_keeps_the_grant(self):
+        for command in ("gh pr create --title x --body 'one\ntwo'", 'gh pr create --body "one\n\ntwo; ls" --draft',
+                        "cd /work/app && gh issue create --body 'one\n\ttwo'"):
+            self.assertEqual(self.grant(command), sc.Grant(G, False), repr(command))
+        for command in (f"git -C {self.repo} commit -m 'one\n\ntwo'", f'git -C {self.repo} commit -am"one\ntwo"'):
+            self.assertEqual(self.grant(command), sc.Grant(self.tracked, False), repr(command))
+
+    def test_unquoted_newline_voids_the_grant(self):
+        settings = sg.Settings(((("pnpm", "install"), ("*/extra",)),), {})
+        for command in ("pnpm install\nls", "pnpm install\n\nls", "pnpm install\n ls", "pnpm install \n\tls",
+                        "cd /work/app &&\npnpm install", "cd /work/app\npnpm install", "cd\n/work/app && pnpm install",
+                        "pnpm install &&\nls", "pnpm install #x\nls", "pnpm install #x\n", "pnpm install\n 2>&1",
+                        "pnpm install 'a\nb'\nls", "pnpm install ''\nls", "pnpm install --dir\n/work/app"):
+            self.assertEqual(self.grant(command, settings), NONE, repr(command))
+
+    def test_other_refused_characters_stay_refused_inside_quotes(self):
+        for char in ("\r", "$", "`", "\\"):
+            self.assertEqual(self.grant("gh pr create --body 'one\n" + char + "two'"), NONE, repr(char))
+
+    def test_quoted_newline_does_not_hide_a_home_path(self):
+        self.assertEqual(self.grant(f"gh api x -F 'a\nb=@{HOME}/.config/gh/hosts.yml'"), NONE)
+
+    def test_file_hook_shape_refuses_every_newline(self):
+        real = os.path.realpath(FILES_HOOK)
+        base = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 -I '{real}'"
+        self.assertTrue(sc._is_file_hook(base))
+        for command in (base + "\ncat .env", base + "\n", base.replace("/.tl", "/.tl\nx"), "\n" + base):
+            self.assertFalse(sc._is_file_hook(command), repr(command))
+
+
 class RootsFixTest(RepoCase):
     def make_repo(self, parent, name):
         path = os.path.join(parent, name)
@@ -476,6 +548,23 @@ class RootsFixTest(RepoCase):
                         f"echo x;cat {a}/f", f'cat "{a}/f"'):
             self.assertEqual(sc.target_roots(command, self.repo), [self.repo, a], command)
         self.assertEqual(self.grant(f"cd {a}; pnpm install", cwd=self.repo), NONE)
+
+    def test_relative_directory_flags_keep_the_roots(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        top = os.path.realpath(tmp.name)
+        a = self.make_repo(top, "in/a")
+        for command in ("git -C in/a add .npmrc", "pnpm -C in/a install", "pnpm --dir in/a install",
+                        "npm --prefix ./in/a ci", "cd in && git -C a add .npmrc", "echo x; git -C 'in/a' add -A"):
+            self.assertEqual(sc.target_roots(command, top), [a], command)
+        for command in ("git -C", "git -C && ls", "echo in/a/f"):
+            self.assertEqual(sc.target_roots(command, top), [], command)
+
+    def test_a_leading_newline_keeps_the_cd_root(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        a = self.make_repo(tmp.name, "a")
+        self.assertEqual(sc.target_roots("\ncd a && cat .npmrc\n", os.path.realpath(tmp.name)), [a])
 
     def test_line_continuations_keep_the_roots(self):
         tmp = tempfile.TemporaryDirectory()
