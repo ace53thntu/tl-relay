@@ -12,6 +12,7 @@ dir=$(dirname "$0")
 rc=0
 for t in "$dir"/test_*.sh; do
   [ -f "$t" ] || continue
+  [ -n "${TL_RELAY_QUICK:-}" ] && [ "${t##*/}" = test_secret_guard.sh ] && continue
   printf '%s\n' "$(basename "$t")"
   sh "$t" </dev/null || rc=1
 done

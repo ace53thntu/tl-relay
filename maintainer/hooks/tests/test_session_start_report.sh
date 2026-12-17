@@ -85,6 +85,20 @@ printf '%s' "$o" | grep -qi 'test suite' && ok "mentions a failing suite" || bad
 o=$(suite_run 0)
 printf '%s' "$o" | grep -qi 'test suite' && bad "should be silent when the suite passes" || ok "silent when the suite passes"
 
+printf '#!/bin/sh\n[ "${TL_RELAY_QUICK:-}" = 1 ]\n' > "$STUB/quick.sh"
+o=$(env -u TL_RELAY_QUICK TL_RELAY_TESTS="$STUB/quick.sh" TL_RELAY_IN_TESTS= HOME="$TMP/home" sh "$H" </dev/null 2>/dev/null)
+printf '%s' "$o" | grep -qi 'test suite' && bad "the report runs the whole suite" || ok "the report asks for the quick suite"
+
+mkdir "$STUB/tests"
+cp "$(dirname "$0")/run.sh" "$STUB/tests/run.sh"
+for name in test_secret_guard test_other; do
+  printf 'echo ran-%s\n' "$name" > "$STUB/tests/$name.sh"
+done
+o=$(TL_RELAY_QUICK=1 sh "$STUB/tests/run.sh")
+{ printf '%s' "$o" | grep -qF ran-test_other && ! printf '%s' "$o" | grep -qF test_secret_guard; } && ok "the quick suite skips the secret guard tests" || bad "quick suite: '$o'"
+o=$(env -u TL_RELAY_QUICK sh "$STUB/tests/run.sh")
+{ printf '%s' "$o" | grep -qF ran-test_other && printf '%s' "$o" | grep -qF ran-test_secret_guard; } && ok "a normal run keeps every test file" || bad "normal run: '$o'"
+
 mkdir -p "$TMP/home/.claude/projects/-a-b-c/memory"
 head -c 30000 /dev/zero | tr '\0' 'x' > "$TMP/home/.claude/projects/-a-b-c/memory/MEMORY.md"
 o=$(TL_RELAY_ROOT=/a/b.c run "$LIVE")

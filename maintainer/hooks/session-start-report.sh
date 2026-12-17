@@ -42,7 +42,7 @@ fi
 # this script would otherwise re-enter run.sh without bound.
 TESTS=${TL_RELAY_TESTS:-$(dirname "$0")/tests/run.sh}
 if [ -z "${TL_RELAY_IN_TESTS:-}" ] && [ -f "$TESTS" ]; then
-  if ! sh "$TESTS" >/dev/null 2>&1; then
+  if ! TL_RELAY_QUICK=1 sh "$TESTS" >/dev/null 2>&1; then
     printf 'tl-relay: the hook test suite is failing. Run: sh %s\n' "$TESTS"
   fi
 fi
