@@ -25,6 +25,14 @@ The main session plans and adjudicates. Subagents type, and every dispatch names
 - Use `fable` only when the user names it in the request.
 - Set `effort` only where a row above sets it.
 
+## Code index line
+
+Before each dispatch, look for a `.codegraph/` directory in the checkout the subagent reads and in every parent directory. When one exists, the prompt of a subagent that reads that code carries this line. `<dir>` is the directory that holds `.codegraph/`.
+
+> Code index: `<dir>`. Look up symbols, callers and call paths with `codegraph_explore` (`projectPath: <dir>`) or `codegraph explore -p <dir> "<names>"`, before any grep or Read.
+
+A checkout with no index above it, such as a worktree elsewhere, gets no line.
+
 ## Design-doc lane
 
 It applies when the deliverable is an HLD, HLA, LLD, spec, spike, tech-debt proposal, postmortem or load-test plan.
