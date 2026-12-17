@@ -57,8 +57,41 @@ class RunPlanRulesTest(unittest.TestCase):
 
     def test_status_table_maps_every_exit_code(self):
         t = self.read("run-plan/SKILL.md")
-        for s in ("exit 2", "exit 3", "exit 4", "exit 5"):
+        for s in ("exit 2", "exit 3", "exit 4", "exit 5", "exit 8", "exit 9"):
             self.assertIn(s, t)
+
+    def test_guard_exit_rows(self):
+        t = self.read("run-plan/SKILL.md")
+        rows = {n: next(l for l in t.splitlines() if l.startswith(f"| OpenCode exit {n} |")) for n in (8, 9)}
+        for s in ("tracks a protected file", "fallback to sonnet"):
+            self.assertIn(s, rows[8])
+        for s in ("stop and ask the operator under condition 2", "stopped — secret guard (exit 9", "rerun per handling-reports.md"):
+            self.assertIn(s, rows[9])
+        self.assertNotIn("fallback to sonnet", rows[9])
+
+    def test_handling_reports_covers_the_guard_exits(self):
+        t = self.read("run-plan/references/handling-reports.md")
+        self.assertIn("- Exit 8 before an attempt started follows the exit 5 rule. Exit 8 after an attempt started follows the exit 2 rule for a started attempt.", t)
+        self.assertIn("- Exit 9 stops the run under condition 2. Write `Task <N>: stopped — secret guard (exit 9; <run>)`, quote stderr to the operator and dispatch no implementer until the guard works. Then run the same full command again as the same attempt, context file included, with no cleanup, no reset and no new `opencode attempt` line. Handle its exit under Step 2 of `SKILL.md`.", t)
+
+    def test_resuming_reruns_after_a_guard_stop(self):
+        t = self.read("run-plan/references/resuming.md")
+        step4 = next(l for l in t.splitlines() if l.startswith("4. "))
+        guard = ("First look for the task's latest `Task <N>: stopped — secret guard (exit 9; <run>)` line. "
+                 "It counts only with no later `OpenCode pid:` line for that task and no later `Task <N>:` line that says `complete`, `fallback to sonnet`, `opencode attempt <k> failed` or `opencode attempt 2 started`. "
+                 "A line that counts means nothing ran. Run the full Step 1 command of `SKILL.md` again as the same attempt, context file included, with the flags `<run>` names. Run no cleanup and no reset, and write no new attempt line. Handle its exit under Step 2 of `SKILL.md`. Skip the rest of this step for that task.")
+        self.assertTrue(step4.startswith("4. " + guard + " For an opencode-marked task"), step4)
+        finding = t.split("These are finding records")[1].split("```")[1]
+        self.assertIn("  fix round 2 dispatched\n  Task <N>: stopped — secret guard\n", finding)
+        bullet = next(l for l in t.splitlines() if l.startswith("- On resume, run `python3 <abs>/scripts/opencode_implement.py list"))
+        self.assertIn("cleanup --run-dir <workspace>`. A `stopped — secret guard` line does not count as stopped here. If it exits neither 0 nor 4", bullet)
+
+    def test_guard_stop_ends_when_the_task_moves_on(self):
+        t = self.read("run-plan/references/resuming.md")
+        step4 = next(l for l in t.splitlines() if l.startswith("4. "))
+        before = step4.split("For an opencode-marked task")[0]
+        for s in ("OpenCode pid:", "complete", "fallback to sonnet", "opencode attempt <k> failed", "opencode attempt 2 started"):
+            self.assertIn(s, before)
 
     def test_stop_list_exempts_the_fallback_reset_and_cleans_up(self):
         stops = self.read("run-plan/SKILL.md").split("## Rulings, not stalls")[0]
