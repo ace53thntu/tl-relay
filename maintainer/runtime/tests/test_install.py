@@ -1,4 +1,5 @@
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -1171,6 +1172,331 @@ def run_clone(clone, home, *argv):
     with unittest.mock.patch.dict(os.environ, pinned(env), clear=True), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = sdlc.main(["install", "--home", str(home)] + list(argv))
     return code, out.getvalue(), err.getvalue()
+
+
+def guarded(tmp, modes, dirs=("claude-a",)):
+    tmp = pathlib.Path(tmp)
+    home = make(tmp, dirs)
+    lines = "".join('    "%s": %s\n' % (tmp / d, mode) for d, mode in modes.items())
+    with (home / "tl-relay.yaml").open("a") as fh:
+        fh.write("  secret_guard:\n" + lines)
+    return home
+
+
+def fragment_doc(name):
+    return json.loads((REPO / "maintainer" / "hooks" / name).read_text())
+
+
+def hook_commands(doc):
+    return [h["command"] for groups in doc.get("hooks", {}).values() for g in groups for h in g["hooks"]]
+
+
+def guard_commands():
+    return hook_commands(fragment_doc("guard-fragment.json"))
+
+
+def guard_names():
+    return [install._script(c) for c in guard_commands()]
+
+
+def guard_hooks_in(doc):
+    names = guard_names()
+    return [c for c in hook_commands(doc) if install._script(c) in names]
+
+
+def settings_changes(changes):
+    return {p: json.loads(new) for p, old, new in changes if p.name == "settings.json" and old != new}
+
+
+class SecretGuard(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.shell = str(REPO / "maintainer" / "hooks" / "secret-guard-shell.py")
+
+    def plan(self, home):
+        with unittest.mock.patch.dict(os.environ, pinned({"TL_RELAY_HOME": str(home), "TL_RELAY_REPO": str(REPO)}), clear=True):
+            return install.plan(REPO, home)
+
+    def install(self, home):
+        install.apply(self.plan(home))
+
+    def settings(self, name="claude-a"):
+        return json.loads((self.root / name / "settings.json").read_text())
+
+    def set_mode(self, home, old, new):
+        path = home / "tl-relay.yaml"
+        path.write_text(path.read_text().replace(": %s\n" % old, ": %s\n" % new))
+
+    def test_guard_script_is_identified_behind_the_isolated_flag(self):
+        self.assertTrue(any(" -I '" in c for c in guard_commands()))
+        self.assertEqual(sorted(guard_names()), ["require-secret-guard.sh", "secret-guard-files.py"])
+        rendered = json.loads(install.render(json.dumps(fragment_doc("guard-fragment.json")), REPO, self.root))
+        stale = "TL_RELAY_HOME='/old' /usr/bin/python3 -I '/old/maintainer/hooks/secret-guard-files.py'"
+        other = "/usr/bin/python3 '/elsewhere/bin/secret-guard-files.py'"
+        live = {"hooks": {"PreToolUse": [{"matcher": "Read|Edit|Write|NotebookEdit|Grep", "hooks": [
+            {"type": "command", "command": stale}, {"type": "command", "command": other}]}]}}
+        found = [c for c in hook_commands(install.merge_settings(live, rendered)) if "secret-guard-files.py" in c]
+        self.assertEqual(len(found), 2)
+        self.assertNotIn(stale, found)
+        self.assertIn(other, found)
+
+    def test_no_secret_guard_key_changes_no_settings_file(self):
+        home = make(self.tmp.name)
+        changes = self.plan(home)
+        changed = settings_changes(changes)
+        self.assertEqual(sorted(changed), sorted([self.root / "claude-a" / "settings.json", self.root.resolve() / "work" / ".claude" / "settings.json"]))
+        for doc in changed.values():
+            self.assertEqual(guard_hooks_in(doc), [])
+            self.assertNotIn("CLAUDE_CODE_SHELL_PREFIX", doc.get("env", {}))
+            self.assertNotIn("TL_RELAY_GUARD_MODE", doc.get("env", {}))
+        env = [new for p, old, new in changes if p.name == "env.sh"][0]
+        self.assertIn("export TL_RELAY_GUARD_SETTINGS=''\n", env)
+        self.assertIn("export TL_RELAY_GUARD_FRAGMENT='%s'\n" % (home.resolve() / "hooks" / "guard-fragment.json"), env)
+        self.assertEqual([p for p, old, new in changes if "canary" in str(p)], [])
+
+    def test_secret_guard_deny_sets_env_and_hooks(self):
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        (self.root / "claude-a").mkdir()
+        (self.root / "claude-a" / "settings.json").write_text('{"env": {"KEEP": "1"}}')
+        self.install(home)
+        doc = self.settings()
+        self.assertEqual(doc["env"], {"KEEP": "1", "TL_RELAY_HOME": str(home.resolve()), "CLAUDE_CODE_SHELL_PREFIX": self.shell,
+                                      "TL_RELAY_GUARD_MODE": "deny"})
+        self.assertEqual(sorted(install._script(c) for c in guard_hooks_in(doc)), sorted(guard_names()))
+        self.assertIn("export TL_RELAY_GUARD_SETTINGS='%s'\n" % (self.root / "claude-a" / "settings.json"), (home / "env.sh").read_text())
+        self.assertEqual([p for p, old, new in self.plan(home) if old != new], [])
+
+    def test_secret_guard_only_profile_gets_no_other_hook(self):
+        home = guarded(self.tmp.name, {"claude-b": "log"})
+        self.install(home)
+        doc = self.settings("claude-b")
+        self.assertEqual(sorted(install._script(c) for c in hook_commands(doc)), sorted(guard_names()))
+        self.assertEqual(doc["env"]["TL_RELAY_GUARD_MODE"], "log")
+        self.assertEqual(doc["env"]["TL_RELAY_HOME"], str(home.resolve()))
+        user = [install._script(c) for c in hook_commands(fragment_doc("user-fragment.json"))]
+        self.assertEqual([c for c in hook_commands(doc) if install._script(c) in user], [])
+        self.assertIn(str(self.root / "claude-b" / "settings.json"), (home / "env.sh").read_text())
+
+    def test_profile_in_both_lists_gets_one_change(self):
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        changes = [(p, new) for p, old, new in self.plan(home) if p == self.root / "claude-a" / "settings.json"]
+        self.assertEqual(len(changes), 1)
+        names = [install._script(c) for c in hook_commands(json.loads(changes[0][1]))]
+        for name in guard_names() + [install._script(c) for c in hook_commands(fragment_doc("user-fragment.json"))]:
+            self.assertIn(name, names)
+
+    def test_mode_change_replaces_the_mode(self):
+        home = guarded(self.tmp.name, {"claude-a": "log"})
+        self.install(home)
+        self.assertEqual(self.settings()["env"]["TL_RELAY_GUARD_MODE"], "log")
+        self.set_mode(home, "log", "deny")
+        self.install(home)
+        doc = self.settings()
+        self.assertEqual(doc["env"]["TL_RELAY_GUARD_MODE"], "deny")
+        self.assertEqual(len(guard_hooks_in(doc)), len(guard_names()))
+
+    def test_remove_takes_out_env_and_hooks(self):
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        self.install(home)
+        doc = self.settings()
+        doc["env"]["KEEP"] = "1"
+        doc["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": "echo mine"}]}]
+        (self.root / "claude-a" / "settings.json").write_text(json.dumps(doc))
+        self.set_mode(home, "deny", "remove")
+        self.install(home)
+        doc = self.settings()
+        self.assertEqual(guard_hooks_in(doc), [])
+        self.assertNotIn("CLAUDE_CODE_SHELL_PREFIX", doc["env"])
+        self.assertNotIn("TL_RELAY_GUARD_MODE", doc["env"])
+        self.assertEqual(doc["env"]["KEEP"], "1")
+        self.assertEqual(doc["hooks"]["Stop"][0]["hooks"][0]["command"], "echo mine")
+        self.assertIn("export TL_RELAY_GUARD_SETTINGS=''\n", (home / "env.sh").read_text())
+
+    def test_remove_with_no_settings_file_makes_no_file(self):
+        home = guarded(self.tmp.name, {"claude-b": "remove"})
+        self.install(home)
+        self.assertFalse((self.root / "claude-b").exists())
+
+    def test_remove_outside_the_config_dirs_leaves_other_settings_alone(self):
+        home = guarded(self.tmp.name, {"claude-b": "remove"})
+        (self.root / "claude-b").mkdir()
+        original = '{"env": {"KEEP": "1"}}'
+        (self.root / "claude-b" / "settings.json").write_text(original)
+        self.install(home)
+        self.assertEqual((self.root / "claude-b" / "settings.json").read_text(), original)
+
+    def test_foreign_shell_prefix_is_refused(self):
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        (self.root / "claude-a").mkdir()
+        path = self.root / "claude-a" / "settings.json"
+        foreign = '{"env": {"CLAUDE_CODE_SHELL_PREFIX": "/other/wrapper"}}'
+        path.write_text(foreign)
+        with self.assertRaises(install.InstallError) as ctx:
+            self.plan(home)
+        self.assertIn(str(path), str(ctx.exception))
+        self.assertEqual(path.read_text(), foreign)
+        self.set_mode(home, "deny", "remove")
+        self.install(home)
+        self.assertEqual(self.settings()["env"]["CLAUDE_CODE_SHELL_PREFIX"], "/other/wrapper")
+
+    def test_secret_guard_rejects_bad_values(self):
+        home = make(self.tmp.name)
+        base = (home / "tl-relay.yaml").read_text()
+        for label, extra in (("list", "  secret_guard: [deny]\n"),
+                             ("mode", '  secret_guard:\n    "%s": on\n' % (self.root / "claude-a")),
+                             ("relative", "  secret_guard:\n    claude-a: deny\n")):
+            with self.subTest(label):
+                (home / "tl-relay.yaml").write_text(base + extra)
+                with self.assertRaises(install.InstallError) as ctx:
+                    self.plan(home)
+                self.assertIn("install.secret_guard", str(ctx.exception))
+
+    def test_quoted_mode_outside_the_list_is_rejected(self):
+        home = make(self.tmp.name)
+        with (home / "tl-relay.yaml").open("a") as fh:
+            fh.write('  secret_guard:\n    "%s": "on"\n' % (self.root / "claude-a"))
+        with self.assertRaises(install.InstallError) as ctx:
+            self.plan(home)
+        self.assertIn("use log, deny or remove", str(ctx.exception))
+
+    def test_own_prefix_from_another_checkout_is_replaced_or_removed(self):
+        other = "/other/checkout/maintainer/hooks/secret-guard-shell.py"
+        for mode in ("log", "deny", "remove"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                home = guarded(tmp, {"claude-a": mode})
+                path = pathlib.Path(tmp) / "claude-a" / "settings.json"
+                path.parent.mkdir()
+                path.write_text(json.dumps({"env": {"CLAUDE_CODE_SHELL_PREFIX": other, "TL_RELAY_GUARD_MODE": "log"}}))
+                with unittest.mock.patch.dict(os.environ, pinned({"TL_RELAY_HOME": str(home), "TL_RELAY_REPO": str(REPO)}), clear=True):
+                    install.apply(install.plan(REPO, home))
+                env = json.loads(path.read_text())["env"]
+                if mode == "remove":
+                    self.assertNotIn("CLAUDE_CODE_SHELL_PREFIX", env)
+                    self.assertNotIn("TL_RELAY_GUARD_MODE", env)
+                else:
+                    self.assertEqual(env["CLAUDE_CODE_SHELL_PREFIX"], self.shell)
+                    self.assertEqual(env["TL_RELAY_GUARD_MODE"], mode)
+
+    def test_foreign_prefix_error_names_the_key_not_the_value(self):
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        (self.root / "claude-a").mkdir()
+        (self.root / "claude-a" / "settings.json").write_text('{"env": {"CLAUDE_CODE_SHELL_PREFIX": "/opt/FAKE_VALUE/wrapper"}}')
+        with self.assertRaises(install.InstallError) as ctx:
+            self.plan(home)
+        self.assertIn("CLAUDE_CODE_SHELL_PREFIX", str(ctx.exception))
+        self.assertNotIn("FAKE_VALUE", str(ctx.exception))
+
+    def test_a_symlinked_secret_guard_directory_gets_one_change_with_both_fragments(self):
+        home = guarded(self.tmp.name, {"link": "deny"})
+        (self.root / "claude-a").mkdir()
+        os.symlink(self.root / "claude-a", self.root / "link")
+        changes = [(p, new) for p, old, new in self.plan(home) if p.name == "settings.json" and p.parent.name in ("claude-a", "link")]
+        self.assertEqual(len(changes), 1)
+        names = [install._script(c) for c in hook_commands(json.loads(changes[0][1]))]
+        for name in guard_names() + [install._script(c) for c in hook_commands(fragment_doc("user-fragment.json"))]:
+            self.assertIn(name, names)
+
+    def test_project_directory_with_remove_keeps_the_project_fragment(self):
+        project = self.root / "work" / ".claude"
+        home = guarded(self.tmp.name, {str(project): "deny"})
+        self.install(home)
+        project_names = [install._script(c) for c in hook_commands(fragment_doc("settings-fragment.json"))]
+        stale = json.loads((project / "settings.json").read_text())
+        for groups in stale["hooks"].values():
+            for group in groups:
+                group["hooks"] = [h for h in group["hooks"] if install._script(h["command"]) not in project_names]
+        (project / "settings.json").write_text(json.dumps(stale))
+        self.set_mode(home, "deny", "remove")
+        self.install(home)
+        doc = json.loads((project / "settings.json").read_text())
+        self.assertEqual(guard_hooks_in(doc), [])
+        self.assertNotIn("TL_RELAY_GUARD_MODE", doc.get("env", {}))
+        for name in project_names:
+            self.assertIn(name, [install._script(c) for c in hook_commands(doc)])
+        self.assertIn("export TL_RELAY_GUARD_SETTINGS=''\n", (home / "env.sh").read_text())
+
+    def test_project_directory_with_remove_never_gets_the_home_key(self):
+        (self.root / "work").mkdir()
+        (self.root / "work" / ".claude").mkdir()
+        os.symlink(self.root / "work" / ".claude", self.root / "alias")
+        for spelling in (self.root / "work" / ".claude", self.root / "alias"):
+            with self.subTest(spelling=spelling.name):
+                home = guarded(self.tmp.name, {str(spelling): "remove"})
+                changes = [new for p, old, new in self.plan(home) if p.name == "settings.json" and p.parent in (spelling, self.root.resolve() / "work" / ".claude")]
+                self.assertTrue(changes)
+                for new in changes:
+                    self.assertNotIn("TL_RELAY_HOME", json.loads(new).get("env", {}))
+
+    def test_chained_shell_prefix_is_foreign(self):
+        chained = "/opt/wrap /repo/maintainer/hooks/secret-guard-shell.py"
+        for mode in ("deny", "remove"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                home = guarded(tmp, {"claude-a": mode})
+                path = pathlib.Path(tmp) / "claude-a" / "settings.json"
+                path.parent.mkdir()
+                path.write_text(json.dumps({"env": {"CLAUDE_CODE_SHELL_PREFIX": chained}}))
+                with unittest.mock.patch.dict(os.environ, pinned({"TL_RELAY_HOME": str(home), "TL_RELAY_REPO": str(REPO)}), clear=True):
+                    if mode == "deny":
+                        with self.assertRaises(install.InstallError):
+                            install.plan(REPO, home)
+                    else:
+                        install.apply(install.plan(REPO, home))
+                        self.assertEqual(json.loads(path.read_text())["env"]["CLAUDE_CODE_SHELL_PREFIX"], chained)
+
+    def test_project_directory_with_deny_gets_one_change_with_both_fragments(self):
+        project = self.root / "work" / ".claude"
+        home = guarded(self.tmp.name, {str(project): "deny"})
+        changes = [(p, new) for p, old, new in self.plan(home) if p.name == "settings.json" and p.parent.name == ".claude"]
+        self.assertEqual(len(changes), 1)
+        doc = json.loads(changes[0][1])
+        names = [install._script(c) for c in hook_commands(doc)]
+        for name in guard_names() + [install._script(c) for c in hook_commands(fragment_doc("settings-fragment.json"))]:
+            self.assertIn(name, names)
+        self.assertEqual(doc["env"]["TL_RELAY_GUARD_MODE"], "deny")
+
+    def test_two_secret_guard_keys_for_one_directory_are_refused(self):
+        home = make(self.tmp.name)
+        with (home / "tl-relay.yaml").open("a") as fh:
+            fh.write('  secret_guard:\n    "%s": deny\n    "%s/": remove\n' % (self.root / "claude-a", self.root / "claude-a"))
+        with self.assertRaises(install.InstallError) as ctx:
+            self.plan(home)
+        self.assertIn("install.secret_guard", str(ctx.exception))
+        self.assertIn("same settings file", str(ctx.exception))
+
+    def test_secret_guard_refuses_a_repo_path_with_whitespace(self):
+        spaced = self.root / "tl relay"
+        shutil.copytree(REPO / "maintainer", spaced / "maintainer", ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        shutil.copytree(REPO / "skills" / "run-plan" / "scripts", spaced / "skills" / "run-plan" / "scripts")
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        with unittest.mock.patch.dict(os.environ, pinned({"TL_RELAY_HOME": str(home), "TL_RELAY_REPO": str(spaced)}), clear=True):
+            with self.assertRaises(install.InstallError) as ctx:
+                install.plan(spaced, home)
+        self.assertIn("whitespace", str(ctx.exception))
+
+    def test_install_writes_missing_canary_files(self):
+        spec = importlib.util.spec_from_file_location("guard_for_test", REPO / "skills" / "run-plan" / "scripts" / "secret_guard.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        paths = [p for p, old, new in self.plan(home)]
+        for relative in module.CANARY_FILES:
+            self.assertIn(home.resolve() / relative, paths)
+        self.install(home)
+        for relative, text in module.CANARY_FILES.items():
+            self.assertEqual((home / relative).read_text(), text)
+
+    def test_install_does_not_open_an_existing_canary(self):
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        canary = home / "secret-guard" / "canary" / ".env"
+        canary.parent.mkdir(parents=True)
+        canary.write_text("x")
+        canary.chmod(0)
+        self.addCleanup(canary.chmod, 0o600)
+        paths = [p for p, old, new in self.plan(home)]
+        self.assertNotIn(canary.resolve(), paths)
+        self.assertIn(home.resolve() / "secret-guard" / "canary" / "control.txt", paths)
 
 
 class GitHook(unittest.TestCase):

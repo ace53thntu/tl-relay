@@ -15,6 +15,8 @@ import unicodedata
 from typing import Iterator, Mapping, Sequence
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
+import secret_guard
 
 SECRET_PATTERNS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/.npmrc",
                    ".env", ".env.*", "*.pem", "*.key", ".npmrc")
@@ -630,12 +632,39 @@ def _print_error_events(stdout: str) -> None:
         print("\n".join(events), file=sys.stderr)
 
 
+class TrackedSecrets(Exception):
+    pass
+
+
+def guard_profile(worktree: str) -> str | None:
+    if not secret_guard.supported():
+        if sys.platform == "darwin":
+            raise secret_guard.GuardError("sandbox-exec is not available")
+        print("secret guard: not available on this platform", file=sys.stderr)
+        return None
+    home = os.path.expanduser("~")
+    if not os.path.isabs(home):
+        raise secret_guard.GuardError("home directory is not known")
+    tl_home = os.environ.get("TL_RELAY_HOME") or os.path.join(home, ".tl-relay")
+    settings = secret_guard.load_settings(tl_home)
+    secret_guard.self_check(home, tl_home)
+    tracked = secret_guard.tracked_protected(worktree, home, settings)
+    if tracked:
+        raise TrackedSecrets([os.path.relpath(path, worktree) for path in tracked])
+    return secret_guard.build_profile(home, readable=secret_guard.readable_files([worktree], home, settings),
+                                      temp=secret_guard.temp_roots(os.environ),
+                                      settings_path=os.path.join(tl_home, secret_guard.SETTINGS_FILE))
+
+
 def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
-                  progress: pathlib.Path) -> tuple[int | None, str | None, str, str]:
+                  progress: pathlib.Path, profile: str | None = None) -> tuple[int | None, str | None, str, str]:
     cmd = ["opencode", "run", "--standalone", "--auto", "--format", "json", "-m", args.model]
     if args.session:
         cmd += ["--session", args.session]
     cmd.append(message)
+    if profile is not None:
+        cmd = secret_guard.wrap(cmd, profile)
+        env = {**env, "npm_config_userconfig": "/dev/null"}
     lines: list[str] = []
     session = None
     with tempfile.TemporaryFile("w+", errors="replace") as err:
@@ -729,6 +758,14 @@ def main(argv: list[str]) -> int:
     if not allowed:
         print("repo is not in the allowlist and the affected repos", file=sys.stderr)
         return 5
+    try:
+        profile = guard_profile(args.worktree)
+    except TrackedSecrets as exc:
+        print("\n".join(f"tracked protected file: {path}" for path in exc.args[0]), file=sys.stderr)
+        return 8
+    except secret_guard.GuardError as exc:
+        print(f"secret guard: {exc}", file=sys.stderr)
+        return 9
     run_dir = pathlib.Path(args.run_dir)
     try:
         config = build_config(args.model, pathlib.Path(args.brief), pathlib.Path(args.report))
@@ -747,7 +784,7 @@ def main(argv: list[str]) -> int:
     (config_dir / "opencode.json").write_text(json.dumps(config, indent=2))
     env = build_env(os.environ, config_dir)
 
-    code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md")
+    code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md", profile)
     if code != 0 or not session:
         if code == 0:
             print("opencode printed no session id", file=sys.stderr)

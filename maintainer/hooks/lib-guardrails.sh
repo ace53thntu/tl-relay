@@ -2,11 +2,13 @@
 # `sdlc.py install` writes $TL_RELAY_HOME/env.sh. A variable already set in the
 # environment wins, even when empty. env.sh is read once, in a subshell.
 # TL_RELAY_USER_SETTINGS is colon-separated, one entry per Claude Code config directory.
+# TL_RELAY_GUARD_SETTINGS is colon-separated too. Both guard variables may be unset.
 _lg_vars="ROOT USER_FRAGMENT FRAGMENT USER_SETTINGS SETTINGS"
-readonly _lg_vars
+_lg_opt="GUARD_FRAGMENT GUARD_SETTINGS"
+readonly _lg_vars _lg_opt
 _lg_env=
 _lg_env_failed=
-for _lg_v in $_lg_vars; do eval "_lg_n_$_lg_v="; done
+for _lg_v in $_lg_vars $_lg_opt; do eval "_lg_n_$_lg_v="; done
 if [ -n "${TL_RELAY_HOME:-}" ] && [ -f "$TL_RELAY_HOME/env.sh" ]; then
   _lg_env=$(. "$TL_RELAY_HOME/env.sh" >/dev/null 2>&1 || exit 1
     trap - EXIT
@@ -22,12 +24,12 @@ if [ -n "${TL_RELAY_HOME:-}" ] && [ -f "$TL_RELAY_HOME/env.sh" ]; then
       done
       printf "'%s%s'" "$_lq_r" "$_lq_s"
     }
-    for _lg_v in $_lg_vars; do
+    for _lg_v in $_lg_vars $_lg_opt; do
       eval "printf '_lg_n_%s=%s\\n' \$_lg_v \"\$(_lg_quote \"\${TL_RELAY_$_lg_v:-}\")\""
     done) || { _lg_env= _lg_env_failed=$TL_RELAY_HOME/env.sh; }
   eval "$_lg_env"
 fi
-for _lg_v in $_lg_vars; do
+for _lg_v in $_lg_vars $_lg_opt; do
   eval "[ \"\${TL_RELAY_$_lg_v+x}\" = x ]" && continue
   eval "TL_RELAY_$_lg_v=\$_lg_n_$_lg_v"
 done
@@ -52,6 +54,20 @@ _compare_pair() {
   [ -z "$_cp_found" ] && return 0
   printf '%s\n' "$_cp_found"
   return 1
+}
+
+# guarded settings file -> problem lines on stdout. Names the file, never a value in it.
+_check_shell_prefix() {
+  _sp_v=$(jq -r '(.env // {}) | if type == "object" then (.CLAUDE_CODE_SHELL_PREFIX // "") else "" end | if type == "string" then . else "" end' "$1" 2>/dev/null) || return 0
+  case "$_sp_v" in
+    ("") printf 'env.CLAUDE_CODE_SHELL_PREFIX is not set in %s\n' "$1"; return 1 ;;
+  esac
+  case "${_sp_v##*/}" in
+    (secret-guard-shell.py) ;;
+    (*) printf 'env.CLAUDE_CODE_SHELL_PREFIX in %s is not the secret guard shell\n' "$1"; return 1 ;;
+  esac
+  [ -f "$_sp_v" ] || { printf 'env.CLAUDE_CODE_SHELL_PREFIX in %s names a script that does not exist\n' "$1"; return 1; }
+  return 0
 }
 
 # project dir -> problem lines on stdout. 0 clean, 1 otherwise.
@@ -84,6 +100,24 @@ guardrail_problems() {
   done
   IFS=$_gp_ifs
   [ "$_gp_n" -gt 0 ] || { printf 'no user settings file to compare\n'; _gp_rc=1; }
+
+  if [ -n "$TL_RELAY_GUARD_SETTINGS" ]; then
+    if [ -z "$TL_RELAY_GUARD_FRAGMENT" ]; then
+      printf 'TL_RELAY_GUARD_FRAGMENT is unset; run sdlc.py install\n'
+      _gp_rc=1
+    elif [ ! -r "$TL_RELAY_GUARD_FRAGMENT" ] || [ ! -f "$TL_RELAY_GUARD_FRAGMENT" ]; then
+      printf 'guard fragment %s is missing or unreadable; run sdlc.py install\n' "$TL_RELAY_GUARD_FRAGMENT"
+      _gp_rc=1
+    else
+      IFS=:
+      for _gp_f in $TL_RELAY_GUARD_SETTINGS; do
+        IFS=$_gp_ifs
+        _compare_pair "$TL_RELAY_GUARD_FRAGMENT" "$_gp_f" || _gp_rc=1
+        _check_shell_prefix "$_gp_f" || _gp_rc=1
+      done
+      IFS=$_gp_ifs
+    fi
+  fi
 
   # Project hooks are only supposed to be registered at the root. Claude Code
   # reads project settings from the session's own working directory and does not

@@ -217,6 +217,8 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 | OpenCode exit 3 | Model mismatch or export failure. Write `Task <N>: opencode attempt <k> failed — model check failed (exit 3)`, then follow the full fallback procedure in handling-reports.md at once |
 | OpenCode exit 4 | OpenCode failed or returned no status. One failed attempt; see handling-reports.md |
 | OpenCode exit 5 | Repo not allowed. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup since nothing ran, then dispatch Sonnet |
+| OpenCode exit 8 | The worktree tracks a protected file, so the secret guard refuses it. Nothing ran. Before an attempt started, write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup, then dispatch Sonnet. After an attempt started, treat it as exit 2 after an attempt started |
+| OpenCode exit 9 | The secret guard does not work. Nothing ran. Write `Task <N>: stopped — secret guard (exit 9; <run>)`, quote stderr, then stop and ask the operator under condition 2. `<run>` is `first run`, or the `--session` and `--message-file` flags the command carried. Dispatch no other implementer, because Sonnet can run without any guard. Once the guard works, rerun per handling-reports.md |
 | A question, before starting or mid-task | Let the implementer resume only once its question has a complete, plain answer and the context it was missing |
 
 The `BASE` in that command is the commit captured before dispatch.

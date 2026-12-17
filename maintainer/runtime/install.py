@@ -1,6 +1,7 @@
 """Registers the hooks: renders the fragment templates and merges them into the Claude Code settings files."""
 import difflib
 import errno
+import importlib.util
 import json
 import os
 import pathlib
@@ -14,6 +15,11 @@ import threading
 from runtime import config
 
 FRAGMENTS = ("settings-fragment.json", "user-fragment.json")
+GUARD_FRAGMENT = "guard-fragment.json"
+GUARD_MODES = ("log", "deny", "remove")
+GUARD_SHELL_PREFIX = "CLAUDE_CODE_SHELL_PREFIX"
+GUARD_MODE_VAR = "TL_RELAY_GUARD_MODE"
+GUARD_SHELL_SUFFIX = "/maintainer/hooks/secret-guard-shell.py"
 SCRIPT = re.compile(r"'([^']+)'$")
 RETIRED = ("block-test-edit.sh", "warn-out-of-scope.sh", "validate-evidence.sh")
 HOOK_MARKER = "# tl-relay pre-push hook"
@@ -134,20 +140,35 @@ def _root(cfg, home):
     return path
 
 
+def _config_dir(d, label):
+    path = _expand(d, label, resolve=False)
+    if not d or not path.is_absolute():
+        raise InstallError("%s: %s must be an absolute path" % (label, json.dumps(d)))
+    if ":" in str(path) or re.search(r"[\r\n]", str(path)):
+        raise InstallError('%s: %s must not contain ":" or a newline' % (label, json.dumps(d)))
+    return path
+
+
 def _config_dirs(cfg, home):
     dirs = _block(cfg, "install", home).get("claude_config_dirs")
     if dirs is None:
         dirs = []
     if not isinstance(dirs, list) or not all(isinstance(d, str) for d in dirs):
         raise InstallError("install.claude_config_dirs must be a list of paths")
+    return [_config_dir(d, "install.claude_config_dirs") for d in dirs or ["~/.claude"]]
+
+
+def _guard_profiles(cfg, home):
+    value = _block(cfg, "install", home).get("secret_guard")
+    if value is None:
+        return []
+    if not isinstance(value, dict) or not all(isinstance(d, str) and isinstance(m, str) for d, m in value.items()):
+        raise InstallError("install.secret_guard must map a config directory to log, deny or remove")
     out = []
-    for d in dirs or ["~/.claude"]:
-        path = _expand(d, "install.claude_config_dirs", resolve=False)
-        if not d or not path.is_absolute():
-            raise InstallError("install.claude_config_dirs: %s must be an absolute path" % json.dumps(d))
-        if ":" in str(path) or re.search(r"[\r\n]", str(path)):
-            raise InstallError('install.claude_config_dirs: %s must not contain ":" or a newline' % json.dumps(d))
-        out.append(path)
+    for d, mode in value.items():
+        if mode not in GUARD_MODES:
+            raise InstallError("install.secret_guard: %s is %s; use log, deny or remove" % (json.dumps(d), json.dumps(mode)))
+        out.append((_config_dir(d, "install.secret_guard"), mode))
     return out
 
 
@@ -164,6 +185,8 @@ def env_text(cfg, repo, home):
         ("TL_RELAY_FRAGMENT", home / "hooks" / "settings-fragment.json"),
         ("TL_RELAY_USER_SETTINGS", ":".join(str(d / "settings.json") for d in _config_dirs(cfg, home))),
         ("TL_RELAY_SETTINGS", root / ".claude" / "settings.json"),
+        ("TL_RELAY_GUARD_FRAGMENT", home / "hooks" / GUARD_FRAGMENT),
+        ("TL_RELAY_GUARD_SETTINGS", ":".join(str(d / "settings.json") for d, mode in _guard_profiles(cfg, home) if mode != "remove")),
     )
     return "".join("export %s=%s\n" % (name, _quote(value)) for name, value in values)
 
@@ -261,7 +284,52 @@ def check_local_home(path, home):
             raise InstallError("%s: env.%s is %s; delete the key, install does not edit this file" % (path, key, json.dumps(env[key])))
 
 
-def _merged(path, fragment, home=None, home_given=False, project=False):
+def _guard_script_names(fragment):
+    return [_script(h.get("command")) for groups in (fragment.get("hooks") or {}).values() for g in groups for h in g.get("hooks", [])]
+
+
+def _is_guard_hook(hook, names):
+    name = _script(hook.get("command"))
+    return bool(name) and name in names and SCRIPT.search(hook["command"]).group(1).endswith("/hooks/" + name)
+
+
+def _own_prefix(value):
+    return isinstance(value, str) and value.endswith(GUARD_SHELL_SUFFIX) and not re.search(r"\s", value)
+
+
+def _with_guard(doc, path, mode, shell, names):
+    env = doc.get("env")
+    if env is None:
+        env = {}
+    if not isinstance(env, dict):
+        raise InstallError("%s: expected an object under env" % path)
+    out = {k: v for k, v in doc.items() if k != "env"}
+    if mode == "remove":
+        events = {}
+        for event, groups in doc.get("hooks", {}).items():
+            kept_groups = []
+            for group in groups:
+                if "hooks" not in group:
+                    kept_groups.append(group)
+                    continue
+                hooks = [h for h in group["hooks"] if not _is_guard_hook(h, names)]
+                if hooks:
+                    kept_groups.append(dict(group, hooks=hooks))
+            if kept_groups:
+                events[event] = kept_groups
+        if "hooks" in doc:
+            out["hooks"] = events
+        kept = {k: v for k, v in env.items() if k != GUARD_MODE_VAR and not (k == GUARD_SHELL_PREFIX and _own_prefix(v))}
+    else:
+        if GUARD_SHELL_PREFIX in env and not _own_prefix(env[GUARD_SHELL_PREFIX]):
+            raise InstallError("%s: env.%s holds another command; install will not replace it" % (path, GUARD_SHELL_PREFIX))
+        kept = dict(env, **{GUARD_SHELL_PREFIX: shell, GUARD_MODE_VAR: mode})
+    if kept or "env" in doc:
+        out["env"] = kept
+    return out
+
+
+def _load(path):
     old = _read(path)
     try:
         live = json.loads(old) if old.strip() else {}
@@ -275,10 +343,38 @@ def _merged(path, fragment, home=None, home_given=False, project=False):
             for g in groups)
         if not ok:
             raise InstallError("%s: expected a list of hook groups under hooks.%s" % (path, event))
+    return old, live
+
+
+def _merged(path, fragment, home=None, home_given=False, project=False, guard=None):
+    old, live = _load(path)
     merged = merge_settings(live, fragment)
+    if guard:
+        merged = _with_guard(merged, path, *guard)
     if home is not None:
         merged = (without_stale_home if project else with_home_env)(merged, path, home, home_given)
     return old, _dump(merged)
+
+
+def _unguarded(path, shell, names):
+    old, live = _load(path)
+    if not old.strip():
+        return None
+    out = _with_guard(live, path, "remove", shell, names)
+    if out == live:
+        return None
+    return old, _dump(out)
+
+
+def _canary_files(repo):
+    path = repo / "skills" / "run-plan" / "scripts" / "secret_guard.py"
+    spec = importlib.util.spec_from_file_location("tl_relay_secret_guard", str(path))
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except (OSError, SyntaxError) as exc:
+        raise InstallError("%s: %s" % (path, exc))
+    return module.CANARY_FILES
 
 
 def _template(path):
@@ -330,7 +426,9 @@ def plan(repo, home, home_given=False):
     cfg = config.load(repo, home)
     root = _root(cfg, home)
     check_local_home(root / ".claude" / "settings.local.json", home)
-    rendered = {name: render(_template(repo / "maintainer" / "hooks" / name), repo, home) for name in FRAGMENTS}
+    modes = dict(_guard_profiles(cfg, home))
+    wanted = FRAGMENTS + ((GUARD_FRAGMENT,) if modes else ())
+    rendered = {name: render(_template(repo / "maintainer" / "hooks" / name), repo, home) for name in wanted}
     out = [(home / "hooks" / name, _read(home / "hooks" / name), text) for name, text in rendered.items()]
     out.append((home / "env.sh", _read(home / "env.sh"), env_text(cfg, repo, home)))
     fragments = {}
@@ -342,12 +440,42 @@ def plan(repo, home, home_given=False):
     user = fragments["user-fragment.json"]
     project = root / ".claude" / "settings.json"
     shared = False
-    for d in _config_dirs(cfg, home):
-        fragment = user
+    dirs = _config_dirs(cfg, home)
+    guard_fragment = fragments.get(GUARD_FRAGMENT, {})
+    names = _guard_script_names(guard_fragment)
+    shell = str(repo) + GUARD_SHELL_SUFFIX
+    guards = _guard_profiles(cfg, home)
+    for i, (first, _) in enumerate(guards):
+        for second, _ in guards[i + 1:]:
+            if _same_settings(first / "settings.json", second / "settings.json"):
+                raise InstallError("install.secret_guard: %s and %s use the same settings file" % (json.dumps(str(first)), json.dumps(str(second))))
+
+    def mode_of(d):
+        return next((m for g, m in guards if _same_settings(d / "settings.json", g / "settings.json")), None)
+
+    active = [d for d, mode in modes.items() if mode != "remove"]
+    if active:
+        if re.search(r"\s", shell):
+            raise InstallError("repo: %s contains whitespace; the shell prefix cannot hold it" % json.dumps(str(repo)))
+        for relative, text in _canary_files(repo).items():
+            if not os.path.lexists(home / relative):
+                out.append((home / relative, "", text))
+    extra = [g for g, _ in guards if not any(_same_settings(d / "settings.json", g / "settings.json") for d in dirs)]
+    for d in dirs + extra:
+        mode = mode_of(d)
+        if mode == "remove" and d not in dirs and not _same_settings(d / "settings.json", project):
+            change = _unguarded(d / "settings.json", shell, names)
+            if change:
+                out.append((d / "settings.json",) + change)
+            continue
+        fragment = user if d in dirs else {}
         if _same_settings(d / "settings.json", project):
-            fragment = merge_settings(user, fragments["settings-fragment.json"])
+            fragment = merge_settings(fragment, fragments["settings-fragment.json"])
             shared = True
-        out.append((d / "settings.json",) + _merged(d / "settings.json", fragment, home, home_given))
+        if mode in ("log", "deny"):
+            fragment = merge_settings(fragment, guard_fragment)
+        guard = (mode, shell, names) if mode else None
+        out.append((d / "settings.json",) + _merged(d / "settings.json", fragment, home, home_given, project=mode == "remove" and d not in dirs, guard=guard))
     if not shared:
         out.append((project,) + _merged(project, fragments["settings-fragment.json"], home, home_given, project=True))
     for path, _, new in out:

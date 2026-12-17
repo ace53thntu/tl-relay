@@ -22,10 +22,14 @@ fi
 # enforcer cannot know it exists.
 for conf in "${HOME:-/nonexistent}"/.claude*/settings.json; do
   [ -f "$conf" ] || continue
-  case ":${TL_RELAY_USER_SETTINGS:-}:" in
-    (*":$conf:"*) ;;
-    (*) printf 'tl-relay: %s is a user settings file the enforcer does not compare. Add its directory to install.claude_config_dirs and rerun sdlc.py install.\n' "$conf" ;;
-  esac
+  known=
+  _ifs=$IFS
+  IFS=:
+  for listed in ${TL_RELAY_USER_SETTINGS:-} ${TL_RELAY_GUARD_SETTINGS:-}; do
+    [ "$conf" -ef "$listed" ] && known=1
+  done
+  IFS=$_ifs
+  [ -n "$known" ] || printf 'tl-relay: %s is a user settings file the enforcer does not compare. Add its directory to install.claude_config_dirs and rerun sdlc.py install.\n' "$conf"
 done
 
 MEMORY=${TL_RELAY_MEMORY:-${HOME:-/nonexistent}/.claude/projects/$(printf %s "${TL_RELAY_ROOT:-}" | tr -c 'A-Za-z0-9' -)/memory/MEMORY.md}
@@ -38,7 +42,7 @@ fi
 # this script would otherwise re-enter run.sh without bound.
 TESTS=${TL_RELAY_TESTS:-$(dirname "$0")/tests/run.sh}
 if [ -z "${TL_RELAY_IN_TESTS:-}" ] && [ -f "$TESTS" ]; then
-  if ! sh "$TESTS" >/dev/null 2>&1; then
+  if ! TL_RELAY_QUICK=1 sh "$TESTS" >/dev/null 2>&1; then
     printf 'tl-relay: the hook test suite is failing. Run: sh %s\n' "$TESTS"
   fi
 fi

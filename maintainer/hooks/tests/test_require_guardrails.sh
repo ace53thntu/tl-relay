@@ -20,6 +20,19 @@ jq '.hooks.Stop = [{"matcher":"Bash"}]' "$TMP/usettings.json" > "$TMP/nohooks.js
 printf '{"hooks":{}}\n' > "$TMP/empty.json"
 printf 'not json\n'     > "$TMP/corrupt.json"
 
+SHELLDIR="$TMP/guard/maintainer/hooks"
+mkdir -p "$SHELLDIR"
+printf '#!/bin/sh\nexit 0\n' > "$SHELLDIR/secret-guard-shell.py"; printf '#!/bin/sh\nexit 0\n' > "$TMP/g.sh"; printf '#!/bin/sh\nexit 0\n' > "$TMP/gf.py"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"TL_RELAY_HOME=%s/home-dir%s /bin/sh %s%s%s"}]},{"matcher":"Read|Edit","hooks":[{"type":"command","command":"/usr/bin/python3 -I %s%s%s"}]}]}}\n' "'" "'" "'" "$TMP/g.sh" "'" "'" "$TMP/gf.py" "'" > "$TMP/gfrag.json"
+jq --arg p "$SHELLDIR/secret-guard-shell.py" '. + {env:{CLAUDE_CODE_SHELL_PREFIX:$p,TL_RELAY_GUARD_MODE:"deny"}}' "$TMP/gfrag.json" > "$TMP/gsettings.json"
+jq 'del(.hooks.PreToolUse[0])' "$TMP/gsettings.json" > "$TMP/glost.json"
+jq 'del(.env)' "$TMP/gsettings.json" > "$TMP/gnoprefix.json"
+jq '.env.CLAUDE_CODE_SHELL_PREFIX = "WRONG_PREFIX_VALUE/other.py"' "$TMP/gsettings.json" > "$TMP/gwrongprefix.json"
+jq --arg p "$TMP/guard/gone/secret-guard-shell.py" '.env.CLAUDE_CODE_SHELL_PREFIX = $p' "$TMP/gsettings.json" > "$TMP/gghostprefix.json"
+sed 's/python3 -I /python3 /' "$TMP/gsettings.json" > "$TMP/gnoi.json"
+jq -s '{hooks: {PreToolUse: (.[0].hooks.PreToolUse + .[1].hooks.PreToolUse)}, env: .[1].env}' "$TMP/usettings.json" "$TMP/gsettings.json" > "$TMP/both.json"
+ln -s "$TMP/both.json" "$TMP/bothlink.json"
+
 ROOT=$(cd "$TMP" && pwd -P)/root
 mkdir "$ROOT"
 # CLAUDE_PROJECT_DIR is cleared so the payload's cwd decides, as in a session
@@ -29,7 +42,8 @@ call() { # tool, cwd, user-settings-list, user-fragment, project-settings
   | CLAUDE_PROJECT_DIR="${PROJECT_DIR:-}" \
     TL_RELAY_ROOT="$ROOT" TL_RELAY_COMPARE="$(dirname "$0")/../compare.jq" \
     TL_RELAY_USER_FRAGMENT="${4:-$TMP/ufrag.json}" TL_RELAY_FRAGMENT="$TMP/pfrag.json" \
-    TL_RELAY_USER_SETTINGS="$3" TL_RELAY_SETTINGS="${5:-$TMP/psettings.json}" sh "$H" 2>/dev/null
+    TL_RELAY_USER_SETTINGS="$3" TL_RELAY_SETTINGS="${5:-$TMP/psettings.json}" \
+    TL_RELAY_GUARD_FRAGMENT="${GF:-$TMP/gfrag.json}" TL_RELAY_GUARD_SETTINGS="${GS:-}" sh "$H" 2>/dev/null
   echo $? > "$TMP/rc"
 }
 allows() { [ "$(dec "$1")" != "deny" ] && [ "$(cat "$TMP/rc")" = 0 ]; }
@@ -101,10 +115,60 @@ done
 o=$(call Bash "$ROOT" "$TMP/empty.json")
 printf '%s' "$o" | jq -e . >/dev/null 2>&1 && ok "deny output is valid JSON" || bad "invalid JSON lets the tool proceed"
 
+o=$(call Bash "$ROOT" "$TMP/usettings.json")
+allows "$o" && ok "allows when no profile is guarded" || bad "denied: $(rsn "$o")"
+
+o=$(GF="$TMP/nope.json" call Bash "$ROOT" "$TMP/usettings.json")
+allows "$o" && ok "never reads the guard fragment when no profile is guarded" || bad "denied: $(rsn "$o")"
+
+o=$(GS="$TMP/gsettings.json" call Bash "$ROOT" "$TMP/usettings.json")
+allows "$o" && ok "allows when every guarded profile is registered" || bad "denied: $(rsn "$o")"
+
+o=$(GS="$TMP/gsettings.json:$TMP/gsettings.json" call Bash "$ROOT" "$TMP/usettings.json")
+allows "$o" && ok "allows two guarded profiles that are both registered" || bad "denied: $(rsn "$o")"
+
+o=$(GS="$TMP/glost.json" call Bash "$ROOT" "$TMP/usettings.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "glost.json" && printf '%s' "$(rsn "$o")" | grep -qF "g.sh"; } && ok "denies and names the guarded profile that lost a guard hook" || bad "lost guard hook passed: $(rsn "$o")"
+
+o=$(GS="$TMP/gnoi.json" call Bash "$ROOT" "$TMP/usettings.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "gnoi.json"; } && ok "denies a file-hook command that lost the -I flag" || bad "command without -I passed: $(rsn "$o")"
+
+o=$(GS="$TMP/gnoprefix.json" call Bash "$ROOT" "$TMP/usettings.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "gnoprefix.json" && printf '%s' "$(rsn "$o")" | grep -qF "CLAUDE_CODE_SHELL_PREFIX"; } && ok "denies and names the guarded profile without the shell prefix" || bad "missing prefix passed: $(rsn "$o")"
+
+o=$(GS="$TMP/gwrongprefix.json" call Bash "$ROOT" "$TMP/usettings.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "gwrongprefix.json" && ! printf '%s' "$(rsn "$o")" | grep -qF "WRONG_PREFIX_VALUE"; } && ok "denies a wrong shell prefix without printing it" || bad "wrong prefix: $(rsn "$o")"
+
+o=$(GS="$TMP/gghostprefix.json" call Bash "$ROOT" "$TMP/usettings.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "gghostprefix.json" && ! printf '%s' "$(rsn "$o")" | grep -qF "$TMP/guard/gone"; } && ok "denies a shell prefix whose script is missing without printing it" || bad "ghost prefix: $(rsn "$o")"
+
+o=$(GS="$TMP/gsettings.json" GF="$TMP/nope.json" call Bash "$ROOT" "$TMP/usettings.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "nope.json"; } && ok "denies when the guard fragment is missing" || bad "missing guard fragment passed: $(rsn "$o")"
+
+o=$(GS="$TMP/gsettings.json" GF="$TMP" call Bash "$ROOT" "$TMP/usettings.json")
+[ "$(dec "$o")" = "deny" ] && ok "denies when the guard fragment is unreadable" || bad "unreadable guard fragment passed"
+
+o=$(GS="$TMP/nope.json" call Bash "$ROOT" "$TMP/usettings.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "nope.json"; } && ok "denies when a guarded settings file is absent" || bad "absent guarded settings passed"
+
+o=$(GS="$TMP/bothlink.json" call Bash "$ROOT" "$TMP/both.json")
+allows "$o" && ok "allows a profile in both lists under two spellings" || bad "denied: $(rsn "$o")"
+
+o=$(GS="$TMP/gsettings.json" call Bash "$ROOT" "$TMP/both.json")
+allows "$o" && ok "allows user hooks next to guard hooks in one file" || bad "denied: $(rsn "$o")"
+
+o=$(GS="$TMP/both.json" call Bash "$ROOT" "$TMP/usettings.json")
+allows "$o" && ok "allows guard comparison against a file that also holds user hooks" || bad "denied: $(rsn "$o")"
+
+for t in Read Edit Write; do
+  o=$(GS="$TMP/glost.json" call "$t" "$ROOT" "$TMP/usettings.json")
+  allows "$o" && ok "always allows $t when a guarded profile lost a hook" || bad "$t must never be denied"
+done
+
 bare() {
   printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"ls"}}' "$ROOT" \
   | env -u TL_RELAY_HOME -u TL_RELAY_ROOT -u TL_RELAY_USER_FRAGMENT -u TL_RELAY_FRAGMENT \
-      -u TL_RELAY_USER_SETTINGS -u TL_RELAY_SETTINGS CLAUDE_PROJECT_DIR= \
+      -u TL_RELAY_USER_SETTINGS -u TL_RELAY_SETTINGS -u TL_RELAY_GUARD_FRAGMENT -u TL_RELAY_GUARD_SETTINGS CLAUDE_PROJECT_DIR= \
       TL_RELAY_COMPARE="$(dirname "$0")/../compare.jq" "$@" sh "$H" 2>/dev/null
   echo $? > "$TMP/rc"
 }
@@ -116,6 +180,19 @@ printf 'TL_RELAY_ROOT=%s\nTL_RELAY_USER_FRAGMENT=%s\nTL_RELAY_FRAGMENT=%s\nTL_RE
   "$ROOT" "$TMP/ufrag.json" "$TMP/pfrag.json" "$TMP/usettings.json" "$TMP/psettings.json" > "$TMP/ahome/env.sh"
 o=$(bare TL_RELAY_HOME="$TMP/ahome")
 allows "$o" && ok "reads the five variables from env.sh under the home" || bad "env.sh ignored: $(rsn "$o")"
+
+printf 'TL_RELAY_ROOT=%s\nTL_RELAY_USER_FRAGMENT=%s\nTL_RELAY_FRAGMENT=%s\nTL_RELAY_USER_SETTINGS=%s\nTL_RELAY_SETTINGS=%s\nTL_RELAY_GUARD_FRAGMENT=%s\nTL_RELAY_GUARD_SETTINGS=%s\n' \
+  "$ROOT" "$TMP/ufrag.json" "$TMP/pfrag.json" "$TMP/usettings.json" "$TMP/psettings.json" "$TMP/gfrag.json" "$TMP/gsettings.json" > "$TMP/ahome/env.sh"
+o=$(bare TL_RELAY_HOME="$TMP/ahome")
+allows "$o" && ok "reads the guard variables from env.sh" || bad "guard variables ignored: $(rsn "$o")"
+o=$(bare TL_RELAY_HOME="$TMP/ahome" TL_RELAY_GUARD_SETTINGS="$TMP/glost.json")
+{ [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "glost.json"; } && ok "a guard variable set in the environment wins over env.sh" || bad "env.sh overrode the guard variable"
+o=$(bare TL_RELAY_HOME="$TMP/ahome" TL_RELAY_GUARD_SETTINGS=)
+allows "$o" && ok "an empty guard list from the environment is not replaced from env.sh" || bad "denied: $(rsn "$o")"
+printf 'TL_RELAY_ROOT=%s\nTL_RELAY_USER_FRAGMENT=%s\nTL_RELAY_FRAGMENT=%s\nTL_RELAY_USER_SETTINGS=%s\nTL_RELAY_SETTINGS=%s\n' \
+  "$ROOT" "$TMP/ufrag.json" "$TMP/pfrag.json" "$TMP/usettings.json" "$TMP/psettings.json" > "$TMP/ahome/env.sh"
+o=$(bare TL_RELAY_HOME="$TMP/ahome")
+allows "$o" && ok "an env.sh without guard variables is not reported as unset" || bad "denied: $(rsn "$o")"
 
 o=$(bare TL_RELAY_HOME="$TMP/ahome" TL_RELAY_USER_SETTINGS="$TMP/empty.json")
 { [ "$(dec "$o")" = "deny" ] && printf '%s' "$(rsn "$o")" | grep -qF "empty.json"; } && ok "a variable set in the environment wins over env.sh" || bad "env.sh overrode the environment"

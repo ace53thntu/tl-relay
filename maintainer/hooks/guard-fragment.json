@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|NotebookEdit|Grep",
+        "hooks": [
+          { "type": "command", "command": "TL_RELAY_HOME='{home}' /usr/bin/python3 -I '{repo}/maintainer/hooks/secret-guard-files.py'" }
+        ]
+      },
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          { "type": "command", "command": "TL_RELAY_HOME='{home}' /bin/sh '{repo}/maintainer/hooks/require-secret-guard.sh'" }
+        ]
+      }
+    ]
+  }
+}

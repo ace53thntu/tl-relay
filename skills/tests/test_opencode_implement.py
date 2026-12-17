@@ -257,6 +257,9 @@ class StubCase(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.worktree)], check=True, env=clean_git_env())
         subprocess.run(["git", "-C", str(self.worktree), "remote", "add", "origin",
                         "https://example.com/o/tl-relay.git"], check=True, env=clean_git_env())
+        self.guard_patch = mock.patch.object(oi, "guard_profile", return_value=None)
+        self.guard_patch.start()
+        self.addCleanup(self.guard_patch.stop)
         self.fake()
 
     def fake(self, reply=None, variant="high", exit_code=0, export=None):
@@ -1827,6 +1830,8 @@ class PidCleanupTest(StubCase):
         self.assertEqual(oi.recorded_sessions(ledger), ["ses_1", "ses_2"])
 
     def test_is_opencode_run(self):
+        sandboxed = "/usr/bin/sandbox-exec -p (version 1)(allow default) opencode run --standalone x"
+        self.assertTrue(oi.is_opencode_run(sandboxed))
         for yes in ("/usr/local/bin/opencode run --standalone x", "node /x/bin/opencode run -m m",
                     "/usr/bin/python3 /t/opencode run"):
             self.assertTrue(oi.is_opencode_run(yes), yes)
@@ -2067,6 +2072,161 @@ class StatusTest(unittest.TestCase):
         code, out, err = self.status(None, "f.md/report.md")
         self.assertEqual((code, out), (2, ""))
         self.assertIn("--report does not exist", err)
+
+
+READING_STUB = """#!/usr/bin/env python3
+import json, sys
+if sys.argv[1:3] == ["session", "export"]:
+    model = {"providerID": "opencode-go", "id": "deepseek-v4.1-flash", "variant": "high"}
+    print(json.dumps({"messages": [{"type": "assistant", "model": model}]}))
+else:
+    try:
+        text = open(".env").read()
+    except OSError:
+        text = "denied"
+    print(json.dumps({"type": "step_start", "sessionID": "ses_1"}))
+    print(json.dumps({"type": "text", "sessionID": "ses_1", "part": {"text": "**Status:** DONE " + text}}))
+"""
+
+
+class GuardTest(StubCase):
+    def setUp(self):
+        super().setUp()
+        self.guard_patch.stop()
+        self.addCleanup(self.guard_patch.start)
+        self.tl_home = self.run_dir / "tl-home"
+        self.tl_home.mkdir()
+        env = mock.patch.dict(os.environ, {"TL_RELAY_HOME": str(self.tl_home), "HOME": str(self.run_dir / "home-dir")})
+        env.start()
+        self.addCleanup(env.stop)
+        (self.run_dir / "home-dir").mkdir()
+
+    def enable(self, check=None):
+        for name, value in (("supported", True), ("self_check", None)):
+            patcher = mock.patch.object(oi.secret_guard, name,
+                                        **({"return_value": value} if name == "supported" else
+                                           {"side_effect": check} if check else {"return_value": None}))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def track(self, name):
+        (self.worktree / name).write_text("MARKER_ENV\n")
+        subprocess.run(["git", "-C", str(self.worktree), "add", "-f", name], check=True, env=clean_git_env())
+
+    def ledger_text(self):
+        path = self.run_dir / "progress.md"
+        return path.read_text() if path.exists() else ""
+
+    def test_tracked_protected_file_exits_8(self):
+        self.enable()
+        self.track(".env.test")
+        code, _ = self.run_main()
+        self.assertEqual(code, 8)
+        self.assertIn("tracked protected file: .env.test", self.err)
+        self.assertEqual(self.all_calls(), [])
+        self.assertNotIn("OpenCode pid", self.ledger_text())
+
+    def test_untracked_env_does_not_stop_the_run(self):
+        self.enable()
+        (self.worktree / ".env").write_text("MARKER_ENV\n")
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.secret_guard, "wrap", side_effect=lambda cmd, profile: list(cmd)):
+            self.assertEqual(self.run_main()[0], 0)
+
+    def test_broken_guard_exits_9(self):
+        self.enable(check=oi.secret_guard.GuardError("sandbox is not active"))
+        self.assertEqual(self.run_main()[0], 9)
+        self.assertTrue(self.err.startswith("secret guard: sandbox is not active"))
+        self.assertEqual(self.all_calls(), [])
+        self.assertNotIn("OpenCode pid", self.ledger_text())
+
+    def test_bad_settings_exit_9(self):
+        self.enable()
+        (self.tl_home / "secret-guard.json").write_text("{")
+        self.assertEqual(self.run_main()[0], 9)
+        self.assertTrue(self.err.startswith("secret guard: "))
+        self.assertEqual(self.all_calls(), [])
+
+    def test_run_is_wrapped(self):
+        self.enable()
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.secret_guard, "wrap", side_effect=lambda cmd, profile: list(cmd)) as wrap:
+            self.assertEqual(self.run_main()[0], 0)
+        wrap.assert_called_once()
+        self.assertEqual(wrap.call_args[0][0][:3], ["opencode", "run", "--standalone"])
+
+    def test_npm_user_config_is_empty(self):
+        self.enable()
+        self.fake(reply="**Status:** DONE")
+        captured = {}
+        real = subprocess.Popen
+
+        def spy(cmd, **kwargs):
+            if "run" in cmd[:2]:
+                captured["env"] = kwargs["env"]
+            return real(cmd, **kwargs)
+
+        with mock.patch.object(oi.secret_guard, "wrap", side_effect=lambda cmd, profile: list(cmd)), \
+                mock.patch.object(oi.subprocess, "Popen", side_effect=spy):
+            self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(captured["env"]["npm_config_userconfig"], "/dev/null")
+
+    def test_unsupported_platform_runs_with_a_notice(self):
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.secret_guard, "supported", return_value=False), \
+                mock.patch.object(oi.sys, "platform", "linux"):
+            self.assertEqual(self.run_main()[0], 0)
+        self.assertIn("secret guard: not available on this platform", self.err)
+
+    def test_macos_without_the_sandbox_program_exits_9(self):
+        with mock.patch.object(oi.secret_guard, "supported", return_value=False), \
+                mock.patch.object(oi.sys, "platform", "darwin"):
+            self.assertEqual(self.run_main()[0], 9)
+        self.assertTrue(self.err.startswith("secret guard: "))
+        self.assertEqual(self.all_calls(), [])
+
+    def test_settings_of_the_default_home_count(self):
+        self.enable()
+        default = self.run_dir / "home-dir" / ".tl-relay"
+        default.mkdir()
+        (default / "secret-guard.json").write_text("{")
+        with mock.patch.dict(os.environ):
+            del os.environ["TL_RELAY_HOME"]
+            self.assertEqual(self.run_main()[0], 9)
+        self.assertIn("secret-guard.json", self.err)
+
+    def test_profile_closes_the_settings_file_for_writing(self):
+        self.enable()
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.secret_guard, "wrap", side_effect=lambda cmd, profile: list(cmd)) as wrap:
+            self.assertEqual(self.run_main()[0], 0)
+        settings = oi.secret_guard.real_path(str(self.tl_home / "secret-guard.json"))
+        self.assertTrue(wrap.call_args[0][1].endswith(
+            "(deny file-write* file-write-unlink file-link " + oi.secret_guard._filter("literal", settings) + ")"))
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs sandbox-exec")
+    def test_stub_cannot_read_a_protected_file(self):
+        (self.worktree / ".env").write_text("MARKER_ENV\n")
+        stub = self.bin / "opencode"
+        stub.write_text(READING_STUB)
+        with mock.patch.object(oi.secret_guard, "temp_roots", return_value=[]):
+            code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status:** DONE", out)
+        self.assertNotIn("MARKER_ENV", out)
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs sandbox-exec")
+    def test_sandboxed_pid_is_found_by_cleanup(self):
+        script = self.run_dir / "sleepers" / "opencode"
+        script.parent.mkdir()
+        script.write_text(SLEEPER.format(ignore=""))
+        script.chmod(0o755)
+        proc = subprocess.Popen(oi.secret_guard.wrap([str(script), "run", "--standalone"],
+                                                     "(version 1)(allow default)"), stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.addCleanup(proc.stdout.close)
+        self.assertEqual(proc.stdout.readline().strip(), "ready")
+        self.assertTrue(oi.is_opencode_run(oi._pid_command(proc.pid)))
 
 
 if __name__ == "__main__":
