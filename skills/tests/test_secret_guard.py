@@ -37,6 +37,9 @@ class ClassifyTest(unittest.TestCase):
                      "/work/app/environment.ts", "/work/app/keys.md"):
             self.assertFalse(sg.is_protected(path, HOME), path)
 
+    def test_readable_home_path_wins_over_name_rules(self):
+        self.assertFalse(sg.is_protected("/home-dir/.ssh/.env.pub", HOME))
+
     def test_node_modules_does_not_open_env_files(self):
         self.assertTrue(sg.is_protected("/work/app/node_modules/p/.env", HOME))
 
@@ -294,6 +297,13 @@ class ProfileTextTest(unittest.TestCase):
         with self.assertRaises(sg.GuardError):
             sg.build_profile("")
 
+    def test_unwritable_canary_location_raises_guard_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = os.path.join(tmp, "file")
+            pathlib.Path(blocker).write_text("x")
+            with self.assertRaises(sg.GuardError):
+                sg.ensure_canary(blocker)
+
     def test_canary_is_written_once_and_not_reopened(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = sg.ensure_canary(tmp)
@@ -438,6 +448,71 @@ class ProfileTest(unittest.TestCase):
         self.home = os.path.join(self.dir, 'h (x)+"')
         self.put('h (x)+"/.ssh/id', "MARKER_ODD_SSH")
         self.assertNoMarker(self.run_in("/bin/cat", os.path.join(self.home, ".ssh", "id")), "MARKER_ODD_SSH")
+
+    def make_linked_home(self):
+        dotfiles = os.path.join(self.dir, "dotfiles")
+        self.put("dotfiles/ssh/id", "MARKER_LINKED_SSH")
+        self.put("dotfiles/ssh/config", "MARKER_LINKED_CONFIG")
+        self.put("dotfiles/ssh/x.pub", "MARKER_LINKED_PUB")
+        self.put("dotfiles/netrc", "MARKER_LINKED_NETRC")
+        os.symlink(os.path.join(dotfiles, "ssh"), os.path.join(self.home, ".ssh.new"))
+        os.rename(os.path.join(self.home, ".ssh"), os.path.join(self.dir, "old-ssh"))
+        os.rename(os.path.join(self.home, ".ssh.new"), os.path.join(self.home, ".ssh"))
+        os.symlink(os.path.join(dotfiles, "netrc"), os.path.join(self.home, ".netrc"))
+        return os.path.join(self.home, ".ssh")
+
+    def test_symlinked_home_paths_are_denied_by_target(self):
+        ssh = self.make_linked_home()
+        for relative in (".ssh/id", ".netrc"):
+            self.assertNoMarker(self.run_in("/bin/cat", os.path.join(self.home, relative)),
+                                "MARKER_LINKED_SSH", "MARKER_LINKED_NETRC")
+        self.assertIn("MARKER_LINKED_CONFIG", self.run_in("/bin/cat", os.path.join(ssh, "config")).stdout)
+        self.assertIn("MARKER_LINKED_PUB", self.run_in("/bin/cat", os.path.join(ssh, "x.pub")).stdout)
+
+    def test_opened_home_glob_opens_the_symlink_target(self):
+        ssh = self.make_linked_home()
+        result = self.run_in("/bin/cat", os.path.join(ssh, "id"), opened=[os.path.join(ssh, "*")])
+        self.assertIn("MARKER_LINKED_SSH", result.stdout)
+
+    def test_opened_glob_resolves_a_symlinked_directory(self):
+        os.symlink(self.path("sub"), self.path("sublink"))
+        result = self.run_in("/bin/cat", self.path("sub/.env.stage"), opened=[self.path("sublink/*")])
+        self.assertIn("MARKER_STAGE", result.stdout)
+
+    def test_non_ascii_home_stays_protected(self):
+        for name in ("jos\u00e9", "JOS\u00c9", "jose\u0301"):
+            self.home = os.path.join(self.dir, name)
+            self.put(name + "/.ssh/id", "MARKER_UNI")
+            for spelling in ("jos\u00e9", "JOS\u00c9", "jose\u0301"):
+                result = self.run_in("/bin/cat", os.path.join(self.dir, spelling, ".ssh", "id"))
+                self.assertNoMarker(result, "MARKER_UNI")
+
+    def test_long_home_path_compiles_and_protects(self):
+        self.home = os.path.join(self.dir, *["segment-" + "x" * 20] * 6)
+        self.put(os.path.relpath(self.home, self.dir) + "/.ssh/id", "MARKER_LONG")
+        self.assertNoMarker(self.run_in("/bin/cat", os.path.join(self.home, ".ssh", "id")), "MARKER_LONG")
+        self.assertIn("MARKER_CONTROL", self.run_in("/bin/cat", self.path("control.txt")).stdout)
+
+    def test_parent_of_a_home_path_cannot_be_renamed(self):
+        self.put("home/.config/gh/hosts.yml", "MARKER_GH")
+        self.assertNotEqual(self.run_in("/bin/mv", self.path("home/.config"), self.path("home/cfg")).returncode, 0)
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.config/gh/hosts.yml")), "MARKER_GH")
+
+    def test_directory_named_like_a_secret_file_is_usable(self):
+        self.put("venv/.env/bin/tool", "MARKER_TOOL")
+        self.assertIn("tool", self.run_in("/bin/ls", self.path("venv/.env/bin")).stdout)
+        self.assertEqual(self.run_in("/bin/rm", "-rf", self.path("venv/.env")).returncode, 0)
+        self.assertFalse(os.path.exists(self.path("venv/.env")))
+        self.assertNoMarker(self.run_in("/bin/cat", self.path(".env")), "MARKER_ENV")
+
+    def test_self_check_rejects_a_failure_that_is_not_a_denial(self):
+        tl_home = os.path.join(self.dir, "tl")
+        canary = sg.ensure_canary(tl_home)
+        os.chmod(canary, 0)
+        self.addCleanup(os.chmod, canary, 0o600)
+        with mock.patch.object(sg, "build_profile", return_value="(version 1)(allow default)"):
+            with self.assertRaises(sg.GuardError):
+                sg.self_check(self.home, tl_home)
 
     def test_self_check_passes_and_fails(self):
         tl_home = os.path.join(self.dir, "tl")

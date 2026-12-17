@@ -15,6 +15,7 @@ NPMRC_SECRET_KEY = re.compile(r"(?<![A-Za-z0-9])_(?:auth|authToken|password)[\"'
 NPMRC_URL_USER = re.compile(r"//([^/\s]*)@")
 PRIVATE_KEY_MARK = "-----BEGIN"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+SBPL_CHUNK = 200
 GUARDED_OPS = "file-read-data file-write-unlink file-link"
 UNSANDBOXED_PROGRAMS = ("/bin/ps", "/usr/bin/top", "/usr/bin/log", "/usr/bin/sandbox-exec")
 UNSANDBOXED_NAMES = ("Google Chrome", "Google Chrome for Testing", "Chromium", "chrome-headless-shell")
@@ -86,10 +87,11 @@ def is_protected(path: str, home: str) -> bool:
     home_prefix = home.lower().rstrip("/") + "/"
     if lowered.startswith(home_prefix):
         relative = lowered[len(home_prefix):].rstrip("/")
-        if not _matches(relative, READABLE_HOME_PATHS):
-            for entry in PROTECTED_HOME_PATHS:
-                if relative == entry or relative.startswith(entry + "/"):
-                    return True
+        if _matches(relative, READABLE_HOME_PATHS):
+            return False
+        for entry in PROTECTED_HOME_PATHS:
+            if relative == entry or relative.startswith(entry + "/"):
+                return True
     name = lowered.rsplit("/", 1)[-1]
     if _matches(name, READABLE_NAMES):
         return False
@@ -206,8 +208,11 @@ def temp_roots(env: Mapping[str, str]) -> List[str]:
 
 
 def _sbpl_string(text: str) -> str:
-    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-    return '"' + escaped + '"'
+    chunks = []
+    for start in range(0, max(len(text), 1), SBPL_CHUNK):
+        escaped = text[start:start + SBPL_CHUNK].replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+        chunks.append('"' + escaped + '"')
+    return chunks[0] if len(chunks) == 1 else "(string-append " + " ".join(chunks) + ")"
 
 
 def _sbpl_regex(pattern: str) -> str:
@@ -218,7 +223,10 @@ def _escape(text: str, ignore_case: bool) -> str:
     out = []
     for char in text:
         if ignore_case and char.lower() != char.upper():
-            out.append("[" + char.lower() + char.upper() + "]")
+            if char.isascii():
+                out.append("[" + char.lower() + char.upper() + "]")
+            else:
+                out.append("(" + char.lower() + "|" + char.upper() + ")")
         else:
             out.append(re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", char))
     return "".join(out)
@@ -233,42 +241,67 @@ def _alternatives(patterns: Sequence[str], star: str) -> str:
 
 
 def _to_regex(glob: str) -> str:
-    return "^" + _glob(glob, ".*", False) + "$"
+    head, star, tail = glob.partition("*")
+    directory, base = os.path.split(head)
+    if directory:
+        head = os.path.join(os.path.realpath(directory), base)
+    return "^" + _glob(head + star + tail, ".*", False) + "$"
+
+
+def _home_alternatives(real_home: str, relatives: Sequence[str]) -> str:
+    alternatives = [_escape(real_home, True) + "/(" + "|".join(_glob(rel, ".*", True) for rel in relatives) + ")"]
+    for entry in PROTECTED_HOME_PATHS:
+        plain = real_home + "/" + entry
+        target = os.path.realpath(plain)
+        if target == plain:
+            continue
+        for rel in relatives:
+            if rel == entry or rel.startswith(entry + "/"):
+                alternatives.append(_escape(target, True) + _glob(rel[len(entry):], ".*", True))
+    return "(" + "|".join(alternatives) + ")"
+
+
+def _home_parents() -> List[str]:
+    parents = set()
+    for entry in PROTECTED_HOME_PATHS:
+        parts = entry.split("/")
+        parents.update("/".join(parts[:count]) for count in range(1, len(parts)))
+    return sorted(parents)
 
 
 def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[str] = (), delete: bool = False,
                   temp: Sequence[str] = (), log_tag: Optional[str] = None) -> str:
     if not home:
         raise _fail("home", "must not be empty")
-    home_prefix = "^" + _escape(os.path.realpath(home).rstrip("/"), True) + "/"
+    real_home = os.path.realpath(home).rstrip("/")
     names = "^.*/" + _alternatives(PROTECTED_NAMES, "[^/]*") + "$"
-    home_paths = home_prefix + _alternatives(PROTECTED_HOME_PATHS, ".*") + "(/.*)?$"
+    home_paths = "^" + _home_alternatives(real_home, PROTECTED_HOME_PATHS) + "(/.*)?$"
+    home_parents = ("^" + _escape(real_home, True) + "/(" + "|".join(_escape(parent, True) for parent in _home_parents())
+                    + ")$")
     markers = "(" + "|".join(_escape(marker, True) for marker in PACKAGE_DIR_MARKERS) + ")"
     in_packages = "^.*" + markers + "(.*/)?" + _alternatives(PACKAGE_DIR_NAMES, "[^/]*") + "$"
-    not_home = "(require-not " + _sbpl_regex(home_paths) + ")"
-    readable_names = "^.*/" + _alternatives(READABLE_NAMES, "[^/]*") + "$"
-    readable_home = [home_prefix + _glob(entry, ".*", True) + "$" for entry in READABLE_HOME_PATHS]
     package_names = "^.*" + markers + "(.*/)?" + _alternatives(PROTECTED_NAMES, "[^/]*") + "$"
-    protected = "(regex " + _sbpl_string(names) + " " + _sbpl_string(home_paths) + ")"
+    readable_names = "^.*/" + _alternatives(READABLE_NAMES, "[^/]*") + "$"
+    readable_home = "^" + _home_alternatives(real_home, READABLE_HOME_PATHS) + "$"
+    protected_names = "(require-all (regex " + _sbpl_string(names) + ") (require-not (vnode-type DIRECTORY)))"
     marking = ""
     if log_tag is not None:
         marking = "(with report) (with message " + _sbpl_string(log_tag) + ") "
-    rules = ["(version 1)", "(allow default)"]
     verb = "allow" if log_tag is not None else "deny"
-    rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + protected + ")")
-    exempt = ["(require-all (regex " + _sbpl_string(readable_names) + " " + _sbpl_string(in_packages) + ") "
-              + not_home + ")",
-              "(regex " + " ".join(_sbpl_string(pattern) for pattern in readable_home) + ")"]
+    rules = ["(version 1)", "(allow default)"]
+    rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + protected_names + ")")
+    rules.append("(allow " + GUARDED_OPS + " (regex " + _sbpl_string(readable_names) + " "
+                 + _sbpl_string(in_packages) + "))")
+    rules.append("(allow file-write-unlink file-link (regex " + _sbpl_string(package_names) + "))")
+    rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + _sbpl_regex(home_paths) + ")")
+    rules.append("(" + verb + " file-write-unlink " + marking + _sbpl_regex(home_parents) + ")")
+    exempt = [_sbpl_regex(readable_home)]
     exempt += ["(subpath " + _sbpl_string(os.path.realpath(path)) + ")" for path in temp]
     exempt += ["(literal " + _sbpl_string(os.path.realpath(path)) + ")" for path in readable]
+    exempt += [_sbpl_regex(_to_regex(glob)) for glob in opened]
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
-    if opened:
-        rules.append("(allow " + GUARDED_OPS + " (regex "
-                     + " ".join(_sbpl_string(_to_regex(glob)) for glob in opened) + "))")
-    rules.append("(allow file-write-unlink file-link (require-all (regex " + _sbpl_string(package_names) + ") "
-                 + not_home + "))")
     if delete:
-        rules.append("(allow file-write-unlink " + protected + ")")
+        rules.append("(allow file-write-unlink " + protected_names + " " + _sbpl_regex(home_paths) + ")")
     programs = ["(literal " + _sbpl_string(program) + ")" for program in UNSANDBOXED_PROGRAMS]
     programs.append(_sbpl_regex("^.*/(" + "|".join(_escape(name, False) for name in UNSANDBOXED_NAMES) + ")$"))
     rules.append("(allow process-exec (with no-sandbox) " + " ".join(programs) + ")")
@@ -284,13 +317,15 @@ def ensure_canary(tl_home: str) -> str:
         path = os.path.join(tl_home, relative)
         if os.path.lexists(path):
             continue
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
         except FileExistsError:
             continue
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        except OSError as exc:
+            raise _fail(path, "cannot write canary: " + type(exc).__name__)
     return os.path.join(tl_home, "secret-guard/canary/.env")
 
 
@@ -306,7 +341,7 @@ def self_check(home: str, tl_home: str) -> None:
     control = os.path.join(os.path.dirname(canary), "control.txt")
     profile = build_profile(home, temp=())
     denied = _cat(canary, profile)
-    if denied.returncode == 0 or CANARY_FILES["secret-guard/canary/.env"].strip().encode() in denied.stdout + denied.stderr:
+    if denied.returncode == 0 or b"Operation not permitted" not in denied.stderr or CANARY_FILES["secret-guard/canary/.env"].strip().encode() in denied.stdout + denied.stderr:
         raise _fail(canary, "sandbox let a protected file be read")
     if _cat(control, profile).returncode != 0:
         raise _fail(control, "sandbox blocked an ordinary file")
