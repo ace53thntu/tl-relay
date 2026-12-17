@@ -21,6 +21,11 @@ GUARDED_OPS = "file-read-data file-write-unlink file-link"
 UNSANDBOXED_PROGRAMS = ("/bin/ps", "/usr/bin/top", "/usr/bin/log", "/usr/bin/sandbox-exec")
 UNSANDBOXED_NAMES = ("Google Chrome", "Google Chrome for Testing", "Chromium", "chrome-headless-shell")
 CANARY_FILES = {"secret-guard/canary/.env": "TL_RELAY_CANARY\n", "secret-guard/canary/control.txt": "control\n"}
+PLAIN_HEAD = re.compile(r"ref: refs/.+\n?|[0-9a-f]{40}\n?")
+PLAIN_GIT_FILE = re.compile(r"gitdir: ([^\r\n]+)\n?")
+PLAIN_CONFIG_LINE = re.compile(r"""\s*(?:[#;].*|\[[a-z0-9.-]+(?: "[^"\\]*")?\]|[a-z][a-z0-9-]*\s*=[^"\\]*)?""")
+LAYOUT_CONFIG_WORDS = ("bare", "worktree", "repositoryformatversion", "extensions")
+LAYOUT_CONFIG_LINES = ("bare = false", "repositoryformatversion = 0")
 NPMRC_PLACEHOLDER = re.compile(r"""^(["']?)\$\{[A-Za-z_][A-Za-z0-9_]*\}\1$""")
 
 
@@ -138,25 +143,45 @@ def _looks_bare(directory: str) -> bool:
     return all(os.path.exists(os.path.join(directory, name)) for name in ("HEAD", "objects", "refs"))
 
 
+def _plain_text(path: str) -> str:
+    if os.path.islink(path):
+        return ""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def _plain_config(text: str) -> bool:
+    if not text.startswith("["):
+        return False
+    for line in text.lower().splitlines():
+        if not PLAIN_CONFIG_LINE.fullmatch(line):
+            return False
+        if any(word in line for word in LAYOUT_CONFIG_WORDS) and line.strip() not in LAYOUT_CONFIG_LINES:
+            return False
+    return True
+
+
 def _plain_git_entry(directory: str) -> bool:
     entry = os.path.join(directory, ".git")
     if os.path.islink(entry):
         return False
+    git_dir = common = entry
     if os.path.isdir(entry):
-        try:
-            with open(os.path.join(entry, "config"), encoding="utf-8", errors="replace") as fh:
-                config = fh.read().lower()
-        except OSError:
+        if os.path.lexists(os.path.join(entry, "commondir")):
             return False
-        return os.path.isfile(os.path.join(entry, "HEAD")) and "worktree" not in config
-    try:
-        with open(entry, encoding="utf-8", errors="replace") as fh:
-            first = fh.readline().strip()
-    except OSError:
-        return False
-    if not first.startswith("gitdir:"):
-        return False
-    return os.path.isdir(os.path.join(directory, first[len("gitdir:"):].strip()))
+    else:
+        target = PLAIN_GIT_FILE.fullmatch(_plain_text(entry))
+        if not target:
+            return False
+        git_dir = common = os.path.join(directory, target.group(1))
+        if os.path.lexists(os.path.join(git_dir, "commondir")):
+            common = os.path.join(git_dir, _plain_text(os.path.join(git_dir, "commondir")).rstrip("\n"))
+    return (PLAIN_HEAD.fullmatch(_plain_text(os.path.join(git_dir, "HEAD"))) is not None
+            and all(os.path.isdir(os.path.join(common, name)) for name in ("objects", "refs"))
+            and _plain_config(_plain_text(os.path.join(common, "config"))))
 
 
 def git_root(path: str) -> Optional[str]:
@@ -165,8 +190,6 @@ def git_root(path: str) -> Optional[str]:
         return None
     current = os.path.realpath(directory)
     while True:
-        if os.path.basename(current) == ".git":
-            return None
         if _looks_bare(current):
             break
         if os.path.lexists(os.path.join(current, ".git")):

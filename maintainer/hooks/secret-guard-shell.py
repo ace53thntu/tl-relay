@@ -1,35 +1,55 @@
-#!/bin/sh
-"export" "TLR_P_SDKROOT=${SDKROOT+1}" "TLR_V_SDKROOT=${SDKROOT}" "TLR_P_CPATH=${CPATH+1}" "TLR_V_CPATH=${CPATH}" "TLR_P_LIBRARY_PATH=${LIBRARY_PATH+1}" "TLR_V_LIBRARY_PATH=${LIBRARY_PATH}" "TLR_P_MANPATH=${MANPATH+1}" "TLR_V_MANPATH=${MANPATH}"
+#!/bin/sh -p
+"export" "TLR_P_SDKROOT=${SDKROOT+1}" "TLR_V_SDKROOT=${SDKROOT}" "TLR_P_CPATH=${CPATH+1}" "TLR_V_CPATH=${CPATH}" "TLR_P_LIBRARY_PATH=${LIBRARY_PATH+1}" "TLR_V_LIBRARY_PATH=${LIBRARY_PATH}" "TLR_P_MANPATH=${MANPATH+1}" "TLR_V_MANPATH=${MANPATH}" "TLR_P_LC_CTYPE=${LC_CTYPE+1}" "TLR_V_LC_CTYPE=${LC_CTYPE}" "TLR_P___CF_USER_TEXT_ENCODING=${__CF_USER_TEXT_ENCODING+1}" "TLR_V___CF_USER_TEXT_ENCODING=${__CF_USER_TEXT_ENCODING}"
+"unset" "SDKROOT" "CPATH" "LIBRARY_PATH" "MANPATH"
 "exec" "/usr/bin/python3" "-IS" "$0" "$@"
 import os, signal, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "skills", "run-plan", "scripts"))
 
-LAUNCHER_VARS = ('SDKROOT', 'CPATH', 'LIBRARY_PATH', 'MANPATH')
-ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*="
-PLAIN_PROGRAM = r"[A-Za-z0-9_.+-]+"
+CHANGED_VARS = ("SDKROOT", "CPATH", "LIBRARY_PATH", "MANPATH", "LC_CTYPE", "__CF_USER_TEXT_ENCODING")
+BLANK = r"[ \t]"
+VALUE = r"""(?:[^\s;&|<>()$`\\'"\[]|\$(?=[A-Za-z_])|'[^']*'|"(?:[^"$`\\\[]|\$(?=[A-Za-z_]))*")*"""
+ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=" + VALUE + BLANK + "+"
+CHANGE_DIRECTORY = "cd" + BLANK + "+" + VALUE + BLANK + "*&&" + BLANK + "*"
+WORD = r"[^\s;&|<>()]*"
+SEGMENT = r"[A-Za-z0-9_.+-]+"
+PLAIN_PROGRAM = "(?:~?/)?(?:" + SEGMENT + "/)*" + SEGMENT
 PLAIN_WORD = r"[A-Za-z][A-Za-z0-9_-]*"
-SUBCOMMAND_TOOLS = ("git", "gh", "npm", "pnpm", "yarn", "npx", "docker", "kubectl", "helm", "aws", "az", "terraform",
-                    "cargo", "go", "brew", "vault")
-MAX_PROGRAM_WORDS = 3
+SUBCOMMAND_TOOLS = ("git", "gh", "npm", "pnpm", "yarn", "docker", "kubectl", "helm", "aws", "az", "terraform", "cargo",
+                    "go", "brew")
 UNPARSED = "unparsed"
 
 
 def restore_caller_environment():
-    for name in LAUNCHER_VARS:
+    for name in CHANGED_VARS:
         present = os.environ.pop("TLR_P_" + name, "")
         value = os.environ.pop("TLR_V_" + name, "")
         if present:
             os.environ[name] = value
         else:
             os.environ.pop(name, None)
+    os.environ.pop("SHELLOPTS", None)
 
 
 def choose_shell(text):
-    if os.environ.get("CLAUDE_CODE_SHELL"):
-        return os.environ["CLAUDE_CODE_SHELL"]
-    words = text.split(None, 2)
-    snapshot = words[1] if len(words) > 1 and words[0] == "source" else ""
+    shell = os.environ.get("CLAUDE_CODE_SHELL")
+    if shell:
+        if "/" in shell:
+            return shell
+        import shutil
+
+        return shutil.which(shell) or shell
+    import shlex
+
+    words = shlex.shlex(text, posix=True)
+    words.whitespace_split = True
+    words.commenters = ""
+    try:
+        first, snapshot = words.get_token(), words.get_token() or ""
+    except ValueError:
+        first = snapshot = ""
+    if first != "source":
+        return "/bin/sh"
     if "snapshot-bash-" in snapshot:
         return "/bin/bash"
     if "snapshot-zsh-" in snapshot:
@@ -37,87 +57,32 @@ def choose_shell(text):
     return "/bin/sh"
 
 
-def word_end(text, index):
-    paren = 0
-    while index < len(text):
-        char = text[index]
-        if char == "\\":
-            index += 2
-        elif char in "'\"`":
-            close = index + 1
-            while close < len(text) and text[close] != char:
-                close += 2 if text[close] == "\\" and char != "'" else 1
-            if close >= len(text):
-                return None
-            index = close + 1
-        elif char == "$" and text[index + 1:index + 2] == "(":
-            paren += 1
-            index += 2
-        elif paren and char == ")":
-            paren -= 1
-            index += 1
-        elif not paren and char in " \t\n;&|<>()":
-            break
-        else:
-            index += 1
-    return None if paren or index > len(text) else index
-
-
-def skip_blanks(text, index):
-    while index < len(text) and text[index] in " \t":
-        index += 1
-    return index
-
-
-def program_name(command):
+def program_name(command, permitted_prefix):
     import re
 
-    index = skip_blanks(command, 0)
-    while True:
-        assignment = re.match(ASSIGNMENT, command[index:])
-        if assignment:
-            end = word_end(command, index + assignment.end())
-            if end is None:
-                return UNPARSED
-            index = skip_blanks(command, end)
-            continue
-        if re.match(r"cd\s", command[index:]):
-            end = word_end(command, skip_blanks(command, index + 2))
-            if end is None:
-                return UNPARSED
-            after = skip_blanks(command, end)
-            if command.startswith("&&", after):
-                index = skip_blanks(command, after + 2)
-                continue
-        break
-    end = word_end(command, index)
-    if end is None:
+    command = command.lstrip(" \t\n")
+    prefix = permitted_prefix.match(command)
+    while prefix:
+        index = prefix.end()
+        prefix = re.compile(ASSIGNMENT + "|" + CHANGE_DIRECTORY).match(command, index)
+    first = re.compile(WORD).match(command, index)
+    if not re.fullmatch(PLAIN_PROGRAM, first.group()) or command[first.end():first.end() + 1] in ("(", ")"):
         return UNPARSED
-    first = command[index:end]
-    if not first:
-        return ""
-    if not re.fullmatch(PLAIN_PROGRAM + "|/" + PLAIN_PROGRAM + "(/" + PLAIN_PROGRAM + ")*", first):
-        return UNPARSED
-    kept = [first.rsplit("/", 1)[-1]]
-    index = skip_blanks(command, end)
-    while kept[0] in SUBCOMMAND_TOOLS and len(kept) < MAX_PROGRAM_WORDS:
-        end = word_end(command, index)
-        word = command[index:end] if end is not None else ""
-        if not re.fullmatch(PLAIN_WORD, word):
-            break
-        kept.append(word)
-        index = skip_blanks(command, end)
-    return " ".join(kept)
+    program = first.group().rsplit("/", 1)[-1]
+    second = re.compile(BLANK + "+(" + WORD + ")").match(command, first.end())
+    if program in SUBCOMMAND_TOOLS and second and re.fullmatch(PLAIN_WORD, second.group(1)):
+        return program + " " + second.group(1)
+    return program
 
 
-def record(tl_home, tag, command, cwd):
+def record(tl_home, tag, program, cwd):
     import json
     from datetime import datetime
 
     directory = os.path.join(tl_home, "secret-guard")
     os.makedirs(directory, exist_ok=True)
     entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "tag": tag,
-             "program": program_name(command), "cwd": cwd}
+             "program": program, "cwd": cwd}
     fd = os.open(os.path.join(directory, "commands.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
@@ -182,7 +147,8 @@ def run(argv):
         env["npm_config_userconfig"] = "/dev/null"
     if tag is not None:
         try:
-            record(tl_home, tag, text if command is None else command, cwd)
+            program = program_name(text if command is None else command, secret_guard_commands.LEADING)
+            record(tl_home, tag, program, cwd)
         except Exception as exc:
             warn("cannot write the log: " + exc.__class__.__name__)
     shell = choose_shell(text)

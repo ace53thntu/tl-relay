@@ -1,4 +1,4 @@
-import errno, importlib.util, json, os, pathlib, subprocess, sys, tempfile, unittest
+import errno, importlib.util, json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "secret_guard.py"
@@ -164,14 +164,73 @@ class RepoTest(unittest.TestCase):
         os.makedirs(os.path.join(moved, "deep"))
         git(moved, "init", "-q")
         git(moved, "config", "core.worktree", os.path.join(self.root, "a"))
-        paths = [empty_git, os.path.join(empty_git, "x"), dangling, bare, os.path.join(bare, "refs"), nowhere,
+        layouts = []
+
+        def layout(name, *init):
+            directory = os.path.join(self.root, "layouts", name)
+            os.makedirs(os.path.join(directory, "deep"))
+            git(directory, "init", "-q", *init)
+            layouts.append(directory)
+            return directory, os.path.join(directory, ".git")
+
+        def write(text, *parts):
+            with open(os.path.join(*parts), "w") as fh:
+                fh.write(text)
+
+        for name in ("objects", "refs"):
+            shutil.rmtree(os.path.join(layout("no-" + name)[1], name))
+        write("junk\n", layout("junk-head")[1], "HEAD")
+        write("0" * 40 + "\n", layout("detached-head")[1], "HEAD")
+        version = "[core]\nrepositoryformatversion = 0\n"
+        for number, config in enumerate((version + "bare = true\n", version + "bare\n", version + "[core] bare = yes\n",
+                                         version + "[CORE]\n\tBare = 1\n", "[core]\nrepositoryformatversion = 99\n",
+                                         "[core]\nrepositoryformatversion = 1\n[extensions]\nexample = 1\n",
+                                         "[core]\nworktree = ../../objects-elsewhere\n", "junk\n[core]\n",
+                                         "[core\n", "", version + "bare = false\n; bare = true\n")):
+            write(config, layout("config-" + str(number))[1], "config")
+        os.makedirs(os.path.join(self.root, "layouts", "objects-elsewhere"))
+        directory, git_dir = layout("worktree-config")
+        git(directory, "config", "extensions.worktreeConfig", "true")
+        write("[core]\nworktree = " + self.root + "/a\n", git_dir, "config.worktree")
+        git_dir = layout("common-elsewhere")[1]
+        shutil.rmtree(os.path.join(git_dir, "objects"))
+        write(os.path.join(self.root, ".git") + "\n", git_dir, "commondir")
+        plain_folder = os.path.join(self.root, "layouts", "file-to-plain-folder")
+        os.makedirs(os.path.join(plain_folder, "deep"))
+        write("gitdir: " + os.path.join(self.root, "a") + "\n", plain_folder, ".git")
+        layouts.append(plain_folder)
+        separate = os.path.join(outside.name, "separate")
+        layout("separate", "--separate-git-dir", separate)
+        elsewhere = os.path.join(outside.name, "elsewhere")
+        directory = layout("separate-with-worktree", "--separate-git-dir", elsewhere)[0]
+        git(directory, "config", "core.worktree", os.path.join(self.root, "a"))
+        seeded = os.path.join(outside.name, "seeded.git")
+        git(self.root, "clone", "-q", "--bare", self.root, seeded)
+        bare_worktree = os.path.join(self.root, "layouts", "worktree-of-bare")
+        git(seeded, "worktree", "add", "-q", bare_worktree, "-b", "third")
+        layouts.append(bare_worktree)
+        paths = [os.path.join(directory, *parts) for directory in layouts for parts in ((), ("deep",), (".git",))]
+        paths += [os.path.join(empty_git, ".git"), separate, os.path.join(separate, "refs"),
+                  os.path.join(self.root, ".git", "worktrees", "wt")]
+        paths += [empty_git, os.path.join(empty_git, "x"), dangling, bare, os.path.join(bare, "refs"), nowhere,
                  moved, os.path.join(moved, "deep"), self.root, os.path.join(self.root, "a", "b"), os.path.join(self.root, "a", "b", "f.txt"),
                  os.path.join(self.root, "a", "b", "missing.txt"), os.path.join(self.root, "missing", "x"),
                  worktree, os.path.join(worktree, "a"), os.path.join(self.root, "sub"),
                  os.path.join(self.root, ".git"), os.path.join(self.root, ".git", "refs"), link,
                  outside.name, "/nonexistent-dir", "/"]
         for path in paths:
-            self.assertEqual(sg.git_root(path), rev_parse(path), path)
+            with self.subTest(path=os.path.relpath(path, self.root)):
+                self.assertEqual(sg.git_root(path), rev_parse(path))
+
+    def test_git_root_of_a_plain_repository_or_worktree_starts_no_git(self):
+        self.put("a/f.txt")
+        self.track("a/f.txt")
+        git(self.root, "commit", "-q", "-m", "one")
+        worktree = os.path.join(self.root, "wt")
+        git(self.root, "worktree", "add", "-q", worktree, "-b", "other")
+        with mock.patch.object(sg, "_git", side_effect=AssertionError("git run")):
+            for root in (self.root, worktree):
+                self.assertEqual(sg.git_root(os.path.join(root, "a")), root)
 
     def test_broken_git_entry_gives_no_file_and_raises_for_tracked(self):
         os.makedirs(os.path.join(self.root, "broken"))

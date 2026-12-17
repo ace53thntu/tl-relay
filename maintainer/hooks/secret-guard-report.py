@@ -3,7 +3,7 @@ import argparse, collections, json, os, re, subprocess, sys
 from datetime import datetime, timedelta
 
 TAG = re.compile(r"tlr-[0-9a-f]{16}")
-DENIAL = re.compile(r"^Sandbox: (.+?)\(\d+\) allow \S+ (.+?)\n")
+DENIAL = re.compile(r"^(?:(\d+) duplicate reports? for )?Sandbox: (.+?)\(\d+\) allow \S+ (.+?)\n")
 NONINTERACTIVE = "log run noninteractively"
 
 
@@ -48,7 +48,8 @@ def main():
         denial = DENIAL.match(message)
         tag = TAG.search(message)
         if denial and tag:
-            counts[(programs.get(tag.group(0), "unknown"), denial.group(1), denial.group(2))] += 1
+            repeats, process, path = denial.groups()
+            counts[(programs.get(tag.group(0), "unknown"), process, path)] += int(repeats or 1)
     for (program, process, path), count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
         print(f"{count} {program} | {process} | {path}")
     return 0

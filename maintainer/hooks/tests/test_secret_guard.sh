@@ -33,7 +33,7 @@ text() {
 }
 
 guard() {
-  (cd "$F" && env -u npm_config_userconfig -u NPM_CONFIG_USERCONFIG -u TL_RELAY_GUARD_MODE -u CLAUDE_CODE_SHELL -u SDKROOT -u CPATH -u LIBRARY_PATH -u MANPATH HOME="$H" TMPDIR="$T/tmp" TL_RELAY_GUARD_NO_TEMP=1 \
+  (cd "$F" && env -u npm_config_userconfig -u NPM_CONFIG_USERCONFIG -u TL_RELAY_GUARD_MODE -u CLAUDE_CODE_SHELL -u SDKROOT -u CPATH -u LIBRARY_PATH -u MANPATH -u LANG -u LC_ALL -u LC_CTYPE -u SHELLOPTS HOME="$H" TMPDIR="$T/tmp" TL_RELAY_GUARD_NO_TEMP=1 \
     TL_RELAY_HOME="$TLH" PATH="$T/bin:$PATH" "$@")
 }
 
@@ -124,8 +124,8 @@ chmod +x "$T/bin/curl" "$T/bin/mytool"
 
 logged() {
   rm -rf "$TLH/secret-guard"
-  guard env TL_RELAY_GUARD_MODE=log "$SHELL_WRAP" "$(text "$1")" >/dev/null 2>&1
-  jq -r .program "$TLH/secret-guard/commands.jsonl" 2>/dev/null | sed -n 1p
+  guard env TL_RELAY_GUARD_MODE=log CLAUDE_CODE_SHELL=/usr/bin/true "$SHELL_WRAP" "$(text "$1")" >/dev/null 2>&1
+  jq -r .program "$TLH/secret-guard/commands.jsonl" 2>/dev/null
 }
 
 want_program() {
@@ -133,25 +133,89 @@ want_program() {
   [ "$got" = "$3" ] && ok "records $1" || bad "records $1: got '$got' want '$3'"
 }
 
+NL='
+'
+BT='`'
+want_program "unparsed for a quoted substitution with quotes inside" 'TOKEN="$(echo "my hunter2 pw" | base64)" curl x' unparsed
+want_program "unparsed for a heredoc in an assignment" "MSG=\$(cat <<'EOF'${NL}rotate it (now) hunter2 today${NL}EOF${NL})" unparsed
+want_program "unparsed for a default value" 'X=${Y:-my hunter2 x} curl' unparsed
+want_program "unparsed for a quoted default value" 'X="${Y:-my "a hunter2 b" x}" curl' unparsed
+want_program "unparsed for an ANSI quoted value" "X=\$'a\\'b hunter2 c' cat" unparsed
+want_program "unparsed for a path inside a substitution" 'X="$(cat "/work/app/My Secret Notes.txt")" curl x' unparsed
+want_program "unparsed for a plain substitution" 'X=$(cat /work/app/NAME) curl x' unparsed
+want_program "unparsed for a backtick value" "X=${BT}echo my hunter2 pw${BT} curl" unparsed
+want_program "unparsed for a backtick inside quotes" "X=\"${BT}echo \"my hunter2 pw\"${BT}\" curl" unparsed
+want_program "unparsed for an array value" 'X=(my hunter2 x) curl' unparsed
+want_program "unparsed for an arithmetic value" 'X=$((1+(2)*3)) curl x' unparsed
+want_program "unparsed for an old arithmetic value" 'X=$[1 + hunter2 + 2] curl' unparsed
+want_program "unparsed for an escaped blank" 'X=my\ hunter2 curl' unparsed
+want_program "unparsed for an escaped quote" 'X="a\" hunter2 b" curl' unparsed
+want_program "unparsed for a later substitution" 'A=1 X="$(echo "my hunter2 pw")" curl' unparsed
+want_program "unparsed for a substitution after cd" 'cd /work/app && X="$(echo "my hunter2 pw")" curl' unparsed
+want_program "unparsed for an unbalanced quote" 'X="abc cat' unparsed
+want_program "unparsed for an assignment and a semicolon" "X=1; cat $F/plain.txt" unparsed
+want_program "unparsed for an assignment and a newline" "X=1${NL}cat $F/plain.txt" unparsed
+want_program "unparsed for an assignment alone" 'X=1' unparsed
+want_program "unparsed for a comment" "# rotate hunter2${NL}ls" unparsed
+want_program "unparsed for a leading heredoc" "<<EOF cat${NL}hunter2${NL}EOF" unparsed
+want_program "unparsed for a quoted program" '"my hunter2" x' unparsed
+
 body=$(printf "PW=\"A B\" cat <<'EOF'\ndon't\nEOF")
-want_program "a quoted assignment value as nothing" "$body" cat
-want_program "a command substitution assignment as nothing" 'X=$(cat /work/app/NAME) curl x' curl
-want_program "an assignment with a nested substitution as nothing" 'GH_TOKEN=$(gh auth token -u acct) git status' "git status"
+want_program "the program after a quoted value" "$body" cat
+want_program "the program after a single quoted value" "X='my \"\$(hunter2)\" x' curl y" curl
+want_program "the program after plain variables" 'PATH=$HOME/bin:"$PATH" A=1 curl x' curl
+want_program "the program after a quoted cd" 'cd "/work/app/My Secret Notes" && ls x' ls
+want_program "the program after the permitted token prefix" 'GH_TOKEN=$(gh auth token -u acct) git status' "git status"
+want_program "the program after cd and the token prefix" 'cd /work/app && GH_TOKEN=$(gh auth token -u acct) gh pr view 5' "gh pr"
+want_program "the program after leading blanks" "${NL}  git status" "git status"
 want_program "only the program of a plain command" 'echo hunter2' echo
 want_program "the subcommand of git" 'git status' "git status"
-want_program "no value after a subcommand" 'git commit -m hunter2' "git commit"
-want_program "unparsed for an unbalanced quote" 'X="abc cat' unparsed
+want_program "no option value" 'git commit -m hunter2' "git commit"
+for pair in "vault login" "npx foo"; do
+  want_program "only the program of $pair" "$pair hunter2" "${pair%% *}"
+done
+for pair in "git checkout" "gh browse" "npm install" "pnpm add" "yarn run" "docker run" "kubectl edit" "helm uninstall" \
+  "aws myalias" "az find" "terraform output" "cargo login" "go run" "brew install"; do
+  want_program "no value after $pair" "$pair hunter2" "$pair"
+done
+want_program "the last segment of a dot path" './gradlew build' gradlew
+want_program "the last segment of a parent path" '../tools/run.sh x' run.sh
+want_program "the last segment of a relative path" 'node_modules/.bin/jest x' jest
+want_program "the last segment of a home path" '~/bin/tool x' tool
+want_program "the last segment and the subcommand" '/usr/bin/git status' "git status"
 
-guard "$SHELL_WRAP" "$(text '{ while :; do echo x; done; } 2>/dev/null | head -1')" >"$T/pipe.out" 2>&1 &
-pid=$!
-n=0
-while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n+1)); done
-if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null; bad "a pipe to head ends the loop"; else ok "a pipe to head ends the loop"; fi
+guard "$SHELL_WRAP" "$(text "{ i=0; while [ \$i -lt 5000 ]; do printf '%0100d\\n' 0; i=\$((i+1)); done; echo > $T/survived; } 2>/dev/null | head -1")" >/dev/null 2>&1
+[ ! -e "$T/survived" ] && ok "a pipe to head ends the loop" || bad "a pipe to head let the loop run on"
 
 out=$(guard "$SHELL_WRAP" "$(text 'echo "[$SDKROOT|$CPATH|$LIBRARY_PATH|$MANPATH]"')" 2>&1)
 [ "$out" = "[|||]" ] && ok "does not leak the interpreter launcher environment" || bad "launcher environment: '$out'"
-out=$(guard env CPATH=c LIBRARY_PATH=l MANPATH=m "$SHELL_WRAP" "$(text 'echo "[$SDKROOT|$CPATH|$LIBRARY_PATH|$MANPATH]"')" 2>&1)
-[ "$out" = "[|c|l|m]" ] && ok "keeps the caller environment values" || bad "caller environment: '$out'"
+out=$(guard env SDKROOT=/nonexistent/sdk CPATH=c LIBRARY_PATH=l MANPATH=m "$SHELL_WRAP" "$(text 'echo "[$SDKROOT|$CPATH|$LIBRARY_PATH|$MANPATH]"')" 2>&1)
+[ "$out" = "[/nonexistent/sdk|c|l|m]" ] && ok "keeps the caller environment values without a message" || bad "caller environment: '$out'"
+
+out=$(guard "$SHELL_WRAP" "$(text 'echo "[${LC_CTYPE-unset}]"')" 2>&1)
+[ "$out" = "[unset]" ] && ok "adds no locale" || bad "adds a locale: '$out'"
+out=$(guard env LC_CTYPE=C "$SHELL_WRAP" "$(text 'echo "[${LC_CTYPE-unset}]"')" 2>&1)
+[ "$out" = "[C]" ] && ok "keeps the caller locale" || bad "caller locale: '$out'"
+guard env LANG=C "$SHELL_WRAP" "$(text "printf 'a\\377b' | tr -d a")" >"$T/o" 2>&1; rc=$?
+{ [ "$rc" -eq 0 ] && [ "$(wc -c < "$T/o" | tr -d ' ')" = 2 ]; } && ok "runs tr on bytes in the C locale" || bad "tr on bytes: rc=$rc out='$(cat "$T/o")'"
+
+out=$(guard env SHELLOPTS=nounset "$SHELL_WRAP" "$(text 'case $- in *p*) echo privileged ;; *) echo ran ;; esac')" 2>&1); rc=$?
+{ [ "$out" = ran ] && [ "$rc" -eq 0 ]; } && ok "starts with exported shell options" || bad "exported shell options: rc=$rc out='$out'"
+
+BAD_FUNCTION='BASH_FUNC_bad%%=() { echo x &>> y; case a in a) : ;;& esac
+}'
+out=$(guard env "$BAD_FUNCTION" CLAUDE_CODE_SHELL=/bin/zsh "$SHELL_WRAP" "$(text 'echo ran')" 2>&1)
+[ "$out" = ran ] && ok "an exported function prints nothing" || bad "exported function: '$out'"
+
+printf '%s\n' '#!/usr/bin/perl' 'print "$_=$ENV{$_}\n" for sort keys %ENV;' > "$T/bin/envshell"
+chmod +x "$T/bin/envshell"
+caller_environment() {
+  guard env -i HOME="$H" PATH="$T/bin:$PATH" TL_RELAY_HOME="$TLH" "$BAD_FUNCTION" "BASH_FUNC_good%%=() { echo x
+}" PWD="$F" 'npm_config_//example.invalid/:x=1' 'a.b=2' "M=1${NL}2" SHLVL=3 npm_config_userconfig=/custom CLAUDE_CODE_SHELL=envshell "$@" 2>&1
+}
+direct=$(caller_environment "$T/bin/envshell")
+out=$(caller_environment "$SHELL_WRAP" x)
+{ has "$direct" 'a.b=2' && [ "$out" = "$direct" ]; } && ok "the command gets the caller environment" || bad "the command gets another environment"
 
 printf 'x' > "$T/afile"
 out=$(guard env TL_RELAY_GUARD_MODE=log TL_RELAY_HOME="$T/afile" "$SHELL_WRAP" "$(text 'echo ran')" 2>"$T/e"); rc=$?
@@ -164,6 +228,11 @@ guard "$SHELL_WRAP" 2>&-; rc=$?
 [ "$(cat "$T/rc")" = 2 ] && ok "broken stderr pipe exits 2" || bad "broken stderr pipe: rc=$(cat "$T/rc")"
 guard env CLAUDE_CODE_SHELL=/nonexistent/sh "$SHELL_WRAP" "$(text 'echo ran')" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "a missing shell exits 2" || bad "missing shell: rc=$rc"
+
+out=$(guard env CLAUDE_CODE_SHELL=zsh "$SHELL_WRAP" "$(text 'echo "${ZSH_VERSION:+zsh}"')" 2>&1); rc=$?
+{ [ "$out" = zsh ] && [ "$rc" -eq 0 ]; } && ok "finds a bare shell name on PATH" || bad "bare shell name: rc=$rc out='$out'"
+guard env CLAUDE_CODE_SHELL=no-such-shell "$SHELL_WRAP" "$(text 'echo ran')" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "an unknown bare shell name exits 2" || bad "unknown bare shell: rc=$rc"
 
 printf '{"exceptions": [{"command": "mytool", "opens": ["*/.npmrc"]}]}\n' > "$TLH/secret-guard.json"
 out=$(guard "$SHELL_WRAP" "$(text 'mytool')" 2>&1)
@@ -179,11 +248,22 @@ out=$(guard env NPM_CONFIG_USERCONFIG=/custom "$SHELL_WRAP" "$(text 'echo "[${np
 out=$(guard "$SHELL_WRAP" "source /nonexistent/snapshot-zsh-1.sh 2>/dev/null || true && eval 'echo snapshot-bash-\${ZSH_VERSION:+ zsh}' < /dev/null && pwd -P >| /dev/null" 2>&1)
 has "$out" " zsh" && ok "the snapshot path picks the shell" || bad "snapshot shell: '$out'"
 
+for quoted in "'/nonexistent/a b/snapshot-zsh-1.sh'" '"/nonexistent/a b/snapshot-zsh-1.sh"' '/nonexistent/a\ b/snapshot-zsh-1.sh'; do
+  out=$(guard "$SHELL_WRAP" "source $quoted 2>/dev/null || true && eval 'echo \${ZSH_VERSION:+zsh}' < /dev/null && pwd -P >| /dev/null" 2>&1)
+  [ "$out" = zsh ] && ok "a blank in the snapshot path keeps the shell: $quoted" || bad "snapshot with a blank $quoted: '$out'"
+done
+
+logged 'X="abc cat' >/dev/null
 tag=$(jq -r .tag "$L" | sed -n 1p)
 printf '#!/bin/sh\ncat "%s"\n' "$T/events" > "$T/fakebin/log"
 jq -cn --arg m "$(printf 'Sandbox: Google Chrome(76207) allow file-read-data /work/app/.env\n%s' "$tag")" '{eventMessage: $m}' > "$T/events"
 out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" --since '2026-01-01 00:00:00' 2>&1)
 [ "$out" = "1 unparsed | Google Chrome | /work/app/.env" ] && ok "report keeps process names with spaces" || bad "report spaces: '$out'"
+for message in 'Sandbox: cat(76207) allow' '12 duplicate reports for Sandbox: cat(76207) allow' '1 duplicate report for Sandbox: cat(76207) allow'; do
+  jq -cn --arg m "$(printf '%s file-read-data /work/app/.env\n%s' "$message" "$tag")" '{eventMessage: $m}'
+done > "$T/events"
+out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" --since '2026-01-01 00:00:00' 2>&1)
+[ "$out" = "14 unparsed | cat | /work/app/.env" ] && ok "report counts folded duplicates" || bad "report duplicates: '$out'"
 printf '#!/bin/sh\necho oops-from-log >&2\nexit 1\n' > "$T/fakebin/log"
 out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" 2>&1); rc=$?
 { [ "$rc" -ne 0 ] && has "$out" oops-from-log; } && ok "report prints the log show error" || bad "report error: rc=$rc out='$out'"
