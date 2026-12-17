@@ -1,4 +1,4 @@
-import fnmatch, os, re, subprocess, sys
+import fnmatch, functools, os, re, subprocess, sys
 from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -112,13 +112,23 @@ def spellings(path: str) -> Tuple[str, str]:
     return real_path(path), os.path.join(real_path(directory), name)
 
 
+@functools.lru_cache(maxsize=None)
+def _compiled(patterns: Tuple[str, ...]):
+    return re.compile("|".join("(?:" + fnmatch.translate(pattern) + ")" for pattern in patterns))
+
+
 def _matches(name: str, patterns: Sequence[str]) -> bool:
-    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+    return bool(patterns) and _compiled(tuple(patterns)).match(name) is not None
+
+
+@functools.lru_cache(maxsize=None)
+def _home_prefix(home: str) -> str:
+    return without_data_volume(home).casefold().rstrip("/") + "/"
 
 
 def is_protected(path: str, home: str) -> bool:
     lowered = without_data_volume(path).casefold()
-    home_prefix = without_data_volume(home).casefold().rstrip("/") + "/"
+    home_prefix = _home_prefix(home)
     if lowered.startswith(home_prefix):
         relative = lowered[len(home_prefix):].rstrip("/")
         if _matches(relative, READABLE_HOME_PATHS):
@@ -127,11 +137,9 @@ def is_protected(path: str, home: str) -> bool:
             if relative == entry or relative.startswith(entry + "/"):
                 return True
     name = lowered.rsplit("/", 1)[-1]
-    if _matches(name, READABLE_NAMES):
+    if not _matches(name, PROTECTED_NAMES) or _matches(name, READABLE_NAMES):
         return False
-    if any(marker in lowered for marker in PACKAGE_DIR_MARKERS) and _matches(name, PACKAGE_DIR_NAMES):
-        return False
-    return _matches(name, PROTECTED_NAMES)
+    return not (any(marker in lowered for marker in PACKAGE_DIR_MARKERS) and _matches(name, PACKAGE_DIR_NAMES))
 
 
 def npmrc_is_safe(path: str) -> bool:

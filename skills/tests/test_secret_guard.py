@@ -38,6 +38,20 @@ class ClassifyTest(unittest.TestCase):
                      "/work/app/environment.ts", "/work/app/keys.md"):
             self.assertFalse(sg.is_protected(path, HOME), path)
 
+    def test_matches_agrees_with_fnmatch(self):
+        import fnmatch
+        tuples = (sg.PROTECTED_NAMES, sg.READABLE_NAMES, sg.READABLE_HOME_PATHS, sg.PACKAGE_DIR_NAMES,
+                  ("src/*.pem", "a?c", "[ab].key", "x\nkey"), ())
+        patterns = {pattern for group in tuples for pattern in group}
+        names = {pattern.replace("*", fill).replace("?", "b") for pattern in patterns
+                 for fill in ("", "x", "a.b", "a/b", "\n")}
+        names |= {prefix + name + suffix for name in set(names) for prefix in ("", "x", "/") for suffix in ("", "x", "\n")}
+        for group in tuples:
+            for name in names:
+                expected = any(fnmatch.fnmatchcase(name, pattern) for pattern in group)
+                self.assertEqual(sg._matches(name, group), expected, (name, group))
+                self.assertEqual(sg._matches(name, list(group)), expected, (name, group))
+
     def test_readable_home_path_wins_over_name_rules(self):
         self.assertFalse(sg.is_protected("/home-dir/.ssh/.env.pub", HOME))
 
