@@ -23,6 +23,21 @@ def programs_by_tag(tl_home):
     return found
 
 
+def count_file_reads(tl_home, since, counts):
+    try:
+        with open(os.path.join(tl_home, "secret-guard", "files.jsonl"), encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    entry = json.loads(line)
+                    when = entry["time"][:19].replace("T", " ")
+                    if when >= since:
+                        counts[("file tool", entry["tool"], entry["path"])] += 1
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser(prog="secret-guard-report")
     parser.add_argument("--since", default=(datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S"))
@@ -50,6 +65,7 @@ def main():
         if denial and tag:
             repeats, process, path = denial.groups()
             counts[(programs.get(tag.group(0), "unknown"), process, path)] += int(repeats or 1)
+    count_file_reads(tl_home, args.since, counts)
     for (program, process, path), count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
         print(f"{count} {program} | {process} | {path}")
     return 0

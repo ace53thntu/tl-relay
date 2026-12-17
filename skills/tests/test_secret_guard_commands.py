@@ -7,6 +7,7 @@ import secret_guard as sg
 import secret_guard_commands as sc
 
 HOOK = pathlib.Path(__file__).resolve().parents[2] / "maintainer" / "hooks" / "wrap-bash-exit-code.py"
+FILES_HOOK = HOOK.with_name("secret-guard-files.py")
 HOME = "/home-dir"
 EMPTY_SETTINGS = sg.Settings((), {})
 N = (f"{HOME}/.npmrc", "*/.npmrc")
@@ -152,6 +153,24 @@ class GrantTest(RepoCase):
                         "git clone -u x git@example.invalid:x/a.git", "git clone -c core.sshCommand=x u",
                         "git ls-remote --upload-pack=x origin", "git rebase -x x main", "git rebase --exec x main",
                         "git push --exe=x origin", "git clone --config=x u"):
+            self.assertEqual(self.grant(command), NONE, command)
+
+
+class FileHookGrantTest(RepoCase):
+    def test_file_hook_may_classify_npmrc(self):
+        real = os.path.realpath(FILES_HOOK)
+        command = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 '{real}'"
+        self.assertEqual(self.grant(command).opened, ("*/.npmrc",))
+        self.assertEqual(self.grant(command.replace("secret-guard-files", "other")), NONE)
+
+    def test_file_hook_grant_matches_only_the_exact_shape(self):
+        real = os.path.realpath(FILES_HOOK)
+        base = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 '{real}'"
+        for command in (base + " && cat x", base + " x", base + "; id", "FOO=1 " + base, base + " | cat",
+                        f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 '{real}x'",
+                        f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 -c 'x' '{real}'",
+                        f"TL_RELAY_HOME='/home-dir/.tl' /bin/sh '{real}'",
+                        f"/usr/bin/python3 '{real}'", f"TL_RELAY_HOME=$X /usr/bin/python3 '{real}'"):
             self.assertEqual(self.grant(command), NONE, command)
 
 

@@ -91,6 +91,9 @@ class Rule(NamedTuple):
 
 
 EMPTY = Grant((), False)
+FILE_HOOK = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+                                          "maintainer", "hooks", "secret-guard-files.py"))
+FILE_HOOK_GRANT = Grant(("*/.npmrc",), False)
 GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "codespace", "discussion", "event", "gist",
                "gpg-key", "issue", "label", "licenses", "org", "pr", "preview", "project", "release", "repo",
                "ruleset", "run", "search", "secret", "skill", "ssh-key", "status", "variable", "workflow")
@@ -477,7 +480,20 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
     return words, cd_path, prefixed
 
 
+def _is_file_hook(command: str) -> bool:
+    if any(char in command for char in NOT_PLAIN):
+        return False
+    tokens = _lex(command)
+    if tokens is None or len(tokens) != 3 or any(token.kind != "word" or token.expansion for token in tokens):
+        return False
+    assigned, program, script = tokens
+    return (assigned.text.startswith("TL_RELAY_HOME=") and program.text == "/usr/bin/python3"
+            and os.path.realpath(script.text) == FILE_HOOK)
+
+
 def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
+    if _is_file_hook(command.strip(BLANKS)):
+        return FILE_HOOK_GRANT
     home = home.rstrip("/")
     parsed = _simple(command, home)
     if parsed is None:

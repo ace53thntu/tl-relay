@@ -268,4 +268,105 @@ printf '#!/bin/sh\necho oops-from-log >&2\nexit 1\n' > "$T/fakebin/log"
 out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" 2>&1); rc=$?
 { [ "$rc" -ne 0 ] && has "$out" oops-from-log; } && ok "report prints the log show error" || bad "report error: rc=$rc out='$out'"
 
+FILES="$HOOKS/secret-guard-files.py"
+REQUIRE="$HOOKS/require-secret-guard.sh"
+mkdir -p "$T/keys" "$T/lit"
+printf 'MARKER_KEY\n' > "$T/keys/id.key"
+ln -s "$T/keys/id.key" "$F/innocent.txt"
+printf '%s\n' "//example.invalid/:_auth""Token=MARKER_NPM" > "$T/lit/.npmrc"
+printf 'MARKER_EX\n' > "$F/.env.example"
+
+payload() { jq -cn --arg t "$1" --arg k "$2" --arg p "$3" --arg c "${4-$F}" '{tool_name: $t, cwd: $c, tool_input: {($k): $p}}'; }
+hook() { input=$1; shift; printf '%s' "$input" | guard "$@" /usr/bin/python3 "$FILES" 2>&1; }
+decision() { printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecision // ""' 2>/dev/null; }
+reason() { printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null; }
+
+for pair in "Read file_path" "Edit file_path" "Write file_path" "NotebookEdit notebook_path"; do
+  set -- $pair
+  out=$(hook "$(payload "$1" "$2" "$F/.env")")
+  { [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "$F/.env" && has "$(reason "$out")" protected; } \
+    && ok "file hook denies $1 on .env" || bad "file hook denies $1 on .env: '$out'"
+done
+
+out=$(hook "$(payload Read file_path "$F/.ENV")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies an upper-case spelling" || bad "file hook upper-case: '$out'"
+out=$(hook "$(payload Read file_path "$F/innocent.txt")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a symlink to a key" || bad "file hook symlink: '$out'"
+ln -s "$F/plain.txt" "$F/.env.linked"
+out=$(hook "$(payload Read file_path "$F/.env.linked")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a .env name that links to a plain file" || bad "file hook env link: '$out'"
+
+out=$(hook "$(payload Read file_path "$F/plain.txt")")
+[ -z "$out" ] && ok "file hook allows a plain file" || bad "file hook plain: '$out'"
+out=$(hook "$(payload Read file_path "$F/.env.example")")
+[ -z "$out" ] && ok "file hook allows .env.example" || bad "file hook example: '$out'"
+out=$(hook "$(payload Read file_path "$F/.npmrc")")
+[ -z "$out" ] && ok "file hook allows a placeholder npmrc" || bad "file hook placeholder npmrc: '$out'"
+out=$(hook "$(payload Read file_path "$T/lit/.npmrc")")
+{ [ "$(decision "$out")" = deny ] && ! has "$out" MARKER_NPM; } && ok "file hook denies a literal-token npmrc" || bad "file hook literal npmrc: '$out'"
+
+out=$(hook "$(payload Read file_path "innocent.txt" "$F")")
+[ "$(decision "$out")" = deny ] && ok "file hook resolves a relative path against cwd" || bad "file hook relative: '$out'"
+out=$(hook "$(payload Read file_path "innocent.txt" "$T")")
+[ -z "$out" ] && ok "file hook resolves a relative path against cwd elsewhere" || bad "file hook relative elsewhere: '$out'"
+
+out=$(hook "$(payload Grep path "$F")")
+{ [ "$(decision "$out")" = deny ] && has "$(reason "$out")" grep; } && ok "file hook denies Grep and names shell grep" || bad "file hook Grep: '$out'"
+
+printf '{"exceptions": 3}\n' > "$TLH/secret-guard.json"
+out=$(hook "$(payload Read file_path "$F/plain.txt")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies on bad settings" || bad "file hook bad settings: '$out'"
+rm -f "$TLH/secret-guard.json"
+
+printf '{"not_secret": {"repo": [".env"]}}\n' > "$TLH/secret-guard.json"
+git -C "$F" remote add origin git@example.invalid:org/repo.git 2>/dev/null
+git -C "$F" add -f .env
+out=$(hook "$(payload Read file_path "$F/.env")")
+[ -z "$out" ] && ok "file hook honours not_secret" || bad "file hook not_secret: '$out'"
+git -C "$F" rm -q --cached .env
+rm -f "$TLH/secret-guard.json"
+
+out=$(hook "$(payload Read file_path "$F/.env")" env TL_RELAY_GUARD_NO_TEMP=0)
+[ -z "$out" ] && ok "file hook allows a temporary file" || bad "file hook temp: '$out'"
+
+rm -rf "$TLH/secret-guard"
+out=$(hook "$(payload Read file_path "$F/.env")" env TL_RELAY_GUARD_MODE=log)
+L="$TLH/secret-guard/files.jsonl"
+{ [ -z "$out" ] && [ "$(wc -l < "$L" | tr -d ' ')" = 1 ] && [ "$(jq -r .tool "$L")" = Read ] \
+  && [ "$(jq -r .path "$L")" = "$F/.env" ]; } && ok "file hook in log mode allows and records" || bad "file hook log mode: out='$out' log='$(cat "$L" 2>/dev/null)'"
+
+out=$(hook "$(payload Read file_path "$F/.env")" env HOME=)
+[ "$(decision "$out")" = deny ] && ok "file hook denies when HOME is empty" || bad "file hook empty home: '$out'"
+
+mkdir -p "$H/.ssh" "$T/linked"
+printf 'MARKER_LINK\n' > "$T/linked/token.txt"
+ln -s "$T/linked/token.txt" "$H/.ssh/via"
+out=$(hook "$(payload Read file_path "$T/linked/token.txt")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies the target of a link in .ssh" || bad "file hook link target: '$out'"
+rm -f "$H/.ssh/via"
+
+mkdir -p "$TLH/secret-guard"
+: > "$T/events"
+printf '#!/bin/sh\ncat "%s"\n' "$T/events" > "$T/fakebin/log"
+printf '%s\n' '{"time": "2026-12-17T10:00:00+00:00", "tool": "Read", "path": "/work/app/.env"}' > "$L"
+out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" --since '2026-01-01 00:00:00' 2>&1)
+[ "$out" = "1 file tool | Read | /work/app/.env" ] && ok "report lists file tool reads" || bad "report file tool: '$out'"
+
+rm -rf "$TLH/secret-guard"
+mkdir -p "$TLH/secret-guard/canary"
+printf 'TL_RELAY_CANARY\n' > "$TLH/secret-guard/canary/.env"
+out=$(guard "$SHELL_WRAP" "/bin/sh '$REQUIRE'" 2>&1)
+[ -z "$out" ] && ok "active check allows under the wrapper" || bad "active check under the wrapper: '$out'"
+out=$(guard /bin/sh "$REQUIRE" 2>&1)
+{ [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "sandbox is not active"; } \
+  && ok "active check denies without the wrapper" || bad "active check without the wrapper: '$out'"
+rm -rf "$TLH/secret-guard"
+out=$(guard /bin/sh "$REQUIRE" 2>&1)
+{ [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "sdlc.py install"; } \
+  && ok "active check denies a missing canary" || bad "active check missing canary: '$out'"
+mkdir -p "$TLH/secret-guard/canary"
+printf 'TL_RELAY_CANARY\n' > "$TLH/secret-guard/canary/.env"
+out=$(guard env TL_RELAY_GUARD_MODE=log /bin/sh "$REQUIRE" 2>&1)
+[ -z "$out" ] && ok "active check allows in log mode" || bad "active check log mode: '$out'"
+
 report

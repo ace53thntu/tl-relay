@@ -359,6 +359,12 @@ def _home_links(real_home: str) -> List[Tuple[str, str, str]]:
     return links
 
 
+def protected_link_targets(home: str) -> List[str]:
+    real_home = os.path.realpath(home).rstrip("/")
+    return sorted({target for relative, _, target in _home_links(real_home)
+                   if not _matches(relative.lower(), READABLE_HOME_PATHS)})
+
+
 def _below_link(glob: str, link: str) -> List[str]:
     rests = []
     for cut, char in enumerate(glob, 1):
