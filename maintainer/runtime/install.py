@@ -294,7 +294,7 @@ def _is_guard_hook(hook, names):
 
 
 def _own_prefix(value):
-    return isinstance(value, str) and value.endswith(GUARD_SHELL_SUFFIX)
+    return isinstance(value, str) and value.endswith(GUARD_SHELL_SUFFIX) and not re.search(r"\s", value)
 
 
 def _with_guard(doc, path, mode, shell, names):
@@ -448,7 +448,7 @@ def plan(repo, home, home_given=False):
     for i, (first, _) in enumerate(guards):
         for second, _ in guards[i + 1:]:
             if _same_settings(first / "settings.json", second / "settings.json"):
-                raise InstallError("install.secret_guard: %s and %s name the same directory" % (json.dumps(str(first)), json.dumps(str(second))))
+                raise InstallError("install.secret_guard: %s and %s use the same settings file" % (json.dumps(str(first)), json.dumps(str(second))))
 
     def mode_of(d):
         return next((m for g, m in guards if _same_settings(d / "settings.json", g / "settings.json")), None)
@@ -475,7 +475,7 @@ def plan(repo, home, home_given=False):
         if mode in ("log", "deny"):
             fragment = merge_settings(fragment, guard_fragment)
         guard = (mode, shell, names) if mode else None
-        out.append((d / "settings.json",) + _merged(d / "settings.json", fragment, home, home_given, guard=guard))
+        out.append((d / "settings.json",) + _merged(d / "settings.json", fragment, home, home_given, project=mode == "remove" and d not in dirs, guard=guard))
     if not shared:
         out.append((project,) + _merged(project, fragments["settings-fragment.json"], home, home_given, project=True))
     for path, _, new in out:

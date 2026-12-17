@@ -1417,6 +1417,34 @@ class SecretGuard(unittest.TestCase):
             self.assertIn(name, [install._script(c) for c in hook_commands(doc)])
         self.assertIn("export TL_RELAY_GUARD_SETTINGS=''\n", (home / "env.sh").read_text())
 
+    def test_project_directory_with_remove_never_gets_the_home_key(self):
+        (self.root / "work").mkdir()
+        (self.root / "work" / ".claude").mkdir()
+        os.symlink(self.root / "work" / ".claude", self.root / "alias")
+        for spelling in (self.root / "work" / ".claude", self.root / "alias"):
+            with self.subTest(spelling=spelling.name):
+                home = guarded(self.tmp.name, {str(spelling): "remove"})
+                changes = [new for p, old, new in self.plan(home) if p.name == "settings.json" and p.parent in (spelling, self.root.resolve() / "work" / ".claude")]
+                self.assertTrue(changes)
+                for new in changes:
+                    self.assertNotIn("TL_RELAY_HOME", json.loads(new).get("env", {}))
+
+    def test_chained_shell_prefix_is_foreign(self):
+        chained = "/opt/wrap /repo/maintainer/hooks/secret-guard-shell.py"
+        for mode in ("deny", "remove"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                home = guarded(tmp, {"claude-a": mode})
+                path = pathlib.Path(tmp) / "claude-a" / "settings.json"
+                path.parent.mkdir()
+                path.write_text(json.dumps({"env": {"CLAUDE_CODE_SHELL_PREFIX": chained}}))
+                with unittest.mock.patch.dict(os.environ, pinned({"TL_RELAY_HOME": str(home), "TL_RELAY_REPO": str(REPO)}), clear=True):
+                    if mode == "deny":
+                        with self.assertRaises(install.InstallError):
+                            install.plan(REPO, home)
+                    else:
+                        install.apply(install.plan(REPO, home))
+                        self.assertEqual(json.loads(path.read_text())["env"]["CLAUDE_CODE_SHELL_PREFIX"], chained)
+
     def test_project_directory_with_deny_gets_one_change_with_both_fragments(self):
         project = self.root / "work" / ".claude"
         home = guarded(self.tmp.name, {str(project): "deny"})
@@ -1435,6 +1463,7 @@ class SecretGuard(unittest.TestCase):
         with self.assertRaises(install.InstallError) as ctx:
             self.plan(home)
         self.assertIn("install.secret_guard", str(ctx.exception))
+        self.assertIn("same settings file", str(ctx.exception))
 
     def test_secret_guard_refuses_a_repo_path_with_whitespace(self):
         spaced = self.root / "tl relay"
