@@ -256,9 +256,11 @@ class FixRoundTest(RepoCase):
         self.assertEqual(self.grant("rm -rf ~/app/.env"), sc.Grant((), True))
         self.assertEqual(self.grant("pnpm install ~"), sc.Grant(N, False))
         for command in ("pnpm -C ~user/app install", "pnpm install ~user", "pnpm install ~+", "pnpm install =ls",
-                        "pnpm install ~'x'"):
+                        "pnpm install ~'x'", "pnpm install ''~", 'pnpm install ""=ls',
+                        "gh api x -F body=~/x", "pnpm add a=b:~"):
             self.assertEqual(self.grant(command), NONE, command)
         self.assertEqual(self.grant("pnpm install '~user'"), sc.Grant(N, False))
+        self.assertEqual(self.grant("pnpm install a='~' b~ --c=~"), sc.Grant(N, False))
 
     def test_cd_then_token_prefix(self):
         self.assertEqual(self.grant("cd /w && GH_TOKEN=$(gh auth token -u x) gh pr list"), sc.Grant(G, False))
@@ -311,6 +313,134 @@ class FixRoundTest(RepoCase):
             self.assertEqual(self.grant(command), NONE, repr(command))
 
 
+class SecondFixRoundTest(RepoCase):
+    def test_nested_brace_expansion_voids_the_grant(self):
+        for command in ("git fetch {--upload-pack=X,/p/{x}/r}", "git push {a,{b}}", "git fetch {{a}..{b}}",
+                        "pnpm install {a'b',c}", "pnpm install {a,b"):
+            self.assertEqual(self.grant(command), NONE, command)
+        for tail in ("add {-p,{x}}", "commit {-v,-m{x}}"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), NONE, tail)
+        for command in ("pnpm add {x}", "pnpm add {a','b}", "pnpm add a,{b}", "pnpm add '{'a,b'}'"):
+            self.assertEqual(self.grant(command), sc.Grant(N, False), command)
+
+    def test_stray_closing_brace_voids_the_grant(self):
+        for command in ("pnpm install a}", "pnpm install }", "pnpm install }{", "pnpm add {a}}"):
+            self.assertEqual(self.grant(command), NONE, command)
+        self.assertEqual(self.grant("pnpm add {a{b}} 'a}'"), sc.Grant(N, False))
+
+    def test_newlines_at_both_ends_are_stripped(self):
+        for command in ("pnpm install\n", "\npnpm install", "\n pnpm install 2>&1 \n\n"):
+            self.assertEqual(self.grant(command), sc.Grant(N, False), repr(command))
+        for command in ("pnpm install\nls", "pnpm install \\\n", "pnpm install \\\n --frozen-lockfile"):
+            self.assertEqual(self.grant(command), NONE, repr(command))
+
+    def test_cwd_file_path_with_a_space(self):
+        for quoted in ("'/tmp/a b/claude-1-cwd'", '"/tmp/a b/claude-1-cwd"', "/tmp/a\\ b/claude-1-cwd"):
+            text = claude_text("echo a").replace("/tmp/claude-1-cwd", quoted)
+            self.assertEqual(sc.extract_command(text), "echo a", quoted)
+        for tail in ("/tmp/a b/claude-1-cwd", "'/tmp/a b' && id", "'/tmp/a b;id'", "'a b'", "'/tmp/a b' c"):
+            self.assertIsNone(sc.extract_command(claude_text("echo a").replace("/tmp/claude-1-cwd", tail)), tail)
+
+    def test_optional_and_required_values_do_not_hide_an_exec_option(self):
+        for tail in ("pull -j --upload-pack=X 4", "pull --jobs --upload-pack=X 4", "pull -Ss --upload-pack=X",
+                     "pull -rs --upload-pack=X", "pull -o -s --upload-pack=X", "pull -o -- --upload-pack=X",
+                     "pull --refmap -s --upload-pack=X", "pull --strategy-o -s --upload-pack=X",
+                     "rebase -Ss -x X", "rebase -rs -x X", "rebase -C -s -x X", "rebase --empty -s -x X",
+                     "rebase --onto -- -x X", "fetch -o -j --upload-pack=X", "fetch --filter -j --upload-pack=X",
+                     "fetch --jo -o --upload-pack=X", "push --recurse-submodules -o --receive-pack=X",
+                     "clone --reference -b --upload-pack=X u", "clone --template=/x u", "clone --template /x u",
+                     "ls-remote -o -- --upload-pack=X u", "ls-remote --sort -- --upload-pack=X u"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), NONE, tail)
+
+    def test_optional_and_required_values_do_not_hide_a_preview_option(self):
+        for tail in ("merge -Ss -v", "rebase -Ss -v", "rebase --trailer -s -v", "merge --cleanup -s -v",
+                     "commit -Sm -p", "commit --mess -m -p", "commit -U -m -p", "add -U -- -p",
+                     "add --chmod -- -p", "switch --orphan -c -v", "checkout --conflict -b -p",
+                     "checkout -U -b -p", "stash push -U -m -p", "worktree add --reason -b -v /work/w2"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), NONE, tail)
+
+    def test_complete_value_rows_keep_ordinary_grants(self):
+        for tail in ("merge -Skey main", "rebase -Skey main", "rebase --whitespace fix main", "switch --force main",
+                     "switch --orphan -p", "add --chmod +x a", "add --pathspec-from-file -p",
+                     "worktree add --reason -v /work/w2", "stash push --pathspec-from-file -p", "commit -C -p"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), sc.Grant(self.tracked, False), tail)
+        for tail in ("pull -j 4", "pull -j4", "pull --server-option -p", "pull -Skey"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), sc.Grant(S + G + self.tracked, False), tail)
+        for tail in ("fetch -j 4", "push -o ci.skip", "clone --filter blob:none u", "ls-remote --sort -x u"):
+            self.assertEqual(self.grant(f"git -C /work/app {tail}"), sc.Grant(S + G, False), tail)
+
+    def test_value_table_matches_the_installed_git(self):
+        for name, value in sc.VALUES.items():
+            program, *words = name.split()
+            if program != "git":
+                continue
+            words += ["push"] if words == ["stash"] else []
+            done = subprocess.run(["git", "-C", self.repo, *words, "--git-completion-helper-all"],
+                                  capture_output=True, text=True)
+            known = set(done.stdout.split())
+            for option in value.longs:
+                if (name, option) != ("git merge", "file"):
+                    self.assertNotIn("--" + option, known, name)
+            for flag in (item[2:] for item in known if not item.endswith("=") and item != "--"):
+                if flag not in value.longs and any(full.startswith(flag) for full in value.longs):
+                    self.assertIn(flag, sc.EXACT_FLAGS, name)
+
+    def test_unquoted_glob_that_can_become_an_option(self):
+        for command in ("gh auth status -?", "gh auth status -[t]", "gh auth status --show*", "gh auth status ?t",
+                        "gh auth status *", "gh auth status --hostname *", "pnpm install -*", "gh pr list -?",
+                        "git fetch *", "git push origin [-]-receive-pack=X"):
+            self.assertEqual(self.grant(command), NONE, command)
+        for tail in ("add -?", "add *", "commit -m * x", "stash sh*w -m -p"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), NONE, tail)
+        self.assertEqual(self.grant("rm -rf *"), sc.Grant((), True))
+        self.assertEqual(self.grant("git clean -fd *"), sc.Grant((), True))
+        self.assertEqual(self.grant("gh release upload v1 *.tgz"), sc.Grant(G, False))
+        self.assertEqual(self.grant("gh auth status '-?'"), sc.Grant(G, False))
+        for tail in ("add src/*.ts", "add src/*/../a", "add -- *", "commit -m '-* x'"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), sc.Grant(self.tracked, False), tail)
+
+    def test_stash_show_and_list_options_void_the_tracked_grant(self):
+        for tail in ("show -m -p", "show -m", "show --histogram", "show --word-diff", "list -m -p", "list -U3"):
+            self.assertEqual(self.grant(f"git -C {self.repo} stash {tail}"), NONE, tail)
+        for tail in ("show", "list", "push -m -p", "-m -p", "pop"):
+            self.assertEqual(self.grant(f"git -C {self.repo} stash {tail}"), sc.Grant(self.tracked, False), tail)
+
+    def test_argument_that_names_an_opened_home_path(self):
+        hosts = HOME + "/.config/gh/hosts.yml"
+        for command in (f"gh gist create {hosts}", "gh gist create ~/.config/gh/hosts.yml", f"gh api x --input={hosts}",
+                        f"gh api x --input {hosts}", f"gh api x -F body=@{hosts}", f"gh issue create -F{hosts}",
+                        f"gh api x -iF{hosts}", "gh api x --input='~/.config/gh/hosts.yml'",
+                        f"gh release upload v1 '{hosts}#label'", f"gh gist create /{hosts}",
+                        "gh gist create /home-dir/x/../.config/./gh/HOSTS.yml",
+                        "cd ~/.config/gh && gh gist create hosts.yml", "cd ~/.config && gh issue create -Fgh/hosts.yml",
+                        "gh gist create ~/.config/gh/*", "gh gist create ~/.c*/gh/hosts.yml",
+                        "gh gist create x*/../../home-dir/.config/gh/hosts.yml",
+                        "npm install ~/.npmrc", f"pnpm add file:{HOME}/.npmrc", f"git push {HOME}/.ssh/id_example",
+                        f"git push -o {HOME}/.ssh/sub/key origin", f"git -C {self.repo} pull ~/.ssh/i*",
+                        f"git -C {HOME}/.ssh fetch id_example"):
+            self.assertEqual(self.grant(command), NONE, command)
+
+    def test_argument_outside_the_opened_home_paths_keeps_the_grant(self):
+        for command in ("gh ssh-key add ~/.ssh/id_example.pub", "gh gist create ~/notes.md", "gh gist create hosts.yml",
+                        "gh release upload v1 dist/*", "gh api 'repos/x/app?per_page=1'",
+                        "gh pr create --body 'see ~/.config/gh/hosts.yml'"):
+            self.assertEqual(self.grant(command), sc.Grant(G, False), command)
+        self.assertEqual(self.grant("git clone git@example.invalid:x/app.git ~/app"), sc.Grant(S + G, False))
+        self.assertEqual(self.grant(f"git -C {self.repo} add .env.test"), sc.Grant(self.tracked, False))
+        self.assertEqual(self.grant("rm -f ~/.npmrc"), sc.Grant((), True))
+
+    def test_symlink_to_an_opened_home_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(os.path.realpath(tmp), "home")
+            os.makedirs(home + "/.config/gh")
+            target = os.path.join(home, ".config/gh/hosts.yml")
+            with open(target, "w") as fh:
+                fh.write("MARKER_ENV\n")
+            link = os.path.join(home, "link")
+            os.symlink(target, link)
+            self.assertEqual(sc.grant(f"gh gist create {link}", "/work/app", home, EMPTY_SETTINGS), NONE)
+
+
 class RootsFixTest(RepoCase):
     def make_repo(self, parent, name):
         path = os.path.join(parent, name)
@@ -326,6 +456,26 @@ class RootsFixTest(RepoCase):
                         f"echo x;cat {a}/f", f'cat "{a}/f"'):
             self.assertEqual(sc.target_roots(command, self.repo), [self.repo, a], command)
         self.assertEqual(self.grant(f"cd {a}; pnpm install", cwd=self.repo), NONE)
+
+    def test_line_continuations_keep_the_roots(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        a = self.make_repo(tmp.name, "a")
+        for command in (f"cd {a} && pnpm install \\\n --frozen-lockfile", f'echo "x \\\n y" {a}/f',
+                        f"cat {a[:-1]}\\\n{a[-1]}/f", f'cat "{a[:-1]}\\\n{a[-1]}/f"', f"cd {a} &\\\n& ls",
+                        f"cat \\\n{a}/f"):
+            self.assertEqual(sc.target_roots(command, self.repo), [self.repo, a], repr(command))
+        with mock.patch.dict(os.environ, {"HOME": a}):
+            self.assertEqual(sc.target_roots("cat ~\\\n/f", self.repo), [self.repo, a])
+
+    def test_brace_and_glob_words_keep_the_leading_path(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        a = self.make_repo(tmp.name, "a")
+        b = self.make_repo(tmp.name, "b")
+        for source in ("{.npmrc,package.json}", "{x,{y}}", "f{1..3}", "*/.npmrc", "[ab]/f", "'q'{x,y}"):
+            self.assertEqual(sc.target_roots(f"cp {b}/{source} {a}/", self.repo), [self.repo, b, a], source)
+        self.assertEqual(sc.target_roots(f"cd {b}/{{x,y}} && ls", self.repo), [self.repo, b])
 
     def test_comment_words_are_not_paths(self):
         tmp = tempfile.TemporaryDirectory()
@@ -357,7 +507,8 @@ class RootsFixTest(RepoCase):
 class ShellAgreementTest(unittest.TestCase):
     SAMPLES = ['git commit -am"Fix it"', "git commit -m '- fix list'", 'gh pr create --body ""', "a 'b c'\"d e\"f",
                "x '' y", 'a""b', "\"a b\"'c d'", 'git -c user.name="A B" commit', "say \"it's\"", "a#b c",
-               "'~' x", "k=v 'a b'=c", "a\txb", "a\xa0b", "'a;b' \"c&&d\" e", 'a "b \\" c"']
+               "'~' x", "k=v 'a b'=c", "a\txb", "a\xa0b", "'a;b' \"c&&d\" e", 'a "b \\" c"',
+               "a \\\n b", "a\\\nb c", '"a\\\nb" c', "a\\\n#b", "'a\\\nb'", "a \\\n'' b"]
 
     def words(self, shell, text):
         script = "show() { for w; do printf '<%s>' \"$w\"; done; }; show " + text

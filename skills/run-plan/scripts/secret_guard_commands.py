@@ -1,5 +1,5 @@
-import os, re, shlex, sys
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+import os, re, shlex, string, sys
+from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import secret_guard
@@ -9,12 +9,17 @@ WRAP_PREFIX = ("trap '__cc_rc=$?; [ \"$__cc_rc\" -eq 0 ] || printf \"\\n[exit co
                "exit 0' EXIT\n{ ")
 WRAP_SUFFIX = "\n}; __cc_rc=$?; [ \"$__cc_rc\" -eq 0 ] || printf '\\n[exit code %s]\\n' \"$__cc_rc\""
 EVAL_TAILS = (["<", "/dev/null", "&&", "pwd", "-P", ">|"], ["&&", "pwd", "-P", ">|"])
-EVAL_PATH = re.compile(r"\A/[A-Za-z0-9._/+@=,-]+\Z")
+EVAL_PATH = re.compile(r"\A/[A-Za-z0-9._/+@=, -]+\Z")
 LEADING = re.compile(r"\A(cd [^\s;&|<>()$`\\'\"]+ && )?(GH_TOKEN=\$\(gh auth token -u [A-Za-z0-9][A-Za-z0-9-]*\) )?")
 OPERATOR_CHARS = "();<>|&"
 BLANKS = " \t\n"
 NOT_PLAIN = "\n\r`$\\"
-BRACES = re.compile(r"\{[^{}]*(,|\.\.)[^{}]*\}")
+BRACES = re.compile(r"\{(?=.*(?:,|\.\.))", re.DOTALL)
+GLOB = re.compile(r"[*?\[]")
+MULTIPLE = re.compile(BRACES.pattern + "|" + GLOB.pattern, re.DOTALL)
+ASSIGNED_TILDE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\+?=(?:.*:)?~", re.DOTALL)
+CONTINUATION = "\\\n"
+MAX_PATH = 4096
 PATH_UNSAFE = frozenset("*?[]{}!")
 MAX_ROOTS = 5
 MAX_DIRECTORIES = 25
@@ -24,9 +29,11 @@ PATH_OPTIONS = {"git": ("-C",), "pnpm": ("-C", "--dir", "--prefix"), "yarn": ("-
 PREVIEW_LONG = ("patch", "verbose", "interactive", "edit")
 PREVIEW_SHORT = "pvie"
 EXEC_LONG = ("exec", "upload-pack", "receive-pack", "config")
+EXEC_LONG_ONLY = {"clone": ("template",)}
 EXEC_SHORT = {"clone": "cu", "ls-remote": "u", "rebase": "x"}
 TOKEN_LONG = ("show-token",)
 TOKEN_SHORT = "t"
+EXACT_FLAGS = ("force", "recurse-submodules")
 
 
 class Value(NamedTuple):
@@ -35,19 +42,29 @@ class Value(NamedTuple):
     longs: Tuple[str, ...] = ()
 
 
+DIFF_VALUES = ("unified", "inter-hunk-context")
+FETCH_VALUES = ("upload-pack", "depth", "deepen", "shallow-since", "shallow-exclude", "refmap", "server-option",
+                "negotiation-tip")
 VALUES: Dict[str, Value] = {
-    "git commit": Value("mFCct", "Su", ("message", "file", "reuse-message", "reedit-message", "fixup", "squash",
-                                         "author", "date", "template", "cleanup", "trailer", "pathspec-from-file")),
-    "git merge": Value("mFsX", "", ("message", "file", "strategy", "strategy-option", "into-name")),
-    "git rebase": Value("sX", "", ("strategy", "strategy-option", "onto")),
-    "git pull": Value("sXj", "", ("strategy", "strategy-option", "jobs", "depth")),
-    "git push": Value("o", "", ("push-option", "repo")),
-    "git fetch": Value("j", "", ("jobs", "depth", "deepen", "shallow-since", "shallow-exclude")),
-    "git clone": Value("boj", "", ("branch", "origin", "depth", "jobs")),
-    "git switch": Value("cC", "", ("create", "force-create")),
-    "git checkout": Value("bB", "", ()),
-    "git stash": Value("m", "", ("message",)),
-    "git worktree add": Value("bB", "", ()),
+    "git add": Value("U", "", ("chmod", "pathspec-from-file") + DIFF_VALUES),
+    "git commit": Value("mFCctU", "Su", ("message", "file", "reuse-message", "reedit-message", "fixup", "squash",
+                                          "author", "date", "template", "cleanup", "trailer",
+                                          "pathspec-from-file") + DIFF_VALUES),
+    "git merge": Value("mFsX", "S", ("message", "file", "strategy", "strategy-option", "into-name", "cleanup")),
+    "git rebase": Value("sXxC", "Sr", ("strategy", "strategy-option", "onto", "exec", "trailer", "whitespace",
+                                        "empty")),
+    "git pull": Value("sXo", "Srj", ("strategy", "strategy-option", "cleanup") + FETCH_VALUES),
+    "git push": Value("o", "", ("push-option", "repo", "recurse-submodules", "receive-pack", "exec")),
+    "git fetch": Value("jo", "", ("jobs", "filter", "submodule-prefix", "recurse-submodules-default") + FETCH_VALUES),
+    "git ls-remote": Value("o", "", ("upload-pack", "exec", "sort", "server-option")),
+    "git clone": Value("bojuc", "", ("branch", "origin", "depth", "jobs", "template", "reference",
+                                      "reference-if-able", "revision", "upload-pack", "shallow-since",
+                                      "shallow-exclude", "separate-git-dir", "ref-format", "config",
+                                      "server-option", "filter", "bundle-uri")),
+    "git switch": Value("cC", "t", ("create", "force-create", "conflict", "orphan")),
+    "git checkout": Value("bBU", "t", ("conflict", "orphan", "pathspec-from-file") + DIFF_VALUES),
+    "git stash": Value("mU", "", ("message", "pathspec-from-file", "to-ref") + DIFF_VALUES),
+    "git worktree add": Value("bB", "", ("reason",)),
     "gh auth status": Value("h", "", ("hostname", "jq", "json", "template")),
 }
 
@@ -126,6 +143,12 @@ def extract_command(text: str) -> Optional[str]:
     return None
 
 
+def _skip_continuations(text: str, index: int) -> int:
+    while text.startswith(CONTINUATION, index):
+        index += len(CONTINUATION)
+    return index
+
+
 def _lex(text: str) -> Optional[List[Tok]]:
     tokens: List[Tok] = []
     chars: List[str] = []
@@ -144,7 +167,9 @@ def _lex(text: str) -> Optional[List[Tok]]:
     size = len(text)
     while index < size:
         char = text[index]
-        if char in BLANKS:
+        if text.startswith(CONTINUATION, index):
+            index = _skip_continuations(text, index)
+        elif char in BLANKS:
             flush()
             index += 1
         elif char == "'":
@@ -159,6 +184,9 @@ def _lex(text: str) -> Optional[List[Tok]]:
             piece = []
             index += 1
             while index < size and text[index] != '"':
+                if text.startswith(CONTINUATION, index):
+                    index = _skip_continuations(text, index)
+                    continue
                 if text[index] == "\\" and index + 1 < size and text[index + 1] in '"\\$`':
                     index += 1
                 piece.append(text[index])
@@ -170,7 +198,7 @@ def _lex(text: str) -> Optional[List[Tok]]:
             hidden.append("\0" * len(piece))
             index += 1
         elif char == "\\":
-            if index + 1 >= size or text[index + 1] == "\n":
+            if index + 1 >= size:
                 return None
             state["started"] = True
             chars.append(text[index + 1])
@@ -178,15 +206,16 @@ def _lex(text: str) -> Optional[List[Tok]]:
             index += 2
         elif char in OPERATOR_CHARS:
             flush()
-            end = index
-            while end < size and text[end] in OPERATOR_CHARS:
-                end += 1
-            tokens.append(Tok(text[index:end], "op", "", 0))
-            index = end
+            operator = ""
+            while index < size and text[index] in OPERATOR_CHARS:
+                operator += text[index]
+                index = _skip_continuations(text, index + 1)
+            tokens.append(Tok(operator, "op", "", 0))
         else:
             if not state["started"]:
                 state["started"] = True
-                following = text[index + 1] if index + 1 < size else " "
+                after = _skip_continuations(text, index + 1)
+                following = text[after] if after < size else " "
                 if char == "#":
                     end = text.find("\n", index)
                     end = size if end == -1 else end
@@ -199,6 +228,8 @@ def _lex(text: str) -> Optional[List[Tok]]:
                 elif char == "~":
                     plain = following in BLANKS + "/" or following in OPERATOR_CHARS
                     state["expansion"] = 1 if plain else 2
+            elif char in "~=" and not any(chars):
+                state["expansion"] = 2
             chars.append(char)
             hidden.append(char)
             index += 1
@@ -206,13 +237,40 @@ def _lex(text: str) -> Optional[List[Tok]]:
     return tokens
 
 
-def _expand(tokens: Sequence[Tok], home: str) -> Optional[List[str]]:
+def _at_home(token: Tok, home: str) -> Tok:
+    if token.expansion != 1:
+        return token
+    return token._replace(text=home + token.text[1:], unquoted="\0" * len(home) + token.unquoted[1:])
+
+
+def _stray_brace(text: str) -> bool:
+    depth = 0
+    for char in text:
+        depth += (char == "{") - (char == "}")
+        if depth < 0:
+            return True
+    return False
+
+
+def _expand(tokens: Sequence[Tok], home: str) -> Optional[List[Tok]]:
     words = []
     for token in tokens:
         if token.kind != "word" or token.expansion == 2 or BRACES.search(token.unquoted):
             return None
-        words.append(home + token.text[1:] if token.expansion == 1 else token.text)
+        if ASSIGNED_TILDE.match(token.unquoted):
+            return None
+        if _stray_brace(token.unquoted) or token.text.startswith("-") and GLOB.search(token.unquoted):
+            return None
+        words.append(_at_home(token, home))
     return words
+
+
+def _leading_path(token: Tok, home: str) -> str:
+    if token.kind != "word" or token.expansion == 2:
+        return ""
+    word = _at_home(token, home)
+    multiple = MULTIPLE.search(word.unquoted)
+    return word.text[:multiple.start()] if multiple else word.text
 
 
 def _plain_path(token: str) -> bool:
@@ -230,13 +288,10 @@ def target_roots(command: str, cwd: str) -> List[str]:
         home = os.path.expanduser("~")
         if (len(tokens) > 2 and tokens[0].kind == "word" and tokens[0].text == "cd" and tokens[1].kind == "word"
                 and tokens[2].kind == "op" and tokens[2].text in ("&&", ";")):
-            path = _expand(tokens[1:2], home)
+            path = _leading_path(tokens[1], home)
             if path:
-                candidates.append(_absolute(path[0], cwd))
-        for token in tokens:
-            words = _expand([token], home)
-            if words and words[0].startswith("/"):
-                candidates.append(words[0])
+                candidates.append(_absolute(path, cwd))
+        candidates += [path for path in (_leading_path(token, home) for token in tokens) if path.startswith("/")]
     roots: List[str] = []
     seen = set()
     for path in candidates:
@@ -254,29 +309,84 @@ def target_roots(command: str, cwd: str) -> List[str]:
     return roots
 
 
-def _scan(args: Sequence[str], name: str, long_names: Sequence[str], short_letters: str) -> bool:
+def _scan(args: Sequence[Tok], name: str, long_names: Sequence[str], short_letters: str) -> bool:
     value = VALUES.get(name, Value())
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        index += 1
-        if arg == "--":
+    is_value = False
+    for token in args:
+        arg = token.text
+        if GLOB.match(token.unquoted):
+            return True
+        if is_value:
+            is_value = False
+        elif arg == "--":
             return False
-        if arg.startswith("--"):
-            option = arg[2:].split("=", 1)[0]
-            if option and any(full.startswith(option) for full in long_names):
+        elif arg.startswith("--"):
+            option, equals, _ = arg[2:].partition("=")
+            if any(full.startswith(option) for full in long_names):
                 return True
-            if "=" not in arg and option in value.longs:
-                index += 1
-        elif arg.startswith("-") and len(arg) > 1:
+            if not equals:
+                is_value = option in value.longs
+                if not is_value and option not in EXACT_FLAGS and any(full.startswith(option) for full in value.longs):
+                    return True
+        elif arg.startswith("-"):
             for position, letter in enumerate(arg[1:], 1):
                 if letter in short_letters:
                     return True
                 if letter in value.separate:
-                    index += position == len(arg) - 1
+                    is_value = position == len(arg) - 1
                     break
                 if letter in value.attached:
                     break
+    return False
+
+
+def _previews(args: Sequence[Tok], name: str) -> bool:
+    if name == "git stash" and args and (args[0].text in ("show", "list") or GLOB.search(args[0].unquoted)):
+        return any(arg.text.startswith("-") or GLOB.search(arg.unquoted) for arg in args)
+    return _scan(args, name, PREVIEW_LONG, PREVIEW_SHORT)
+
+
+def _spellings(path: str) -> Tuple[str, str]:
+    directory, name = os.path.split(os.path.normpath(path))
+    return os.path.realpath(path).lower(), os.path.join(os.path.realpath(directory), name).lower()
+
+
+def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
+    text = token.text
+    starts = {0} | {index + 1 for index, char in enumerate(text) if char in '=@:,"'}
+    if text.startswith("-"):
+        letters = len(text) - len(text[1:].lstrip(string.ascii_letters))
+        starts.update(range(2, letters + 1))
+    for start in sorted(starts):
+        glob = GLOB.search(token.unquoted, start)
+        end = glob.start() if glob else len(text)
+        yield text[start:end], text[end:]
+        if not glob:
+            yield re.split('[#,"]', text[start:])[0], ""
+
+
+def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
+    files = [spelling + ("/" if path.endswith("/*") else "")
+             for path in opened if path.startswith(home + "/") for spelling in _spellings(path.rstrip("*"))]
+    if not files:
+        return False
+    for token in args:
+        for path, rest in dict.fromkeys(_path_parts(token)):
+            if ".." in rest:
+                return True
+            if not path and not rest or len(path) > MAX_PATH:
+                continue
+            path = home + path[1:] if path.startswith("~/") else path
+            for base in bases:
+                full = os.path.join(base, path)
+                if rest:
+                    directory, name = os.path.split(full)
+                    head = os.path.join(os.path.realpath(directory), name).lower()
+                    if any(item.startswith(head) or item.endswith("/") and head.startswith(item) for item in files):
+                        return True
+                elif any(found == item or item.endswith("/") and found.startswith(item)
+                         for found in _spellings(full) for item in files):
+                    return True
     return False
 
 
@@ -340,8 +450,8 @@ def _worktree_files(target: str, workdir: str, home: str, settings: Settings) ->
     return _tracked_in(root, home, settings)
 
 
-def _simple(command: str, home: str) -> Optional[Tuple[List[str], Optional[str], bool]]:
-    command = command.strip(" \t")
+def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str], bool]]:
+    command = command.strip(BLANKS)
     leading = LEADING.match(command)
     prefixed = bool(leading.group(2))
     command = (leading.group(1) or "") + command[leading.end():]
@@ -357,9 +467,9 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[str], Optional[str],
         if len(tokens) < 4 or tokens[2].kind != "op" or tokens[2].text != "&&":
             return None
         path = _expand(tokens[1:2], home)
-        if not path or not _plain_path(path[0]):
+        if not path or not _plain_path(path[0].text):
             return None
-        cd_path = path[0]
+        cd_path = path[0].text
         tokens = tokens[3:]
     words = _expand(tokens, home)
     if not words:
@@ -372,7 +482,8 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
     parsed = _simple(command, home)
     if parsed is None:
         return EMPTY
-    tokens, cd_path, prefixed = parsed
+    words, cd_path, prefixed = parsed
+    tokens = [word.text for word in words]
     base = _absolute(cd_path, cwd) if cd_path else cwd
     split = _tool_prefix(tokens, base)
     opened: List[str] = []
@@ -382,28 +493,31 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
         found = _lookup(tokens[0], rest)
         if found is not None:
             key, rule = found
-            args = rest[len(key) - 1:]
+            args = words[len(words) - len(rest) + len(key) - 1:]
             name = " ".join(key)
-            safe = True
-            if tokens[0] == "git" and _scan(args, name, EXEC_LONG, EXEC_SHORT.get(key[1], "")):
+            home_paths: List[str] = []
+            if rule.npm:
+                home_paths += [home + "/.npmrc", "*/.npmrc"]
+            if rule.remote:
+                home_paths.append(home + "/.ssh/*")
+            if rule.gh:
+                home_paths.append(home + "/.config/gh/hosts.yml")
+            safe = not _names_home_path(args, (base, workdir), home, home_paths)
+            if tokens[0] == "git" and not rule.delete and _scan(
+                    args, name, EXEC_LONG + EXEC_LONG_ONLY.get(key[1], ()), EXEC_SHORT.get(key[1], "")):
                 safe = False
             if key == ("gh", "auth", "status") and _scan(args, name, TOKEN_LONG, TOKEN_SHORT):
                 safe = False
             if safe:
-                if rule.npm:
-                    opened += [home + "/.npmrc", "*/.npmrc"]
-                if rule.remote:
-                    opened.append(home + "/.ssh/*")
-                if rule.gh:
-                    opened.append(home + "/.config/gh/hosts.yml")
-                if rule.tracked and not _scan(args, name, PREVIEW_LONG, PREVIEW_SHORT):
+                opened += home_paths
+                if rule.tracked and not _previews(args, name):
                     opened += _tracked_in(secret_guard.git_root(workdir), home, settings)
                 if rule.target:
-                    target = next((arg for arg in args if not arg.startswith("-")), None)
+                    target = next((arg.text for arg in args if not arg.text.startswith("-")), None)
                     if target is not None:
                         opened += _worktree_files(target, workdir, home, settings)
                 delete = rule.delete and not prefixed
-    for words, opens in settings.exceptions:
-        if tuple(tokens[:len(words)]) == words:
+    for row, opens in settings.exceptions:
+        if tuple(tokens[:len(row)]) == row:
             opened += opens
     return Grant(tuple(dict.fromkeys(opened)), delete)
