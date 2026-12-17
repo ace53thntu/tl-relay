@@ -114,7 +114,7 @@ Run one day in `log` mode, then run the report with `TL_RELAY_HOME` set.
 TL_RELAY_HOME=<home> /usr/bin/python3 maintainer/hooks/secret-guard-report.py
 ```
 
-The report covers the last 24 hours without `--since`; pass `--since 'YYYY-MM-DD HH:MM:SS'` to change that. Each report line is `<count> <program> | <process> | <path>`, for example `3 pnpm | node | /work/app/.env.integration`. `<program>` is the start of the command and leads to the `command` words. `<process>` is the program that opened the file. `<path>` is the file; add it to `opens` as a path or a glob. Three special values can appear. `unparsed` means the guard could not name the program. `unknown` means no recorded command matches. `file tool` marks a Claude file tool, with the tool name in the second column. An `exceptions` row does not help a `file tool` line; `not_secret` does, for a tracked file. `not_secret` does not help a `file tool` line for Grep: `log` mode records every Grep call, and `deny` mode always blocks Grep. A variable assignment before the command, as in `CI=1 pnpm test:integration`, voids the exception, and the report leaves the assignment out of `<program>`. The prefix `GH_TOKEN=$(gh auth token -u <account>)` is the one permitted form.
+The report covers the last 24 hours without `--since`; pass `--since 'YYYY-MM-DD HH:MM:SS'` to change that. Each report line is `<count> <program> | <process> | <path>`, for example `3 pnpm | node | /work/app/.env.integration`. `<program>` is the start of the command and leads to the `command` words. `<process>` is the program that opened the file. `<path>` is the file; add it to `opens` as a path or a glob. Three special values can appear. `unparsed` means the guard could not name the program. `unknown` means no recorded command matches. `file tool` marks a Claude file tool, with the tool name in the second column. An `exceptions` row does not help a `file tool` line; `not_secret` does, for a tracked file. `not_secret` does not help a `file tool` line for Grep: `log` mode records every Grep call, and `deny` mode always blocks Grep. A variable assignment before the command, as in `CI=1 pnpm test:integration`, voids a built-in exception, and the report leaves the assignment out of `<program>`. An operator row matches only when its `command` includes the assignment, as in `CI=1 pnpm test:integration`. The prefix `GH_TOKEN=$(gh auth token -u <account>)` is the one permitted form.
 
 `log` mode records and allows. It denies nothing, but an invalid `secret-guard.json` stops each command. Add `exceptions` and `not_secret` entries to `<home>/secret-guard.json`, for example:
 
@@ -142,7 +142,7 @@ Next, set `deny`, run the install, and restart each session.
 
 - An exception applies to one simple command. A pipe, `;`, `&&`, a redirect or a command substitution voids it. A leading `cd <path> &&`, a trailing `2>&1` and the prefix `GH_TOKEN=$(gh auth token -u <account>)` are permitted.
 - `gh auth status` is the only `gh auth` command with an exception; `--show-token` or `-t` voids it. `gh auth login`, `switch`, `refresh`, `logout`, `setup-git` and `token` have no exception. `gh alias`, `extension`, `config`, `completion` and `copilot` have no exception.
-- A flag before the subcommand voids the exception, as in `gh -R <repo> pr list`; `pnpm -r install`, `npm --silent ci` and `git --no-pager fetch` get no exception. The directory flags are permitted: `git -C`, `yarn -C`, `pnpm -C`, `--dir` and `--prefix`, and `npm --dir` and `--prefix`.
+- A flag before the subcommand voids the exception, as in `gh -R <repo> pr list`; `pnpm -r install`, `npm --silent ci` and `git --no-pager fetch` get no exception. The directory flags are permitted: `git -C`, `yarn -C`, `pnpm -C`, `--dir` and `--prefix`, and `npm --dir` and `--prefix`. They work for built-in exceptions only, and only as separate words: `--dir=<path>` voids the exception. An operator row must match the command from its first word, so `pnpm -C <path> test:integration` does not match a `pnpm test:integration` row.
 - `-p`, `--patch`, `-v`, `--verbose`, `-i`, `--interactive`, `-e` and `--edit` void only the exception for tracked files.
 - Flags that run a program or set config void the whole git exception: `--exec`, `--upload-pack`, `--receive-pack` and `--config`.
 - `git rebase -x`, `git ls-remote -u` and `git clone -c`, `-u` or `--template` also void the whole exception. `git -c` also voids it, except for `user.name`, `user.email`, an empty `credential.helper` and `credential.helper=!gh auth git-credential`.
@@ -158,26 +158,28 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | Limit | Effect |
 |---|---|
 | Programs that leave the sandbox at start | `/bin/ps`, `/usr/bin/top`, `/usr/bin/log` and `/usr/bin/sandbox-exec`, plus the browser names `Google Chrome`, `Google Chrome for Testing`, `Chromium` and `chrome-headless-shell` at any path. All of them start outside the sandbox and can read protected files. |
-| Wrapper exit codes | The wrapper exits 71 inside another program's sandbox and 1 when `DEVELOPER_DIR` names a missing directory; the command does not run. |
+| Wrapper exit codes | The wrapper exits 71 inside another program's sandbox and 1 when `DEVELOPER_DIR` names a missing directory; the command does not run. The file hook does not run either, so Claude Code lets Read, Edit, Write and Grep open protected files. |
 | Missing tl-relay checkout | When the checkout is missing, for example on an unmounted volume, each shell command exits 127 and does not run. The file hook does not run, so Claude Code lets Read, Edit, Write and Grep open protected files. Mount the volume before starting Claude Code. `Read` deny rules under `permissions.deny` in `settings.json` do not depend on the checkout. |
+| Writes in the shell | The shell guard stops reads, deletes, renames and hard links of a protected file. It does not stop a write, so a command can overwrite or append to `.env`. |
 | Content committed to git | The guard does not protect content committed to git; treat a committed secret as exposed. |
 | Hard links that already exist | The guard cannot stop reads through a hard link that already exists under an ordinary name. |
 | Files under the temporary directory | The guard leaves files under `/tmp`, `/var/folders` and `TMPDIR` readable. |
 | Package install scripts | A package install script inherits the install exception, so it can read every `.npmrc` file on the machine. |
 | Environment variables | The guard does not protect environment variables; any command can read the values the shell exports. |
-| Platforms other than macOS | The guard needs macOS. On Linux, `install` accepts `log` and `deny`, and the wrapper refuses every shell command. |
+| Platforms other than macOS | The guard needs macOS. On Linux, `install` accepts `log` and `deny`. The wrapper then exits 2 for every shell command and every hook, so the session is unusable in both modes. Set `remove` and install from a terminal. |
 | OpenCode runner on Linux | The OpenCode runner prints a notice and runs without the guard on Linux. |
 | `not_secret` globs | A `*` also matches `/`; a `not_secret` glob does not follow links inside the project. |
 | Protected name linking to an ordinary file | The shell can read a protected name that links to an ordinary-named file. |
 | Protected file inside `node_modules` | A command can rename a protected file, such as `.env`, out of `node_modules` and read it. |
 | Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. |
-| Chained install | The guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
+| Chained install | In `deny` mode, the guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
 | A typo in `secret-guard.json` | The typo stops every guarded command and hook; repair the file in an editor outside Claude Code. |
 | Links in an unlistable directory | The guard cannot list the tree, so a link inside a protected home directory stays readable. |
 | Links to the home directory or above | A link to the home directory or an ancestor stays readable. |
 | `file:` dependencies | A `file:` dependency on a directory holding a protected file fails: the package manager reads it outside `node_modules`. A tarball or registry package installs. |
 | Trusted project settings | Claude Code reads project and local settings above user settings. A trusted project's `.claude/settings.json` or `.claude/settings.local.json` `env` overrides the guard. |
-| Guard override keys | `CLAUDE_CODE_SHELL_PREFIX` and `TL_RELAY_GUARD_MODE` in that `env` override the guard. |
+| Guard override keys | `CLAUDE_CODE_SHELL_PREFIX`, `TL_RELAY_GUARD_MODE`, `TMPDIR` and `TL_RELAY_HOME` in that `env` weaken the guard. |
+| Writable settings file | A guarded session can write `<home>/secret-guard.json`, and a new row in it applies at once. Review changes to that file. |
 | `deny` mode and Grep | In `deny` mode the guard denies the Grep tool for every path; use `grep` in the shell instead. |
 | `log` mode and Grep | In `log` mode the Grep tool runs, and the guard records the call. |
 | Dropped profile | A profile dropped from `install.secret_guard` without `remove` stays guarded, and the guardrail check stops comparing it. |
