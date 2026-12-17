@@ -6,6 +6,7 @@ spec = importlib.util.spec_from_file_location("secret_guard", SCRIPT)
 sg = importlib.util.module_from_spec(spec); spec.loader.exec_module(sg)
 HOME = "/home-dir"
 EMPTY = sg.Settings((), {})
+DATA = "/System/Volumes/Data"
 PLACEHOLDER = "${NPM_" + "TOKEN}"
 
 
@@ -39,6 +40,16 @@ class ClassifyTest(unittest.TestCase):
 
     def test_readable_home_path_wins_over_name_rules(self):
         self.assertFalse(sg.is_protected("/home-dir/.ssh/.env.pub", HOME))
+
+    def test_data_volume_prefix_names_the_same_path(self):
+        for path, home in ((DATA + "/home-dir/.ssh/id", HOME), ("/home-dir/.ssh/id", DATA + HOME),
+                           ("/system/volumes/DATA/home-dir/.ssh/id", DATA + HOME),
+                           ("/Sy\ufb06em/Volumes/Data/home-dir/.ssh/id", HOME)):
+            self.assertTrue(sg.is_protected(path, home), path)
+        self.assertFalse(sg.is_protected("/home-dir/.ssh/config", DATA + HOME))
+        self.assertEqual(sg.without_data_volume("/Sy\ufb06em/Volumes/Data/a"), "/a")
+        self.assertEqual(sg.without_data_volume(DATA), "/")
+        self.assertEqual(sg.without_data_volume(DATA + "base/a"), DATA + "base/a")
 
     def test_node_modules_does_not_open_env_files(self):
         self.assertTrue(sg.is_protected("/work/app/node_modules/p/.env", HOME))
@@ -261,7 +272,8 @@ class RepoTest(unittest.TestCase):
         self.put("packages/a/.npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
         self.track("notes.md", "src/index.ts", ".env.example", "packages/a/.npmrc")
         safe = os.path.join(self.root, "packages", "a", ".npmrc")
-        with mock.patch.object(sg.os.path, "realpath", wraps=os.path.realpath) as realpath:
+        with mock.patch.object(sg, "protected_link_targets", return_value=[]), \
+                mock.patch.object(sg.os.path, "realpath", wraps=os.path.realpath) as realpath:
             self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [safe])
         self.assertEqual({call.args[0] for call in realpath.call_args_list}, {self.root, safe})
 
@@ -317,6 +329,27 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [])
         settings = sg.Settings((), {"app": (".env.link",)})
         self.assertEqual(sg.readable_files([self.root], HOME, settings), [os.path.join(self.root, "notes.md")])
+
+    def test_tracked_link_to_a_protected_link_target_is_not_readable(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        home = os.path.join(os.path.realpath(outside.name), "home")
+        vault = os.path.join(os.path.realpath(outside.name), "vault")
+        os.makedirs(os.path.join(home, ".ssh"))
+        os.makedirs(vault)
+        for name in ("work", "free"):
+            pathlib.Path(vault, name).write_text("MARKER\n")
+        os.symlink(os.path.join(vault, "work"), os.path.join(home, ".ssh", "work"))
+        for link, name in ((".npmrc", "work"), (".env.link", "work"), ("a/.npmrc", "free"), (".env.free", "free")):
+            os.makedirs(os.path.dirname(os.path.join(self.root, link)), exist_ok=True)
+            os.symlink(os.path.join(vault, name), os.path.join(self.root, link))
+        self.track(".npmrc", ".env.link", "a/.npmrc", ".env.free")
+        settings = sg.Settings((), {"app": (".env.*",)})
+        free = [os.path.join(vault, "free")]
+        self.assertEqual(sg.readable_files([self.root], HOME, settings), free + [os.path.join(vault, "work")])
+        with mock.patch.object(sg, "protected_link_targets", wraps=sg.protected_link_targets) as targets:
+            self.assertEqual(sg.readable_files([self.root], home, settings), free)
+        self.assertEqual(targets.call_count, 1)
 
     def test_failed_ls_files_raises_for_tracked_protected_only(self):
         self.put(".npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
@@ -612,6 +645,41 @@ class ProfileTest(unittest.TestCase):
         self.assertNoMarker(self.run_in("/bin/cat", link), "MARKER_GH")
         self.assertIn("MARKER_GH", self.run_in("/bin/cat", link, opened=[link]).stdout)
         self.assertIn("MARKER_GH", self.run_in("/bin/cat", link, opened=[self.path("home/.config/gh/*")]).stdout)
+
+    def test_home_spelled_with_the_data_volume_prefix_is_protected(self):
+        self.home = DATA + self.home
+        self.assertTrue(os.path.isdir(self.home))
+        target = self.put("home/dotfiles/id_work", "MARKER_WORK")
+        self.link(target, "home/.ssh/id_work")
+        for path in (self.path("home/.ssh/id"), DATA + self.path("home/.ssh/id"), target):
+            self.assertNoMarker(self.run_in("/bin/cat", path), "MARKER_SSH", "MARKER_WORK")
+        self.assertIn("MARKER_CONFIG_SSH", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
+        for opened in ([self.home + "/.ssh/*"], [self.home + "/.ssh/id"]):
+            self.assertIn("MARKER_SSH", self.run_in("/bin/cat", self.path("home/.ssh/id"), opened=opened).stdout)
+
+    def test_home_link_stored_with_the_data_volume_prefix_is_denied_by_target(self):
+        key = self.put("vault/work", "MARKER_WORK")
+        deep = self.put("vault/keys/deep", "MARKER_DEEP")
+        self.link(DATA + key, "home/.ssh/work")
+        self.link(DATA + os.path.dirname(deep), "home/.ssh/keys")
+        for path in (key, deep, self.path("home/.ssh/work"), self.path("home/.ssh/keys/deep")):
+            self.assertNoMarker(self.run_in("/bin/cat", path), "MARKER_WORK", "MARKER_DEEP")
+        opened = [self.path("home/.ssh/*")]
+        self.assertIn("MARKER_WORK", self.run_in("/bin/cat", key, opened=opened).stdout)
+        self.assertIn("MARKER_DEEP", self.run_in("/bin/cat", deep, opened=opened).stdout)
+
+    def test_prefixed_link_to_the_home_or_above_is_harmless(self):
+        plain = self.put("home/plain", "MARKER_PLAIN")
+        for number, target in enumerate((self.home, self.dir, "/")):
+            self.link(DATA + target, "home/.ssh/up%d" % number)
+        self.assertEqual(sg.protected_link_targets(self.home), [])
+        self.assertIn("MARKER_PLAIN", self.run_in("/bin/cat", plain).stdout)
+
+    def test_prefix_stays_where_the_plain_path_is_another_place(self):
+        self.assertEqual(sg.real_path("/home"), os.path.realpath("/home"))
+        target = DATA + "/no-such-mirrored-directory/key"
+        self.link(target, "home/.ssh/far")
+        self.assertEqual(sg.protected_link_targets(self.home), [target])
 
     def test_home_link_to_a_device_leaves_the_device_usable(self):
         self.link("/dev/null", "home/.netrc")

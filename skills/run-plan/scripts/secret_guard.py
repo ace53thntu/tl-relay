@@ -17,6 +17,7 @@ PRIVATE_KEY_MARK = "-----BEGIN"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 SBPL_CHUNK = 200
 DENIAL_TEXT = b"Operation not permitted"
+DATA_VOLUME = "/system/volumes/data"
 GUARDED_OPS = "file-read-data file-write-unlink file-link"
 UNSANDBOXED_PROGRAMS = ("/bin/ps", "/usr/bin/top", "/usr/bin/log", "/usr/bin/sandbox-exec")
 UNSANDBOXED_NAMES = ("Google Chrome", "Google Chrome for Testing", "Chromium", "chrome-headless-shell")
@@ -86,13 +87,33 @@ def load_settings(tl_home: Optional[str]) -> Settings:
     return Settings(tuple(exceptions), not_secret)
 
 
+def without_data_volume(path: str) -> str:
+    parts = path.split("/", 4)
+    if "/".join(parts[:4]).casefold() != DATA_VOLUME:
+        return path
+    return "/" + "".join(parts[4:])
+
+
+def real_path(path: str) -> str:
+    real = os.path.realpath(path)
+    plain = without_data_volume(real)
+    if plain in (real, "/"):
+        return plain
+    known = real
+    while not os.path.exists(known):
+        known = os.path.dirname(known)
+    other = without_data_volume(known)
+    same = os.path.realpath(plain) == plain and os.path.exists(other) and os.path.samefile(known, other)
+    return plain if same else real
+
+
 def _matches(name: str, patterns: Sequence[str]) -> bool:
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
 
 
 def is_protected(path: str, home: str) -> bool:
-    lowered = path.casefold()
-    home_prefix = home.casefold().rstrip("/") + "/"
+    lowered = without_data_volume(path).casefold()
+    home_prefix = without_data_volume(home).casefold().rstrip("/") + "/"
     if lowered.startswith(home_prefix):
         relative = lowered[len(home_prefix):].rstrip("/")
         if _matches(relative, READABLE_HOME_PATHS):
@@ -136,7 +157,7 @@ def _git_toplevel(directory: str) -> Optional[str]:
     top = result.stdout.decode("utf-8", "replace").strip()
     if result.returncode != 0 or not top:
         return None
-    return os.path.realpath(top)
+    return real_path(top)
 
 
 def _looks_bare(directory: str) -> bool:
@@ -188,7 +209,7 @@ def git_root(path: str) -> Optional[str]:
     directory = path if os.path.isdir(path) else os.path.dirname(path)
     if not os.path.isdir(directory):
         return None
-    current = os.path.realpath(directory)
+    current = real_path(directory)
     while True:
         if _looks_bare(current):
             break
@@ -243,6 +264,7 @@ def tracked_protected(root: str, home: str, settings: Settings) -> List[str]:
 def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[str]:
     seen = set()
     found = []
+    targets = None
     for given in roots:
         root = git_root(given)
         if root is None:
@@ -260,8 +282,12 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
                 continue
             if _is_secret(absolute, home) and not _matches(rel, globs):
                 continue
-            real = os.path.realpath(absolute)
+            real = real_path(absolute)
             if real != absolute and _is_secret(real, home):
+                continue
+            if targets is None:
+                targets = protected_link_targets(home)
+            if any(_is_inside(real, target) for target in targets):
                 continue
             if real not in seen:
                 seen.add(real)
@@ -277,7 +303,7 @@ def temp_roots(env: Mapping[str, str]) -> List[str]:
     candidates = ["/tmp", "/var/folders"]
     if env.get("TMPDIR"):
         candidates.append(env["TMPDIR"])
-    return list(dict.fromkeys(os.path.realpath(path) for path in candidates))
+    return list(dict.fromkeys(real_path(path) for path in candidates))
 
 
 def _sbpl_string(text: str) -> str:
@@ -326,7 +352,7 @@ def _links_below(entry: str, root: str, real_home: str) -> List[Tuple[str, str]]
     visited = set()
     pending = [(entry, root)]
     for relative, path in pending:
-        directory = os.path.realpath(path)
+        directory = real_path(path)
         if directory in visited or _is_inside(real_home, directory):
             continue
         visited.add(directory)
@@ -347,11 +373,11 @@ def _home_links(real_home: str) -> List[Tuple[str, str, str]]:
     paths = []
     for entry in PROTECTED_HOME_PATHS:
         plain = real_home + "/" + entry
-        paths.append((entry, os.path.join(os.path.realpath(os.path.dirname(plain)), os.path.basename(plain))))
+        paths.append((entry, os.path.join(real_path(os.path.dirname(plain)), os.path.basename(plain))))
         paths += _links_below(entry, plain, real_home)
     links = []
     for relative, path in paths:
-        target = os.path.realpath(path)
+        target = real_path(path)
         if target == real_home + "/" + relative or _is_inside(real_home, target):
             continue
         if os.path.isfile(target) or os.path.isdir(target) or not os.path.exists(target):
@@ -360,7 +386,7 @@ def _home_links(real_home: str) -> List[Tuple[str, str, str]]:
 
 
 def protected_link_targets(home: str) -> List[str]:
-    real_home = os.path.realpath(home).rstrip("/")
+    real_home = real_path(home).rstrip("/")
     return sorted({target for relative, _, target in _home_links(real_home)
                    if not _matches(relative.casefold(), READABLE_HOME_PATHS)})
 
@@ -382,11 +408,11 @@ def _below_target(target: str, rest: str, ignore_case: bool) -> str:
 
 def _opened_filters(glob: str, real_home: str, links: Sequence[Tuple[str, str, str]]) -> List[str]:
     if "*" not in glob:
-        return [_filter("literal", os.path.realpath(glob))]
+        return [_filter("literal", real_path(glob))]
     head, _, tail = glob.partition("*")
     directory, base = os.path.split(head)
     if directory:
-        glob = os.path.join(os.path.realpath(directory), base) + "*" + tail
+        glob = os.path.join(real_path(directory), base) + "*" + tail
     pattern = "^" + _glob(glob, ".*", False) + "$"
     filters = [_sbpl_regex(pattern)]
     for relative, path, target in links:
@@ -420,7 +446,7 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
                   temp: Sequence[str] = (), log_tag: Optional[str] = None) -> str:
     if not home:
         raise _fail("home", "must not be empty")
-    real_home = os.path.realpath(home).rstrip("/")
+    real_home = real_path(home).rstrip("/")
     names = "^.*/" + _alternatives(PROTECTED_NAMES, "[^/]*") + "$"
     below_home = "^" + _escape(real_home, True) + "/"
     links = _home_links(real_home)
@@ -451,8 +477,8 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
     exempt = [_sbpl_regex(below_home + _alternatives(READABLE_HOME_PATHS, ".*") + "$")]
     exempt += [_below_target(target, rest, True) for relative, _, target in links if not os.path.isfile(target)
                for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
-    exempt += [_filter("subpath", os.path.realpath(path)) for path in temp]
-    exempt += [_filter("literal", os.path.realpath(path)) for path in readable]
+    exempt += [_filter("subpath", real_path(path)) for path in temp]
+    exempt += [_filter("literal", real_path(path)) for path in readable]
     exempt += [item for glob in opened for item in _opened_filters(glob, real_home, links)]
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
     if delete:

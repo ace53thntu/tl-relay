@@ -351,7 +351,7 @@ def _previews(args: Sequence[Tok], name: str) -> bool:
 
 def _spellings(path: str) -> Tuple[str, str]:
     directory, name = os.path.split(os.path.normpath(path))
-    return os.path.realpath(path).lower(), os.path.join(os.path.realpath(directory), name).lower()
+    return secret_guard.real_path(path).lower(), os.path.join(secret_guard.real_path(directory), name).lower()
 
 
 def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
@@ -384,7 +384,7 @@ def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opene
                 full = os.path.join(base, path)
                 if rest:
                     directory, name = os.path.split(full)
-                    head = os.path.join(os.path.realpath(directory), name).lower()
+                    head = os.path.join(secret_guard.real_path(directory), name).lower()
                     if any(item.startswith(head) or item.endswith("/") and head.startswith(item) for item in files):
                         return True
                 elif any(found == item or item.endswith("/") and found.startswith(item)
@@ -448,7 +448,7 @@ def _tracked_in(root: Optional[str], home: str, settings: Settings) -> Tuple[str
 def _worktree_files(target: str, workdir: str, home: str, settings: Settings) -> Tuple[str, ...]:
     path = _absolute(target, workdir)
     root = secret_guard.git_root(path)
-    if root is None or root != os.path.realpath(path):
+    if root is None or root != secret_guard.real_path(path):
         return ()
     return _tracked_in(root, home, settings)
 

@@ -376,11 +376,13 @@ out=$(printf '%s' "$(payload Read file_path "$T/lit/.npmrc")" | guard "$SHELL_WR
 out=$(printf '%s' "$(payload Read file_path "$F/.npmrc")" | guard "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1)
 [ -z "$out" ] && ok "file hook under the wrapper allows a placeholder npmrc" || bad "file hook under the wrapper placeholder: '$out'"
 
+DV=/System/Volumes/Data
+PT=$(cd "$T" && pwd -P)
 mkdir -p "$H/.ssh" "$T/lnk"
 printf 'MARKER_SSH\n' > "$H/.ssh/idx"
-out=$(hook "$(payload Read file_path "/System/Volumes/Data$H/.ssh/idx")")
+out=$(hook "$(payload Read file_path "$DV$PT/home/.ssh/idx")")
 [ "$(decision "$out")" = deny ] && ok "file hook strips the data volume prefix" || bad "data volume prefix: '$out'"
-out=$(hook "$(payload Read file_path "/system/volumes/DATA$H/.ssh/idx")")
+out=$(hook "$(payload Read file_path "/system/volumes/DATA$PT/home/.ssh/idx")")
 [ "$(decision "$out")" = deny ] && ok "file hook strips the data volume prefix in any case" || bad "data volume prefix case: '$out'"
 LS=$(printf '\305\277')
 out=$(hook "$(payload Read file_path "$H/.${LS}${LS}h/id")")
@@ -394,16 +396,43 @@ ln -s "$T/keys/id.key" "$T/lnk/.npmrc"
 out=$(hook "$(payload Read file_path "$T/lnk/.npmrc")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link to another secret" || bad "npmrc link: '$out'"
 
-DV=/System/Volumes/Data
-out=$(printf '%s' "$(payload Read file_path "$H/.ssh/idx")" | guard env HOME="$DV$H" /usr/bin/python3 -I "$FILES" 2>&1)
+[ -f "$DV$PT/home/.ssh/idx" ] && ok "the prefixed test home exists" || bad "no file at $DV$PT/home/.ssh/idx"
+out=$(printf '%s' "$(payload Read file_path "$PT/home/.ssh/idx")" | guard env HOME="$DV$PT/home" /usr/bin/python3 -I "$FILES" 2>&1)
 [ "$(decision "$out")" = deny ] && ok "file hook denies a home spelled with the data volume prefix" || bad "prefixed home: '$out'"
 mkdir -p "$T/pk"
 printf 'MARKER_PK\n' > "$T/pk/target"
-ln -s "$DV$T/pk/target" "$H/.ssh/plink"
+ln -s "$DV$PT/pk/target" "$H/.ssh/plink"
 out=$(hook "$(payload Read file_path "$T/pk/target")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies the target of a link stored with the data volume prefix" || bad "prefixed link target: '$out'"
-out=$(printf '%s' "$(payload Read file_path "$T/pk/target")" | guard env HOME="$DV$H" /usr/bin/python3 -I "$FILES" 2>&1)
+out=$(printf '%s' "$(payload Read file_path "$T/pk/target")" | guard env HOME="$DV$PT/home" /usr/bin/python3 -I "$FILES" 2>&1)
 [ "$(decision "$out")" = deny ] && ok "file hook finds link targets for a prefixed home" || bad "prefixed home link target: '$out'"
+
+out=$(guard env HOME="$DV$PT/home" "$SHELL_WRAP" "$(text "cat $H/.ssh/idx")" 2>&1)
+! has "$out" MARKER_SSH && ok "the shell denies a home spelled with the data volume prefix" || bad "prefixed home in the shell: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $T/pk/target")" 2>&1)
+! has "$out" MARKER_PK && ok "the shell denies the target of a link stored with the data volume prefix" || bad "prefixed link target in the shell: '$out'"
+ln -s "$DV$PT/home" "$H/.ssh/tohome"
+out=$(hook "$(payload Read file_path "$H/plainfile")")
+[ -z "$out" ] && ok "file hook allows a home file when a prefixed link names the home" || bad "prefixed link to home: '$out'"
+rm -f "$H/.ssh/tohome"
+
+ln -s "$T/pk/target" "$F/linked.pem"
+git -C "$F" add -f linked.pem
+printf '{"not_secret": {"repo": ["linked.pem"]}}\n' > "$TLH/secret-guard.json"
+out=$(hook "$(payload Read file_path "$F/linked.pem")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a not_secret link to a protected target" || bad "not_secret link: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $F/linked.pem")" 2>&1)
+! has "$out" MARKER_PK && ok "the shell denies a not_secret link to a protected target" || bad "not_secret link in the shell: '$out'"
+git -C "$F" rm -q --cached linked.pem
+rm -f "$F/linked.pem" "$TLH/secret-guard.json"
+mv "$F/.npmrc" "$T/npmrc.keep"
+ln -s "$T/pk/target" "$F/.npmrc"
+out=$(hook "$(payload Read file_path "$F/.npmrc")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a repository npmrc link to a protected target" || bad "repository npmrc link: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text 'cat .npmrc')" 2>&1)
+! has "$out" MARKER_PK && ok "the shell denies a repository npmrc link to a protected target" || bad "repository npmrc link in the shell: '$out'"
+rm -f "$F/.npmrc"
+mv "$T/npmrc.keep" "$F/.npmrc"
 
 mkdir -p "$T/dot" "$T/dl"
 printf 'registry=https://example.invalid/\n' > "$T/dot/npmrc"

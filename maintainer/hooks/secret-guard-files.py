@@ -3,7 +3,6 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "skills", "run-plan", "scripts"))
 
 GREP_REASON = "Grep can read protected files and the sandbox does not cover it; use grep in the shell"
-DATA_VOLUME = "/system/volumes/data"
 
 
 def deny(reason):
@@ -26,22 +25,14 @@ def inside(path, directory):
     return (path.casefold() + "/").startswith(directory.casefold().rstrip("/") + "/")
 
 
-def without_data_volume(path):
-    if path.casefold() == DATA_VOLUME:
-        return "/"
-    if path.casefold().startswith(DATA_VOLUME + "/"):
-        return path[len(DATA_VOLUME):]
-    return path
-
-
 def refusal(guard, path, home, settings):
-    path = without_data_volume(path)
-    real = without_data_volume(os.path.realpath(path))
+    real = guard.real_path(path)
+    path = guard.without_data_volume(path)
+    home = guard.without_data_volume(home)
     if os.environ.get("TL_RELAY_GUARD_NO_TEMP") != "1" and any(inside(real, root) for root in guard.temp_roots(os.environ)):
         return None
-    raw_homes = {home, os.path.realpath(home)}
-    homes = {without_data_volume(base) for base in raw_homes}
-    targets = {without_data_volume(target) for base in raw_homes | homes for target in guard.protected_link_targets(base)}
+    homes = {home, guard.real_path(home)}
+    targets = guard.protected_link_targets(home)
     spellings = list(dict.fromkeys((path, real)))
 
     def protected_by_location(candidate):
@@ -82,7 +73,7 @@ def run():
     if mode not in ("deny", "log"):
         raise secret_guard.GuardError("TL_RELAY_GUARD_MODE must be deny or log")
     home = os.environ.get("HOME", "")
-    if not home or not os.path.realpath(home).strip("/"):
+    if not home or not secret_guard.real_path(home).strip("/"):
         raise secret_guard.GuardError("home directory is not known")
     tl_home = os.environ.get("TL_RELAY_HOME")
     if mode == "log" and not tl_home:
