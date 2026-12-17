@@ -122,6 +122,55 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(sg.git_root(os.path.join(self.root, "a", "b", "f.txt")), self.root)
         self.assertIsNone(sg.git_root("/nonexistent-dir"))
 
+    def test_git_root_matches_rev_parse(self):
+        self.put("a/b/f.txt")
+        self.track("a/b/f.txt")
+        git(self.root, "commit", "-q", "-m", "one")
+        worktree = os.path.join(self.root, "wt")
+        git(self.root, "worktree", "add", "-q", worktree, "-b", "other")
+        sub_source = tempfile.TemporaryDirectory()
+        self.addCleanup(sub_source.cleanup)
+        git(sub_source.name, "init", "-q")
+        git(sub_source.name, "commit", "-q", "--allow-empty", "-m", "s")
+        git(self.root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub_source.name, "sub")
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        link = os.path.join(outside.name, "link")
+        os.symlink(os.path.join(self.root, "a"), link)
+
+        def rev_parse(path):
+            directory = path if os.path.isdir(path) else os.path.dirname(path)
+            if not os.path.isdir(directory):
+                return None
+            result = subprocess.run(["git", "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True)
+            top = result.stdout.decode().strip()
+            return os.path.realpath(top) if result.returncode == 0 and top else None
+
+        paths = [self.root, os.path.join(self.root, "a", "b"), os.path.join(self.root, "a", "b", "f.txt"),
+                 os.path.join(self.root, "a", "b", "missing.txt"), os.path.join(self.root, "missing", "x"),
+                 worktree, os.path.join(worktree, "a"), os.path.join(self.root, "sub"),
+                 os.path.join(self.root, ".git"), os.path.join(self.root, ".git", "refs"), link,
+                 outside.name, "/nonexistent-dir", "/"]
+        for path in paths:
+            self.assertEqual(sg.git_root(path), rev_parse(path), path)
+
+    def test_broken_git_entry_gives_no_file_and_raises_for_tracked(self):
+        os.makedirs(os.path.join(self.root, "broken"))
+        with open(os.path.join(self.root, "broken", ".git"), "w") as fh:
+            fh.write("gitdir: /nonexistent-dir\n")
+        broken = os.path.join(self.root, "broken")
+        self.assertEqual(sg.git_root(broken), broken)
+        self.assertEqual(sg.readable_files([broken], HOME, EMPTY), [])
+        with self.assertRaises(sg.GuardError):
+            sg.tracked_protected(broken, HOME, EMPTY)
+
+    def test_repo_name_is_not_read_without_settings_entries(self):
+        self.put(".env.test")
+        self.track(".env.test")
+        with mock.patch.object(sg, "_repo_name", side_effect=AssertionError("git config run")):
+            self.assertEqual(sg.tracked_protected(self.root, HOME, EMPTY),
+                             [os.path.join(self.root, ".env.test")])
+
     def test_readable_files_lists_safe_npmrc_only(self):
         self.put(".npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
         self.put("packages/a/.npmrc", npmrc_line("_auth" + "Token", "abc123"))

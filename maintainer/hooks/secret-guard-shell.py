@@ -1,10 +1,9 @@
-#!/usr/bin/python3 -I
-import json, os, re, secrets, shlex, sys
-from datetime import datetime
+#!/usr/bin/python3 -IS
+import os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "skills", "run-plan", "scripts"))
 
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGNMENT = r"^[A-Za-z_][A-Za-z0-9_]*="
 MAX_PROGRAM_WORDS = 3
 
 
@@ -19,6 +18,8 @@ def choose_shell(text):
 
 
 def program_name(command):
+    import re, shlex
+
     try:
         words = shlex.split(command)
     except ValueError:
@@ -26,7 +27,7 @@ def program_name(command):
     while words:
         if words[0] == "cd" and len(words) > 2 and words[2] == "&&":
             words = words[3:]
-        elif ASSIGNMENT.match(words[0]):
+        elif re.match(ASSIGNMENT, words[0]):
             words = words[1:]
         else:
             break
@@ -41,6 +42,9 @@ def program_name(command):
 
 
 def record(tl_home, tag, command, cwd):
+    import json
+    from datetime import datetime
+
     directory = os.path.join(tl_home, "secret-guard")
     os.makedirs(directory, exist_ok=True)
     entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "tag": tag,
@@ -80,7 +84,7 @@ def run(argv):
         granted = secret_guard_commands.grant(command, cwd, home, settings)
         opened, delete = granted.opened, granted.delete
     temp = [] if os.environ.get("TL_RELAY_GUARD_NO_TEMP") == "1" else secret_guard.temp_roots(os.environ)
-    tag = "tlr-" + secrets.token_hex(8) if mode == "log" else None
+    tag = "tlr-" + os.urandom(8).hex() if mode == "log" else None
     profile = secret_guard.build_profile(home, readable=readable, opened=opened, delete=delete, temp=temp,
                                          log_tag=tag)
     env = dict(os.environ)

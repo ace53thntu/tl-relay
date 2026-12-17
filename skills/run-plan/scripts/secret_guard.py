@@ -128,11 +128,16 @@ def git_root(path: str) -> Optional[str]:
     directory = path if os.path.isdir(path) else os.path.dirname(path)
     if not os.path.isdir(directory):
         return None
-    result = _git(directory, "rev-parse", "--show-toplevel")
-    top = result.stdout.decode("utf-8", "replace").strip()
-    if result.returncode != 0 or not top:
-        return None
-    return os.path.realpath(top)
+    current = os.path.realpath(directory)
+    while True:
+        if os.path.basename(current) == ".git":
+            return None
+        if os.path.lexists(os.path.join(current, ".git")):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
 
 
 def _repo_name(root: str) -> str:
@@ -144,6 +149,10 @@ def _repo_name(root: str) -> str:
         return ""
     name = re.split(r"[/:]", url.rstrip("/"))[-1]
     return name[:-4] if name.endswith(".git") else name
+
+
+def _not_secret_globs(root: str, settings: Settings) -> Tuple[str, ...]:
+    return settings.not_secret.get(_repo_name(root), ()) if settings.not_secret else ()
 
 
 def _tracked(root: str) -> List[str]:
@@ -163,7 +172,7 @@ def _is_secret(path: str, home: str) -> bool:
 
 
 def tracked_protected(root: str, home: str, settings: Settings) -> List[str]:
-    globs = settings.not_secret.get(_repo_name(root), ())
+    globs = _not_secret_globs(root, settings)
     paths = ((rel, os.path.join(root, rel)) for rel in _tracked(root))
     return [path for rel, path in paths if _is_secret(path, home) and not _matches(rel, globs)]
 
@@ -175,7 +184,7 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
         root = git_root(given)
         if root is None:
             continue
-        globs = settings.not_secret.get(_repo_name(root), ())
+        globs = _not_secret_globs(root, settings)
         try:
             candidates = _tracked(root)
         except GuardError:
