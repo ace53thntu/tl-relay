@@ -394,6 +394,42 @@ ln -s "$T/keys/id.key" "$T/lnk/.npmrc"
 out=$(hook "$(payload Read file_path "$T/lnk/.npmrc")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link to another secret" || bad "npmrc link: '$out'"
 
+DV=/System/Volumes/Data
+out=$(printf '%s' "$(payload Read file_path "$H/.ssh/idx")" | guard env HOME="$DV$H" /usr/bin/python3 -I "$FILES" 2>&1)
+[ "$(decision "$out")" = deny ] && ok "file hook denies a home spelled with the data volume prefix" || bad "prefixed home: '$out'"
+mkdir -p "$T/pk"
+printf 'MARKER_PK\n' > "$T/pk/target"
+ln -s "$DV$T/pk/target" "$H/.ssh/plink"
+out=$(hook "$(payload Read file_path "$T/pk/target")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies the target of a link stored with the data volume prefix" || bad "prefixed link target: '$out'"
+out=$(printf '%s' "$(payload Read file_path "$T/pk/target")" | guard env HOME="$DV$H" /usr/bin/python3 -I "$FILES" 2>&1)
+[ "$(decision "$out")" = deny ] && ok "file hook finds link targets for a prefixed home" || bad "prefixed home link target: '$out'"
+
+mkdir -p "$T/dot" "$T/dl"
+printf 'registry=https://example.invalid/\n' > "$T/dot/npmrc"
+ln -s "$T/dot/npmrc" "$T/dl/.npmrc"
+out=$(hook "$(payload Read file_path "$T/dl/.npmrc")")
+[ -z "$out" ] && ok "file hook allows a credential-free npmrc that links to another name" || bad "npmrc link to safe name: '$out'"
+printf '%s\n' "//example.invalid/:_auth""Token=MARKER_NPM" > "$T/dot/tokenrc"
+ln -sf "$T/dot/tokenrc" "$T/dl/.npmrc"
+out=$(hook "$(payload Read file_path "$T/dl/.npmrc")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link to a differently named token file" || bad "npmrc link to token: '$out'"
+printf 'plain\n' > "$T/dot/.env"
+ln -sf "$T/dot/.env" "$T/dl/.npmrc"
+out=$(hook "$(payload Read file_path "$T/dl/.npmrc")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link to a .env" || bad "npmrc link to env: '$out'"
+ln -sf "$H/.ssh/idx" "$T/dl/.npmrc"
+out=$(hook "$(payload Read file_path "$T/dl/.npmrc")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link into .ssh" || bad "npmrc link into ssh: '$out'"
+printf 'registry=https://example.invalid/\n' > "$T/pk/plainfile"
+ln -s "$T/pk/plainfile" "$H/.ssh/plink2"
+ln -sf "$T/pk/plainfile" "$T/dl/.npmrc"
+out=$(hook "$(payload Read file_path "$T/dl/.npmrc")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link to a file that an .ssh link targets" || bad "npmrc link to ssh link target: '$out'"
+ln -sf "$T/dot/npmrc" "$T/dl/.env"
+out=$(hook "$(payload Read file_path "$T/dl/.env")")
+[ "$(decision "$out")" = deny ] && ok "file hook still denies a .env that links to a safe npmrc" || bad "env link to npmrc: '$out'"
+
 mkdir -p "$T/shadow"
 printf 'import sys\nsys.exit(1)\n' > "$T/shadow/json.py"
 out=$(hook "$(payload Read file_path "$F/.env")" env PYTHONPATH="$T/shadow")

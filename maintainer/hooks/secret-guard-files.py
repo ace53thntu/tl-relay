@@ -39,14 +39,19 @@ def refusal(guard, path, home, settings):
     real = without_data_volume(os.path.realpath(path))
     if os.environ.get("TL_RELAY_GUARD_NO_TEMP") != "1" and any(inside(real, root) for root in guard.temp_roots(os.environ)):
         return None
-    homes = {home, os.path.realpath(home)}
+    raw_homes = {home, os.path.realpath(home)}
+    homes = {without_data_volume(base) for base in raw_homes}
+    targets = {without_data_volume(target) for base in raw_homes | homes for target in guard.protected_link_targets(base)}
     spellings = list(dict.fromkeys((path, real)))
-    protected = any(guard.is_protected(spelling, base) for spelling in spellings for base in homes)
-    if not protected:
-        protected = any(inside(real, target) for base in homes for target in guard.protected_link_targets(base))
-    if not protected:
+
+    def protected_by_location(candidate):
+        return any(guard.is_protected(candidate, base) for base in homes) or any(inside(candidate, target) for target in targets)
+
+    if not any(protected_by_location(spelling) for spelling in spellings):
         return None
     if os.path.basename(real).casefold() == ".npmrc" and guard.npmrc_is_safe(real):
+        return None
+    if os.path.basename(path).casefold() == ".npmrc" and guard.npmrc_is_safe(real) and not protected_by_location(real):
         return None
     root = guard.git_root(path)
     if root is not None and real in guard.readable_files([root], home, settings):
