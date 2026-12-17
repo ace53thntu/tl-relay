@@ -84,7 +84,7 @@ class RunPlanRulesTest(unittest.TestCase):
         finding = t.split("These are finding records")[1].split("```")[1]
         self.assertIn("  fix round 2 dispatched\n  Task <N>: stopped — secret guard\n", finding)
         bullet = next(l for l in t.splitlines() if l.startswith("- On resume, run `python3 <abs>/scripts/opencode_implement.py list"))
-        self.assertIn("cleanup --run-dir <workspace>`. A `stopped — secret guard` line does not count as stopped here. If it exits neither 0 nor 4", bullet)
+        self.assertTrue(bullet.endswith(" A `stopped — secret guard` line does not count as stopped here."), bullet)
 
     def test_guard_stop_ends_when_the_task_moves_on(self):
         t = self.read("run-plan/references/resuming.md")
