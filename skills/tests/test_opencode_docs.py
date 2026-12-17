@@ -79,7 +79,7 @@ class RunPlanRulesTest(unittest.TestCase):
         step4 = next(l for l in t.splitlines() if l.startswith("4. "))
         guard = ("First look for the task's latest `Task <N>: stopped — secret guard (exit 9; <run>)` line. "
                  "It counts only with no later `OpenCode pid:` line for that task and no later `Task <N>:` line that says `complete`, `fallback to sonnet`, `opencode attempt <k> failed` or `opencode attempt 2 started`. "
-                 "A line that counts means nothing ran. Run the full Step 1 command of `SKILL.md` again as the same attempt, context file included, with the flags `<run>` names. Run no cleanup and no reset, and write no new attempt line. Handle its exit under Step 2 of `SKILL.md`. Skip the rest of this step for that task.")
+                 "A line that counts means nothing ran. Run the full Step 1 command of `SKILL.md` again as the same attempt, context file included, with the flags `<run>` names. Run no cleanup and no reset, and write no new attempt line. Handle its exit under Step 2 of `SKILL.md`. Skip the rest of this step and step 5 for that task.")
         self.assertTrue(step4.startswith("4. " + guard + " For an opencode-marked task"), step4)
         finding = t.split("These are finding records")[1].split("```")[1]
         self.assertIn("  fix round 2 dispatched\n  Task <N>: stopped — secret guard\n", finding)

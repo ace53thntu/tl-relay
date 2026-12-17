@@ -8,7 +8,7 @@ project:
 install:
   claude_config_dirs: ["~/.claude"]
 #   secret_guard:  # config directory -> log | deny | remove; a directory need not be in claude_config_dirs
-#     "~/.claude": deny
+#     "~/.claude": log
 
 # neutrality:
 #   patterns: []  # PCRE regexes, matched case-insensitively against committed files; home config only
