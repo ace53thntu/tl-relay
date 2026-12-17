@@ -109,15 +109,18 @@ class GrantTest(RepoCase):
         self.assertEqual(self.grant("git add -A", cwd=self.repo), sc.Grant(self.tracked, False))
 
     def test_gh_opens_hosts_file(self):
-        for command in ("gh pr view 1", "gh auth status", "GH_TOKEN=$(gh auth token -u example) gh pr list"):
+        for command in ("gh pr view 1", "gh auth status", "GH_TOKEN=$(gh auth token -u example) gh pr list",
+                        "gh api repos/x/app", "gh repo view", "GH_TOKEN=$(gh auth token -u example) gh api user"):
             self.assertEqual(self.grant(command), sc.Grant(G, False), command)
 
     def test_delete_commands(self):
-        for command in ("rm -f /work/app/.env", "git -C /work/app clean -fd", "git -C /work/app worktree remove /work/w2"):
+        for command in ("rm -f /work/app/.env", "git -C /work/app clean -fd", "git -C /work/app worktree remove /work/w2",
+                        "cd /work/app && rm -f .env", "cd /work/app && git clean -fd",
+                        "cd /work/app && git worktree remove /work/w2"):
             self.assertEqual(self.grant(command), sc.Grant((), True), command)
 
     def test_delete_is_refused_for_mv_and_operators(self):
-        for command in ("mv /work/app/.env /work/x", "cd /work/app && rm -f .env", "rm -f .env && ls",
+        for command in ("mv /work/app/.env /work/x", "rm -f .env && ls", "cd /work/app && rm -f .env && ls",
                         "GH_TOKEN=$(gh auth token -u example) rm -f .env"):
             self.assertFalse(self.grant(command).delete, command)
 
@@ -166,7 +169,8 @@ class RefusedTest(RepoCase):
             "pnpm -C ~/app install", "pnpm -C /work/* install", "pnpm -C /work/{a,b} install", "pnpm -x install",
             "pnpm install <<EOF", "pnpm install 2>&1 2>&1", "pnpm install \\; ls", "pnpm install '&&' ls",
             "git -C /work/app -c core.sshCommand=x push", "git --git-dir=/x push", "git -C push",
-            "gh alias set x '!cat'", "gh evil", "gh api /user", "gh auth login", "pnpm", "", "   ", "git",
+            "gh alias set x '!cat'", "gh alias list", "gh extension list", "gh evil", "gh config get x",
+            "gh auth login", "pnpm", "", "   ", "git",
             "cd /work/app", "cd -P /work/app && pnpm install", "cd ~/app && pnpm install",
             "GH_TOKEN=$(gh auth token -u --show-token) gh pr list", "GH_TOKEN=$(gh auth token -u ex) $(ls)",
             "cd /work/app && pnpm install && ls", "/usr/bin/git push", "git worktree list",

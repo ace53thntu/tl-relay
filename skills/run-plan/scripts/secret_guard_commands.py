@@ -59,10 +59,22 @@ RULES: Dict[Tuple[str, ...], Rule] = {
     ("git", "clean"): Rule(delete=True),
     ("git", "worktree", "remove"): Rule(delete=True),
     ("rm",): Rule(delete=True),
-    ("gh", "pr"): Rule(gh=True),
+    ("gh", "api"): Rule(gh=True),
+    ("gh", "browse"): Rule(gh=True),
+    ("gh", "cache"): Rule(gh=True),
     ("gh", "issue"): Rule(gh=True),
-    ("gh", "run"): Rule(gh=True),
+    ("gh", "label"): Rule(gh=True),
+    ("gh", "org"): Rule(gh=True),
+    ("gh", "pr"): Rule(gh=True),
+    ("gh", "project"): Rule(gh=True),
     ("gh", "release"): Rule(gh=True),
+    ("gh", "repo"): Rule(gh=True),
+    ("gh", "ruleset"): Rule(gh=True),
+    ("gh", "run"): Rule(gh=True),
+    ("gh", "search"): Rule(gh=True),
+    ("gh", "secret"): Rule(gh=True),
+    ("gh", "status"): Rule(gh=True),
+    ("gh", "variable"): Rule(gh=True),
     ("gh", "workflow"): Rule(gh=True),
     ("gh", "auth", "status"): Rule(gh=True, bare=True),
 }
@@ -250,7 +262,7 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
                     opened.append(home_dir + "/.config/gh/hosts.yml")
                 if rule.tracked and not _option_scan(args, PREVIEW_LONG, PREVIEW_SHORT):
                     opened += _tracked(workdir, home, settings)
-                delete = rule.delete and cd_path is None and not prefixed
+                delete = rule.delete and not prefixed
     for words, opens in settings.exceptions:
         if tuple(tokens[:len(words)]) == words:
             opened += opens
