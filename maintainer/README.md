@@ -71,7 +71,7 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 
 `install` writes `<home>/env.sh` and the rendered hook fragments under `<home>/hooks/`. It merges the hooks into the `settings.json` of each directory in `install.claude_config_dirs`, and into `<project.root>/.claude/settings.json`. A second run with the same `--home` changes nothing. A bare rerun in a shell without `TL_RELAY_HOME` looks in the default home `~/.tl-relay`. It exits 1 when a user `settings.json` names a different home. Without a local config, `install` exits 1.
 
-`install` also writes `TL_RELAY_HOME` into the `env` block of each user `settings.json`, and keeps the other `env` keys. `install` never adds `TL_RELAY_HOME` to `<project.root>/.claude/settings.json`. When that file names a different home, `install` exits 1, and `install --home` removes the key. When `settings.local.json` names a different home, `install` exits 1 and asks you to delete the key.
+`install` also writes `TL_RELAY_HOME` into the `env` block of each user `settings.json`, and keeps the other `env` keys. `install` adds `TL_RELAY_HOME` to `<project.root>/.claude/settings.json` only when `install.secret_guard` sets `log` or `deny` on that directory. Do not commit that file after such an install. When that file names a different home, `install` exits 1. `install --home` replaces the key in a guarded project directory and removes it in any other. When `settings.local.json` names a different home, `install` exits 1 and asks you to delete the key.
 
 - Open Claude Code sessions pick up the new home after a restart.
 - Without `--home`, `install` uses `TL_RELAY_HOME` from the shell, else the default home `~/.tl-relay`. It exits 1 when a user `settings.json` already names a different home. Pass `--home` to replace it.
@@ -79,6 +79,111 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 - When the home sits on a volume that is not mounted, `require-guardrails.sh` denies every other tool in every Claude Code session. Read, Edit, Write, Glob and Grep stay allowed. Mount the volume to fix it.
 - When the tl-relay checkout sits on the unmounted volume, the hook script is missing and `/bin/sh` exits 127. Claude Code treats that exit code as non-blocking, so the guardrails are off.
 - Inside Claude Code, the `settings.json` value beats a shell `export`. One Claude config directory therefore holds one home, and the last `install --home` wins in user settings. Each `<project.root>/.claude/settings.json` keeps the old home in its hook commands until `install` runs again for that `project.root`.
+
+## Secret guard
+
+### What it protects
+
+| Kind | Names or paths |
+|---|---|
+| Protected names, any directory | `.env`, `.env.*`, `*.key`, `*.pem`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `.npmrc` |
+| Protected paths under the home directory | `.ssh`, `.aws`, `.netrc`, `.docker/config.json`, `.config/gh/hosts.yml` |
+| Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
+| Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub` |
+| Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
+| Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
+
+### Turn it on
+
+Add `secret_guard` under the existing `install:` key in `<home>/tl-relay.yaml`, and keep one `install:` key in the file. The template already has an `install:` key, and a second `install:` key makes the loader drop one of them without an error. For example:
+
+```yaml
+install:
+  claude_config_dirs: ["~/.claude"]
+  secret_guard:
+    "~/.claude": log
+```
+
+`install.secret_guard` maps a Claude config directory to `log`, `deny` or `remove`. The operator starts with `log` and changes it to `deny` after the log day. For `log` and `deny`, `install` sets `CLAUDE_CODE_SHELL_PREFIX` to `secret-guard-shell.py` and registers `secret-guard-files.py` and `require-secret-guard.sh`. In `deny` mode, before each Bash or Monitor command, `require-secret-guard.sh` checks the sandbox canary and denies the command without an active sandbox. Run `/usr/bin/python3 maintainer/sdlc.py install --home <home>`, then restart each Claude session. `log` records and allows; `deny` blocks; `remove` uninstalls. The OpenCode runner exits 8 when the worktree tracks a protected file, and 9 when the guard fails.
+
+### Log first
+
+Run one day in `log` mode, then run the report with `TL_RELAY_HOME` set.
+
+```sh
+TL_RELAY_HOME=<home> /usr/bin/python3 maintainer/hooks/secret-guard-report.py
+```
+
+The report covers the last 24 hours without `--since`; pass `--since 'YYYY-MM-DD HH:MM:SS'` to change that. Each report line is `<count> <program> | <process> | <path>`, for example `3 pnpm | node | /work/app/.env.integration`. `<program>` is the start of the command and leads to the `command` words. `<process>` is the program that opened the file. `<path>` is the file; add it to `opens` as a path or a glob. Three special values can appear. `unparsed` means the guard could not name the program. `unknown` means no recorded command matches. `file tool` marks a Claude file tool, with the tool name in the second column. An `exceptions` row does not help a `file tool` line; `not_secret` does, for a tracked file. `not_secret` does not help a `file tool` line for Grep: `log` mode records every Grep call, and `deny` mode always blocks Grep. A variable assignment before the command, as in `CI=1 pnpm test:integration`, voids the exception, and the report leaves the assignment out of `<program>`. The prefix `GH_TOKEN=$(gh auth token -u <account>)` is the one permitted form.
+
+`log` mode records and allows. It denies nothing, but an invalid `secret-guard.json` stops each command. Add `exceptions` and `not_secret` entries to `<home>/secret-guard.json`, for example:
+
+```json
+{
+  "exceptions": [{"command": "pnpm test:integration", "opens": ["*/.env.integration"]}],
+  "not_secret": {"app": [".env.*"]}
+}
+```
+
+Each `exceptions` row names command words and the files that command may open. Each `opens` entry is an absolute path or a glob; the guard does not expand `~`. Add a row such as `{"command": "npm i", "opens": ["*/.npmrc"]}` for `npm i`. The `not_secret` key is the repository name from the `origin` URL; each glob is relative to the repository root. `not_secret` covers files git tracks and the repository-root `.npmrc`. An untracked file, such as an ignored `.env.local`, stays denied; give it an `exceptions` row, which covers shell commands and not the file tools.
+
+Next, set `deny`, run the install, and restart each session.
+
+### Built-in exceptions
+
+| Command | Opens |
+|---|---|
+| `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every `.npmrc` file on the machine |
+| `git fetch`, `git pull`, `git push`, `git clone`, `git ls-remote` | `~/.ssh` and `~/.config/gh/hosts.yml` |
+| `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks |
+| The `gh` subcommands that work with GitHub, such as `pr`, `issue`, `repo`, `run`, `api` and `release`, plus `gh auth status` | `~/.config/gh/hosts.yml` |
+| `rm`, `git clean` | Deletion of protected files, with no read access |
+| `git worktree remove` | Deletion of protected files, and read access to the protected files that the removed worktree tracks |
+
+- An exception applies to one simple command. A pipe, `;`, `&&`, a redirect or a command substitution voids it. A leading `cd <path> &&`, a trailing `2>&1` and the prefix `GH_TOKEN=$(gh auth token -u <account>)` are permitted.
+- `gh auth status` is the only `gh auth` command with an exception; `--show-token` or `-t` voids it. `gh auth login`, `switch`, `refresh`, `logout`, `setup-git` and `token` have no exception. `gh alias`, `extension`, `config`, `completion` and `copilot` have no exception.
+- A flag before the subcommand voids the exception, as in `gh -R <repo> pr list`; `pnpm -r install`, `npm --silent ci` and `git --no-pager fetch` get no exception. The directory flags are permitted: `git -C`, `yarn -C`, `pnpm -C`, `--dir` and `--prefix`, and `npm --dir` and `--prefix`.
+- `-p`, `--patch`, `-v`, `--verbose`, `-i`, `--interactive`, `-e` and `--edit` void only the exception for tracked files.
+- Flags that run a program or set config void the whole git exception: `--exec`, `--upload-pack`, `--receive-pack` and `--config`.
+- `git rebase -x`, `git ls-remote -u` and `git clone -c`, `-u` or `--template` also void the whole exception. `git -c` also voids it, except for `user.name`, `user.email`, an empty `credential.helper` and `credential.helper=!gh auth git-credential`.
+- `yarn add`, bare `yarn`, `npm i` and `pnpm i` have no exception. The operator adds a row for them.
+- Built-in and operator exceptions cover the Claude shell only, not the file tools. The OpenCode runner uses `not_secret` and ignores `exceptions`; its package installs run without the home npm config.
+
+### Undo
+
+Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 maintainer/sdlc.py install --home <home>` from a terminal outside Claude Code. Restart each session. In `deny` mode, deleting `CLAUDE_CODE_SHELL_PREFIX` alone leaves the shell denied, because `require-secret-guard.sh` still denies each command without an active sandbox. `remove` changes the Claude profile only: the OpenCode runner stays guarded on macOS.
+
+### Limits
+
+| Limit | Effect |
+|---|---|
+| Programs that leave the sandbox at start | `/bin/ps`, `/usr/bin/top`, `/usr/bin/log` and `/usr/bin/sandbox-exec`, plus the browser names `Google Chrome`, `Google Chrome for Testing`, `Chromium` and `chrome-headless-shell` at any path. All of them start outside the sandbox and can read protected files. |
+| Wrapper exit codes | The wrapper exits 71 inside another program's sandbox and 1 when `DEVELOPER_DIR` names a missing directory; the command does not run. |
+| Missing tl-relay checkout | When the checkout is missing, for example on an unmounted volume, each shell command exits 127 and does not run. The file hook does not run, so Claude Code lets Read, Edit, Write and Grep open protected files. Mount the volume before starting Claude Code. `Read` deny rules under `permissions.deny` in `settings.json` do not depend on the checkout. |
+| Content committed to git | The guard does not protect content committed to git; treat a committed secret as exposed. |
+| Hard links that already exist | The guard cannot stop reads through a hard link that already exists under an ordinary name. |
+| Files under the temporary directory | The guard leaves files under `/tmp`, `/var/folders` and `TMPDIR` readable. |
+| Package install scripts | A package install script inherits the install exception, so it can read every `.npmrc` file on the machine. |
+| Environment variables | The guard does not protect environment variables; any command can read the values the shell exports. |
+| Platforms other than macOS | The guard needs macOS. On Linux, `install` accepts `log` and `deny`, and the wrapper refuses every shell command. |
+| OpenCode runner on Linux | The OpenCode runner prints a notice and runs without the guard on Linux. |
+| `not_secret` globs | A `*` also matches `/`; a `not_secret` glob does not follow links inside the project. |
+| Protected name linking to an ordinary file | The shell can read a protected name that links to an ordinary-named file. |
+| Protected file inside `node_modules` | A command can rename a protected file, such as `.env`, out of `node_modules` and read it. |
+| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. |
+| Chained install | The guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
+| A typo in `secret-guard.json` | The typo stops every guarded command and hook; repair the file in an editor outside Claude Code. |
+| Links in an unlistable directory | The guard cannot list the tree, so a link inside a protected home directory stays readable. |
+| Links to the home directory or above | A link to the home directory or an ancestor stays readable. |
+| `file:` dependencies | A `file:` dependency on a directory holding a protected file fails: the package manager reads it outside `node_modules`. A tarball or registry package installs. |
+| Trusted project settings | Claude Code reads project and local settings above user settings. A trusted project's `.claude/settings.json` or `.claude/settings.local.json` `env` overrides the guard. |
+| Guard override keys | `CLAUDE_CODE_SHELL_PREFIX` and `TL_RELAY_GUARD_MODE` in that `env` override the guard. |
+| `deny` mode and Grep | In `deny` mode the guard denies the Grep tool for every path; use `grep` in the shell instead. |
+| `log` mode and Grep | In `log` mode the Grep tool runs, and the guard records the call. |
+| Dropped profile | A profile dropped from `install.secret_guard` without `remove` stays guarded, and the guardrail check stops comparing it. |
+| Drop a profile | Set `remove`, install, then drop the entry. |
+| `remove` and a chained prefix | `remove` keeps a `CLAUDE_CODE_SHELL_PREFIX` that chains another program with the guard script and deletes the mode; the guard then denies. Edit that value by hand. |
+| `remove` and `TL_RELAY_HOME` | `remove` leaves `TL_RELAY_HOME` in the profile's `env`. |
 
 ## Configuration
 

@@ -107,6 +107,7 @@ npx skills add ace53thntu/tl-relay --skill using-tl-relay --skill tl-implement -
 - `jq` for the plugin hooks. Without `jq` the hooks print nothing.
 - `vale` for the writing gate in `technical-writing` and `tl-design`. See the [Vale install guide](https://docs.vale.sh/topics/installation) for each OS. The gate ships its styles, so it needs no `vale sync`.
 - Node.js with `npx` for `write-contract`. It runs `@redocly/cli` and downloads it on first use.
+- The OpenCode runner guards secret files on macOS only. On Linux it prints a notice and runs without the guard.
 
 `ingest-sources` needs one Python package for PDF conversion. Install it, where `<skill dir>` is the folder of the installed `ingest-sources` skill:
 
