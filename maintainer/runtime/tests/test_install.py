@@ -1353,6 +1353,89 @@ class SecretGuard(unittest.TestCase):
                     self.plan(home)
                 self.assertIn("install.secret_guard", str(ctx.exception))
 
+    def test_quoted_mode_outside_the_list_is_rejected(self):
+        home = make(self.tmp.name)
+        with (home / "tl-relay.yaml").open("a") as fh:
+            fh.write('  secret_guard:\n    "%s": "on"\n' % (self.root / "claude-a"))
+        with self.assertRaises(install.InstallError) as ctx:
+            self.plan(home)
+        self.assertIn("use log, deny or remove", str(ctx.exception))
+
+    def test_own_prefix_from_another_checkout_is_replaced_or_removed(self):
+        other = "/other/checkout/maintainer/hooks/secret-guard-shell.py"
+        for mode in ("log", "deny", "remove"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                home = guarded(tmp, {"claude-a": mode})
+                path = pathlib.Path(tmp) / "claude-a" / "settings.json"
+                path.parent.mkdir()
+                path.write_text(json.dumps({"env": {"CLAUDE_CODE_SHELL_PREFIX": other, "TL_RELAY_GUARD_MODE": "log"}}))
+                with unittest.mock.patch.dict(os.environ, pinned({"TL_RELAY_HOME": str(home), "TL_RELAY_REPO": str(REPO)}), clear=True):
+                    install.apply(install.plan(REPO, home))
+                env = json.loads(path.read_text())["env"]
+                if mode == "remove":
+                    self.assertNotIn("CLAUDE_CODE_SHELL_PREFIX", env)
+                    self.assertNotIn("TL_RELAY_GUARD_MODE", env)
+                else:
+                    self.assertEqual(env["CLAUDE_CODE_SHELL_PREFIX"], self.shell)
+                    self.assertEqual(env["TL_RELAY_GUARD_MODE"], mode)
+
+    def test_foreign_prefix_error_names_the_key_not_the_value(self):
+        home = guarded(self.tmp.name, {"claude-a": "deny"})
+        (self.root / "claude-a").mkdir()
+        (self.root / "claude-a" / "settings.json").write_text('{"env": {"CLAUDE_CODE_SHELL_PREFIX": "/opt/FAKE_VALUE/wrapper"}}')
+        with self.assertRaises(install.InstallError) as ctx:
+            self.plan(home)
+        self.assertIn("CLAUDE_CODE_SHELL_PREFIX", str(ctx.exception))
+        self.assertNotIn("FAKE_VALUE", str(ctx.exception))
+
+    def test_a_symlinked_secret_guard_directory_gets_one_change_with_both_fragments(self):
+        home = guarded(self.tmp.name, {"link": "deny"})
+        (self.root / "claude-a").mkdir()
+        os.symlink(self.root / "claude-a", self.root / "link")
+        changes = [(p, new) for p, old, new in self.plan(home) if p.name == "settings.json" and p.parent.name in ("claude-a", "link")]
+        self.assertEqual(len(changes), 1)
+        names = [install._script(c) for c in hook_commands(json.loads(changes[0][1]))]
+        for name in guard_names() + [install._script(c) for c in hook_commands(fragment_doc("user-fragment.json"))]:
+            self.assertIn(name, names)
+
+    def test_project_directory_with_remove_keeps_the_project_fragment(self):
+        project = self.root / "work" / ".claude"
+        home = guarded(self.tmp.name, {str(project): "deny"})
+        self.install(home)
+        project_names = [install._script(c) for c in hook_commands(fragment_doc("settings-fragment.json"))]
+        stale = json.loads((project / "settings.json").read_text())
+        for groups in stale["hooks"].values():
+            for group in groups:
+                group["hooks"] = [h for h in group["hooks"] if install._script(h["command"]) not in project_names]
+        (project / "settings.json").write_text(json.dumps(stale))
+        self.set_mode(home, "deny", "remove")
+        self.install(home)
+        doc = json.loads((project / "settings.json").read_text())
+        self.assertEqual(guard_hooks_in(doc), [])
+        self.assertNotIn("TL_RELAY_GUARD_MODE", doc.get("env", {}))
+        for name in project_names:
+            self.assertIn(name, [install._script(c) for c in hook_commands(doc)])
+        self.assertIn("export TL_RELAY_GUARD_SETTINGS=''\n", (home / "env.sh").read_text())
+
+    def test_project_directory_with_deny_gets_one_change_with_both_fragments(self):
+        project = self.root / "work" / ".claude"
+        home = guarded(self.tmp.name, {str(project): "deny"})
+        changes = [(p, new) for p, old, new in self.plan(home) if p.name == "settings.json" and p.parent.name == ".claude"]
+        self.assertEqual(len(changes), 1)
+        doc = json.loads(changes[0][1])
+        names = [install._script(c) for c in hook_commands(doc)]
+        for name in guard_names() + [install._script(c) for c in hook_commands(fragment_doc("settings-fragment.json"))]:
+            self.assertIn(name, names)
+        self.assertEqual(doc["env"]["TL_RELAY_GUARD_MODE"], "deny")
+
+    def test_two_secret_guard_keys_for_one_directory_are_refused(self):
+        home = make(self.tmp.name)
+        with (home / "tl-relay.yaml").open("a") as fh:
+            fh.write('  secret_guard:\n    "%s": deny\n    "%s/": remove\n' % (self.root / "claude-a", self.root / "claude-a"))
+        with self.assertRaises(install.InstallError) as ctx:
+            self.plan(home)
+        self.assertIn("install.secret_guard", str(ctx.exception))
+
     def test_secret_guard_refuses_a_repo_path_with_whitespace(self):
         spaced = self.root / "tl relay"
         shutil.copytree(REPO / "maintainer", spaced / "maintainer", ignore=shutil.ignore_patterns("tests", "__pycache__"))

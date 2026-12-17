@@ -19,6 +19,7 @@ GUARD_FRAGMENT = "guard-fragment.json"
 GUARD_MODES = ("log", "deny", "remove")
 GUARD_SHELL_PREFIX = "CLAUDE_CODE_SHELL_PREFIX"
 GUARD_MODE_VAR = "TL_RELAY_GUARD_MODE"
+GUARD_SHELL_SUFFIX = "/maintainer/hooks/secret-guard-shell.py"
 SCRIPT = re.compile(r"'([^']+)'$")
 RETIRED = ("block-test-edit.sh", "warn-out-of-scope.sh", "validate-evidence.sh")
 HOOK_MARKER = "# tl-relay pre-push hook"
@@ -292,6 +293,10 @@ def _is_guard_hook(hook, names):
     return bool(name) and name in names and SCRIPT.search(hook["command"]).group(1).endswith("/hooks/" + name)
 
 
+def _own_prefix(value):
+    return isinstance(value, str) and value.endswith(GUARD_SHELL_SUFFIX)
+
+
 def _with_guard(doc, path, mode, shell, names):
     env = doc.get("env")
     if env is None:
@@ -314,10 +319,10 @@ def _with_guard(doc, path, mode, shell, names):
                 events[event] = kept_groups
         if "hooks" in doc:
             out["hooks"] = events
-        kept = {k: v for k, v in env.items() if k != GUARD_MODE_VAR and not (k == GUARD_SHELL_PREFIX and v == shell)}
+        kept = {k: v for k, v in env.items() if k != GUARD_MODE_VAR and not (k == GUARD_SHELL_PREFIX and _own_prefix(v))}
     else:
-        if env.get(GUARD_SHELL_PREFIX, shell) != shell:
-            raise InstallError("%s: env.%s is %s; install will not replace another shell prefix" % (path, GUARD_SHELL_PREFIX, json.dumps(env[GUARD_SHELL_PREFIX])))
+        if GUARD_SHELL_PREFIX in env and not _own_prefix(env[GUARD_SHELL_PREFIX]):
+            raise InstallError("%s: env.%s holds another command; install will not replace it" % (path, GUARD_SHELL_PREFIX))
         kept = dict(env, **{GUARD_SHELL_PREFIX: shell, GUARD_MODE_VAR: mode})
     if kept or "env" in doc:
         out["env"] = kept
@@ -438,7 +443,16 @@ def plan(repo, home, home_given=False):
     dirs = _config_dirs(cfg, home)
     guard_fragment = fragments.get(GUARD_FRAGMENT, {})
     names = _guard_script_names(guard_fragment)
-    shell = str(repo / "maintainer" / "hooks" / "secret-guard-shell.py")
+    shell = str(repo) + GUARD_SHELL_SUFFIX
+    guards = _guard_profiles(cfg, home)
+    for i, (first, _) in enumerate(guards):
+        for second, _ in guards[i + 1:]:
+            if _same_settings(first / "settings.json", second / "settings.json"):
+                raise InstallError("install.secret_guard: %s and %s name the same directory" % (json.dumps(str(first)), json.dumps(str(second))))
+
+    def mode_of(d):
+        return next((m for g, m in guards if _same_settings(d / "settings.json", g / "settings.json")), None)
+
     active = [d for d, mode in modes.items() if mode != "remove"]
     if active:
         if re.search(r"\s", shell):
@@ -446,9 +460,10 @@ def plan(repo, home, home_given=False):
         for relative, text in _canary_files(repo).items():
             if not os.path.lexists(home / relative):
                 out.append((home / relative, "", text))
-    for d in dirs + [d for d in modes if d not in dirs]:
-        mode = modes.get(d)
-        if mode == "remove" and d not in dirs:
+    extra = [g for g, _ in guards if not any(_same_settings(d / "settings.json", g / "settings.json") for d in dirs)]
+    for d in dirs + extra:
+        mode = mode_of(d)
+        if mode == "remove" and d not in dirs and not _same_settings(d / "settings.json", project):
             change = _unguarded(d / "settings.json", shell, names)
             if change:
                 out.append((d / "settings.json",) + change)
