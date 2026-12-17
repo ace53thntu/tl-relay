@@ -11,8 +11,9 @@ PROTECTED_HOME_PATHS = (".ssh", ".aws", ".netrc", ".docker/config.json", ".confi
 READABLE_HOME_PATHS = (".ssh/config", ".ssh/known_hosts", ".ssh/*.pub")
 PACKAGE_DIR_MARKERS = ("/node_modules/", "/.pnpm-store/", "/pnpm/store/", "/.yarn/", "/.npm/")
 PACKAGE_DIR_NAMES = ("*.pem", "*.key")
-NPMRC_SECRET_KEY = re.compile(r"(?:^|[:/\s])_(?:auth|authToken|password)\s*=\s*(.*?)\s*$", re.IGNORECASE)
-NPMRC_PLACEHOLDER = re.compile(r'^"?\$\{[A-Za-z_][A-Za-z0-9_]*\}"?$')
+NPMRC_SECRET_KEY = re.compile(r"_(?:auth|authToken|password)[\"']?\s*=\s*(.*?)\s*$", re.IGNORECASE)
+NPMRC_URL_PASSWORD = re.compile(r"://[^/\s:@]*:([^@/\s]*)@")
+NPMRC_PLACEHOLDER = re.compile(r"""^(["']?)\$\{[A-Za-z_][A-Za-z0-9_]*\}\1$""")
 
 
 class GuardError(Exception):
@@ -21,7 +22,7 @@ class GuardError(Exception):
 
 class Settings(NamedTuple):
     exceptions: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...]], ...]
-    not_secret: dict
+    not_secret: dict[str, tuple[str, ...]]
 
 
 def _fail(path: str, reason: str) -> GuardError:
@@ -50,7 +51,7 @@ def load_settings(tl_home: Optional[str]) -> Settings:
         raise _fail(path, "top level must be an object")
     unknown = sorted(set(data) - {"exceptions", "not_secret"})
     if unknown:
-        raise _fail(path, f"unknown key {unknown[0]}")
+        raise _fail(path, "unknown top-level key")
     exceptions = []
     raw_exceptions = data.get("exceptions", [])
     if not isinstance(raw_exceptions, list):
@@ -101,6 +102,9 @@ def npmrc_is_safe(path: str) -> bool:
         match = NPMRC_SECRET_KEY.search(line)
         if match and not NPMRC_PLACEHOLDER.match(match.group(1)):
             return False
+        for password in NPMRC_URL_PASSWORD.findall(line):
+            if not NPMRC_PLACEHOLDER.match(password):
+                return False
     return True
 
 
@@ -121,10 +125,11 @@ def git_root(path: str) -> Optional[str]:
 
 
 def _repo_name(root: str) -> str:
-    result = _git(root, "config", "--get", "remote.origin.url")
+    result = _git(root, "config", "--get-all", "remote.origin.url")
     url = result.stdout.decode("utf-8", "replace").strip()
     if result.returncode != 0 or not url:
         return ""
+    url = url.splitlines()[0].strip()
     name = re.split(r"[/:]", url.rstrip("/"))[-1]
     return name[:-4] if name.endswith(".git") else name
 
@@ -132,24 +137,42 @@ def _repo_name(root: str) -> str:
 def _tracked(root: str) -> List[str]:
     result = _git(root, "ls-files", "-z")
     if result.returncode != 0:
-        return []
-    return [item.decode("utf-8", "surrogateescape") for item in result.stdout.split(b"\0") if item]
+        raise _fail(root, "git ls-files failed")
+    items = (item.decode("utf-8", "surrogateescape") for item in result.stdout.split(b"\0") if item)
+    return list(dict.fromkeys(items))
+
+
+def _is_secret(path: str, home: str) -> bool:
+    if not is_protected(path, home):
+        return False
+    if os.path.basename(path).lower() == ".npmrc":
+        return not npmrc_is_safe(path)
+    return True
+
+
+def _link_target(root: str, relative: str) -> Optional[str]:
+    absolute = os.path.join(root, relative)
+    real = os.path.realpath(absolute)
+    return real if real != os.path.join(os.path.realpath(root), relative) else None
 
 
 def _secret(root: str, relative: str, home: str, globs: Sequence[str]) -> bool:
+    target = _link_target(root, relative)
+    if target is not None and _is_secret(target, home):
+        return True
     if _matches(relative, globs):
         return False
-    absolute = os.path.join(root, relative)
-    if not is_protected(absolute, home):
-        return False
-    if os.path.basename(relative).lower() == ".npmrc":
-        return not npmrc_is_safe(absolute)
-    return True
+    return _is_secret(os.path.join(root, relative), home)
 
 
 def tracked_protected(root: str, home: str, settings: Settings) -> List[str]:
     globs = settings.not_secret.get(_repo_name(root), ())
-    return [os.path.join(root, rel) for rel in _tracked(root) if _secret(root, rel, home, globs)]
+    found = []
+    for rel in _tracked(root):
+        if _secret(root, rel, home, globs):
+            target = _link_target(root, rel)
+            found.append(target if target is not None and _is_secret(target, home) else os.path.join(root, rel))
+    return list(dict.fromkeys(found))
 
 
 def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[str]:
@@ -160,7 +183,10 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
         if root is None:
             continue
         globs = settings.not_secret.get(_repo_name(root), ())
-        candidates = _tracked(root)
+        try:
+            candidates = _tracked(root)
+        except GuardError:
+            continue
         if ".npmrc" not in candidates and os.path.isfile(os.path.join(root, ".npmrc")):
             candidates.append(".npmrc")
         for rel in candidates:
