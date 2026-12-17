@@ -484,10 +484,10 @@ def _is_file_hook(command: str) -> bool:
     if any(char in command for char in NOT_PLAIN):
         return False
     tokens = _lex(command)
-    if tokens is None or len(tokens) != 3 or any(token.kind != "word" or token.expansion for token in tokens):
+    if tokens is None or len(tokens) != 4 or any(token.kind != "word" or token.expansion for token in tokens):
         return False
-    assigned, program, script = tokens
-    return (assigned.text.startswith("TL_RELAY_HOME=") and program.text == "/usr/bin/python3"
+    assigned, program, isolated, script = tokens
+    return (assigned.text.startswith("TL_RELAY_HOME=") and program.text == "/usr/bin/python3" and isolated.text == "-I"
             and os.path.realpath(script.text) == FILE_HOOK)
 
 

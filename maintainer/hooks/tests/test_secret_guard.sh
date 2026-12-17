@@ -277,7 +277,7 @@ printf '%s\n' "//example.invalid/:_auth""Token=MARKER_NPM" > "$T/lit/.npmrc"
 printf 'MARKER_EX\n' > "$F/.env.example"
 
 payload() { jq -cn --arg t "$1" --arg k "$2" --arg p "$3" --arg c "${4-$F}" '{tool_name: $t, cwd: $c, tool_input: {($k): $p}}'; }
-hook() { input=$1; shift; printf '%s' "$input" | guard "$@" /usr/bin/python3 "$FILES" 2>&1; }
+hook() { input=$1; shift; printf '%s' "$input" | guard "$@" /usr/bin/python3 -I "$FILES" 2>&1; }
 decision() { printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecision // ""' 2>/dev/null; }
 reason() { printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null; }
 
@@ -355,18 +355,72 @@ out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT
 rm -rf "$TLH/secret-guard"
 mkdir -p "$TLH/secret-guard/canary"
 printf 'TL_RELAY_CANARY\n' > "$TLH/secret-guard/canary/.env"
-out=$(guard "$SHELL_WRAP" "/bin/sh '$REQUIRE'" 2>&1)
+out=$(guard "$SHELL_WRAP" "/bin/sh '$REQUIRE'" 2>&1 </dev/null)
 [ -z "$out" ] && ok "active check allows under the wrapper" || bad "active check under the wrapper: '$out'"
-out=$(guard /bin/sh "$REQUIRE" 2>&1)
+out=$(guard /bin/sh "$REQUIRE" 2>&1 </dev/null)
 { [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "sandbox is not active"; } \
   && ok "active check denies without the wrapper" || bad "active check without the wrapper: '$out'"
 rm -rf "$TLH/secret-guard"
-out=$(guard /bin/sh "$REQUIRE" 2>&1)
+out=$(guard /bin/sh "$REQUIRE" 2>&1 </dev/null)
 { [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "sdlc.py install"; } \
   && ok "active check denies a missing canary" || bad "active check missing canary: '$out'"
 mkdir -p "$TLH/secret-guard/canary"
 printf 'TL_RELAY_CANARY\n' > "$TLH/secret-guard/canary/.env"
-out=$(guard env TL_RELAY_GUARD_MODE=log /bin/sh "$REQUIRE" 2>&1)
+out=$(guard env TL_RELAY_GUARD_MODE=log /bin/sh "$REQUIRE" 2>&1 </dev/null)
 [ -z "$out" ] && ok "active check allows in log mode" || bad "active check log mode: '$out'"
+
+FRAGMENT_FILES=$(jq -r '.hooks.PreToolUse[] | select(.matcher | startswith("Read")) | .hooks[0].command' "$HOOKS/guard-fragment.json" \
+  | sed -e "s|{home}|$TLH|g" -e "s|{repo}|$HOOKS/../..|g")
+out=$(printf '%s' "$(payload Read file_path "$T/lit/.npmrc")" | guard "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1)
+{ [ "$(decision "$out")" = deny ] && has "$(reason "$out")" protected; } && ok "file hook under the wrapper denies a literal-token npmrc" || bad "file hook under the wrapper literal: '$out'"
+out=$(printf '%s' "$(payload Read file_path "$F/.npmrc")" | guard "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1)
+[ -z "$out" ] && ok "file hook under the wrapper allows a placeholder npmrc" || bad "file hook under the wrapper placeholder: '$out'"
+
+mkdir -p "$H/.ssh" "$T/lnk"
+printf 'MARKER_SSH\n' > "$H/.ssh/idx"
+out=$(hook "$(payload Read file_path "/System/Volumes/Data$H/.ssh/idx")")
+[ "$(decision "$out")" = deny ] && ok "file hook strips the data volume prefix" || bad "data volume prefix: '$out'"
+out=$(hook "$(payload Read file_path "/system/volumes/DATA$H/.ssh/idx")")
+[ "$(decision "$out")" = deny ] && ok "file hook strips the data volume prefix in any case" || bad "data volume prefix case: '$out'"
+LS=$(printf '\305\277')
+out=$(hook "$(payload Read file_path "$H/.${LS}${LS}h/id")")
+[ "$(decision "$out")" = deny ] && ok "file hook folds the long s in a home path" || bad "long s home path: '$out'"
+out=$(hook "$(payload Read file_path "$F/a.key${LS}tore")")
+[ "$(decision "$out")" = deny ] && ok "file hook folds the long s in a name" || bad "long s name: '$out'"
+out=$(hook "$(payload Read file_path "~/.ssh/idx")")
+[ "$(decision "$out")" = deny ] && ok "file hook expands a leading tilde" || bad "tilde: '$out'"
+
+ln -s "$T/keys/id.key" "$T/lnk/.npmrc"
+out=$(hook "$(payload Read file_path "$T/lnk/.npmrc")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link to another secret" || bad "npmrc link: '$out'"
+
+mkdir -p "$T/shadow"
+printf 'import sys\nsys.exit(1)\n' > "$T/shadow/json.py"
+out=$(hook "$(payload Read file_path "$F/.env")" env PYTHONPATH="$T/shadow")
+[ "$(decision "$out")" = deny ] && ok "file hook ignores a shadowing module on PYTHONPATH" || bad "shadow json: '$out'"
+out=$(hook "$(payload Read file_path "$F/.env")" env PYTHONHOME=/nonexistent)
+[ "$(decision "$out")" = deny ] && ok "file hook ignores a bad PYTHONHOME" || bad "bad PYTHONHOME: '$out'"
+payload Read file_path "$F/.env" | guard /usr/bin/python3 -I "$FILES" >&- 2>/dev/null; rc=$?
+[ "$rc" -eq 2 ] && ok "file hook exits 2 when stdout is closed" || bad "closed stdout: rc=$rc"
+{ payload Read file_path "$F/.env" | guard /usr/bin/python3 -I "$FILES" 2>/dev/null; echo $? > "$T/rc"; } | true
+[ "$(cat "$T/rc")" = 2 ] && ok "file hook exits 2 when stdout is a broken pipe" || bad "broken pipe: rc=$(cat "$T/rc")"
+
+printf 'x' > "$T/afile"
+out=$(payload Read file_path "$F/.env" | guard env TL_RELAY_GUARD_MODE=log TL_RELAY_HOME="$T/afile" /usr/bin/python3 -I "$FILES" 2>"$T/e")
+{ [ -z "$out" ] && head -c 14 "$T/e" | grep -qF 'secret guard: '; } && ok "file hook in log mode allows when the log is unwritable" || bad "unwritable log: out='$out' err='$(cat "$T/e")'"
+
+mkdir -p "$TLH/secret-guard/canary"
+printf 'TL_RELAY_CANARY\n' > "$TLH/secret-guard/canary/.env"
+chmod 000 "$TLH/secret-guard/canary/.env"
+out=$(guard /bin/sh "$REQUIRE" 2>&1 </dev/null)
+{ [ "$(decision "$out")" = deny ] && ! has "$(reason "$out")" "sandbox is not active"; } && ok "active check denies an unreadable canary" || bad "unreadable canary: '$out'"
+chmod 600 "$TLH/secret-guard/canary/.env"
+JQDIR=$(dirname "$(command -v jq)")
+out=$(guard env PATH="$JQDIR" /bin/sh "$REQUIRE" 2>&1 </dev/null)
+{ [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "sandbox is not active"; } && ok "active check does not rely on cat from PATH" || bad "active check without cat: '$out'"
+out=$(guard /bin/sh "$REQUIRE" 2>&1 </dev/null)
+has "$(reason "$out")" "temporary" && ok "active check names a temporary TL_RELAY_HOME" || bad "active check temporary cause: '$out'"
+{ head -c 1000000 /dev/zero; echo $? > "$T/wrc"; } | guard /bin/sh "$REQUIRE" >/dev/null 2>&1
+[ "$(cat "$T/wrc")" = 0 ] && ok "active check reads its input" || bad "active check left its input unread: rc=$(cat "$T/wrc")"
 
 report

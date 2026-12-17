@@ -159,18 +159,19 @@ class GrantTest(RepoCase):
 class FileHookGrantTest(RepoCase):
     def test_file_hook_may_classify_npmrc(self):
         real = os.path.realpath(FILES_HOOK)
-        command = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 '{real}'"
+        command = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 -I '{real}'"
         self.assertEqual(self.grant(command).opened, ("*/.npmrc",))
         self.assertEqual(self.grant(command.replace("secret-guard-files", "other")), NONE)
+        self.assertEqual(self.grant(command.replace(" -I", "")), NONE)
 
     def test_file_hook_grant_matches_only_the_exact_shape(self):
         real = os.path.realpath(FILES_HOOK)
-        base = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 '{real}'"
+        base = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 -I '{real}'"
         for command in (base + " && cat x", base + " x", base + "; id", "FOO=1 " + base, base + " | cat",
                         f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 '{real}x'",
                         f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 -c 'x' '{real}'",
                         f"TL_RELAY_HOME='/home-dir/.tl' /bin/sh '{real}'",
-                        f"/usr/bin/python3 '{real}'", f"TL_RELAY_HOME=$X /usr/bin/python3 '{real}'"):
+                        f"/usr/bin/python3 -I '{real}'", f"TL_RELAY_HOME=$X /usr/bin/python3 -I '{real}'"):
             self.assertEqual(self.grant(command), NONE, command)
 
 

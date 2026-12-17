@@ -91,8 +91,8 @@ def _matches(name: str, patterns: Sequence[str]) -> bool:
 
 
 def is_protected(path: str, home: str) -> bool:
-    lowered = path.lower()
-    home_prefix = home.lower().rstrip("/") + "/"
+    lowered = path.casefold()
+    home_prefix = home.casefold().rstrip("/") + "/"
     if lowered.startswith(home_prefix):
         relative = lowered[len(home_prefix):].rstrip("/")
         if _matches(relative, READABLE_HOME_PATHS):
@@ -229,7 +229,7 @@ def _tracked(root: str) -> List[str]:
 def _is_secret(path: str, home: str) -> bool:
     if not is_protected(path, home):
         return False
-    if os.path.basename(path).lower() == ".npmrc":
+    if os.path.basename(path).casefold() == ".npmrc":
         return not npmrc_is_safe(path)
     return True
 
@@ -362,7 +362,7 @@ def _home_links(real_home: str) -> List[Tuple[str, str, str]]:
 def protected_link_targets(home: str) -> List[str]:
     real_home = os.path.realpath(home).rstrip("/")
     return sorted({target for relative, _, target in _home_links(real_home)
-                   if not _matches(relative.lower(), READABLE_HOME_PATHS)})
+                   if not _matches(relative.casefold(), READABLE_HOME_PATHS)})
 
 
 def _below_link(glob: str, link: str) -> List[str]:

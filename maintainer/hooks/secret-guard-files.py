@@ -1,22 +1,42 @@
-import json, os, sys
+import os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "skills", "run-plan", "scripts"))
 
 GREP_REASON = "Grep can read protected files and the sandbox does not cover it; use grep in the shell"
+DATA_VOLUME = "/system/volumes/data"
 
 
 def deny(reason):
+    import json
+
     sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                          "permissionDecisionReason": "secret guard: " + reason}}))
     sys.stdout.flush()
 
 
+def warn(message):
+    try:
+        sys.stderr.write("secret guard: " + message + "\n")
+        sys.stderr.flush()
+    except BaseException:
+        pass
+
+
 def inside(path, directory):
-    return (path.lower() + "/").startswith(directory.lower().rstrip("/") + "/")
+    return (path.casefold() + "/").startswith(directory.casefold().rstrip("/") + "/")
+
+
+def without_data_volume(path):
+    if path.casefold() == DATA_VOLUME:
+        return "/"
+    if path.casefold().startswith(DATA_VOLUME + "/"):
+        return path[len(DATA_VOLUME):]
+    return path
 
 
 def refusal(guard, path, home, settings):
-    real = os.path.realpath(path)
+    path = without_data_volume(path)
+    real = without_data_volume(os.path.realpath(path))
     if os.environ.get("TL_RELAY_GUARD_NO_TEMP") != "1" and any(inside(real, root) for root in guard.temp_roots(os.environ)):
         return None
     homes = {home, os.path.realpath(home)}
@@ -26,9 +46,8 @@ def refusal(guard, path, home, settings):
         protected = any(inside(real, target) for base in homes for target in guard.protected_link_targets(base))
     if not protected:
         return None
-    if os.path.basename(path).lower() == ".npmrc" or os.path.basename(real).lower() == ".npmrc":
-        if guard.npmrc_is_safe(real):
-            return None
+    if os.path.basename(real).casefold() == ".npmrc" and guard.npmrc_is_safe(real):
+        return None
     root = guard.git_root(path)
     if root is not None and real in guard.readable_files([root], home, settings):
         return None
@@ -36,6 +55,7 @@ def refusal(guard, path, home, settings):
 
 
 def record(tl_home, tool, path):
+    import json
     from datetime import datetime
 
     directory = os.path.join(tl_home, "secret-guard")
@@ -47,6 +67,7 @@ def record(tl_home, tool, path):
 
 
 def run():
+    import json
     import secret_guard
 
     payload = json.load(sys.stdin)
@@ -69,11 +90,15 @@ def run():
         shown = given.get("file_path") or given.get("notebook_path") or ""
         if not isinstance(shown, str) or not shown:
             raise secret_guard.GuardError("no file path in the tool input")
-        reason = refusal(secret_guard, os.path.normpath(os.path.join(cwd, shown)), home, settings)
+        spelled = home.rstrip("/") + shown[1:] if shown == "~" or shown.startswith("~/") else shown
+        reason = refusal(secret_guard, os.path.normpath(os.path.join(cwd, spelled)), home, settings)
     if reason is None:
         return
     if mode == "log":
-        record(tl_home, tool, shown)
+        try:
+            record(tl_home, tool, shown)
+        except Exception as exc:
+            warn("cannot write the log: " + exc.__class__.__name__)
     else:
         deny(reason)
 
@@ -81,5 +106,8 @@ def run():
 try:
     run()
 except BaseException as exc:
-    deny(str(exc) if exc.__class__.__name__ == "GuardError" else "file hook failed: " + exc.__class__.__name__)
-sys.exit(0)
+    try:
+        deny(str(exc) if exc.__class__.__name__ == "GuardError" else "file hook failed: " + exc.__class__.__name__)
+    except BaseException:
+        os._exit(2)
+os._exit(0)

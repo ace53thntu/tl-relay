@@ -4,7 +4,7 @@
       {
         "matcher": "Read|Edit|Write|NotebookEdit|Grep",
         "hooks": [
-          { "type": "command", "command": "TL_RELAY_HOME='{home}' /usr/bin/python3 '{repo}/maintainer/hooks/secret-guard-files.py'" }
+          { "type": "command", "command": "TL_RELAY_HOME='{home}' /usr/bin/python3 -I '{repo}/maintainer/hooks/secret-guard-files.py'" }
         ]
       },
       {
