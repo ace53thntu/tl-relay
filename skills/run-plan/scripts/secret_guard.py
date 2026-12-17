@@ -11,8 +11,9 @@ PROTECTED_HOME_PATHS = (".ssh", ".aws", ".netrc", ".docker/config.json", ".confi
 READABLE_HOME_PATHS = (".ssh/config", ".ssh/known_hosts", ".ssh/*.pub")
 PACKAGE_DIR_MARKERS = ("/node_modules/", "/.pnpm-store/", "/pnpm/store/", "/.yarn/", "/.npm/")
 PACKAGE_DIR_NAMES = ("*.pem", "*.key")
-NPMRC_SECRET_KEY = re.compile(r"_(?:auth|authToken|password)[\"']?\s*=\s*(.*?)\s*$", re.IGNORECASE)
-NPMRC_URL_PASSWORD = re.compile(r"://[^/\s:@]*:([^@/\s]*)@")
+NPMRC_SECRET_KEY = re.compile(r"(?<![A-Za-z0-9])_(?:auth|authToken|password)[\"']?\s*=\s*(.*?)\s*$", re.IGNORECASE)
+NPMRC_URL_USER = re.compile(r"//([^/\s]*)@")
+PRIVATE_KEY_MARK = "-----BEGIN"
 NPMRC_PLACEHOLDER = re.compile(r"""^(["']?)\$\{[A-Za-z_][A-Za-z0-9_]*\}\1$""")
 
 
@@ -95,15 +96,17 @@ def is_protected(path: str, home: str) -> bool:
 def npmrc_is_safe(path: str) -> bool:
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()
+            text = fh.read()
     except OSError:
         return False
-    for line in lines:
+    if PRIVATE_KEY_MARK in text:
+        return False
+    for line in text.splitlines():
         match = NPMRC_SECRET_KEY.search(line)
         if match and not NPMRC_PLACEHOLDER.match(match.group(1)):
             return False
-        for password in NPMRC_URL_PASSWORD.findall(line):
-            if not NPMRC_PLACEHOLDER.match(password):
+        for user in NPMRC_URL_USER.findall(line):
+            if not all(NPMRC_PLACEHOLDER.match(piece) for piece in user.split(":")):
                 return False
     return True
 
@@ -126,10 +129,11 @@ def git_root(path: str) -> Optional[str]:
 
 def _repo_name(root: str) -> str:
     result = _git(root, "config", "--get-all", "remote.origin.url")
-    url = result.stdout.decode("utf-8", "replace").strip()
+    values = [line.strip() for line in result.stdout.decode("utf-8", "replace").splitlines()]
+    last_reset = max((i for i, value in enumerate(values) if not value), default=-1)
+    url = next(iter(values[last_reset + 1:]), "")
     if result.returncode != 0 or not url:
         return ""
-    url = url.splitlines()[0].strip()
     name = re.split(r"[/:]", url.rstrip("/"))[-1]
     return name[:-4] if name.endswith(".git") else name
 
@@ -150,29 +154,10 @@ def _is_secret(path: str, home: str) -> bool:
     return True
 
 
-def _link_target(root: str, relative: str) -> Optional[str]:
-    absolute = os.path.join(root, relative)
-    real = os.path.realpath(absolute)
-    return real if real != os.path.join(os.path.realpath(root), relative) else None
-
-
-def _secret(root: str, relative: str, home: str, globs: Sequence[str]) -> bool:
-    target = _link_target(root, relative)
-    if target is not None and _is_secret(target, home):
-        return True
-    if _matches(relative, globs):
-        return False
-    return _is_secret(os.path.join(root, relative), home)
-
-
 def tracked_protected(root: str, home: str, settings: Settings) -> List[str]:
     globs = settings.not_secret.get(_repo_name(root), ())
-    found = []
-    for rel in _tracked(root):
-        if _secret(root, rel, home, globs):
-            target = _link_target(root, rel)
-            found.append(target if target is not None and _is_secret(target, home) else os.path.join(root, rel))
-    return list(dict.fromkeys(found))
+    paths = ((rel, os.path.join(root, rel)) for rel in _tracked(root))
+    return [path for rel, path in paths if _is_secret(path, home) and not _matches(rel, globs)]
 
 
 def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[str]:
@@ -191,9 +176,13 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
             candidates.append(".npmrc")
         for rel in candidates:
             absolute = os.path.join(root, rel)
-            if _secret(root, rel, home, globs) or not os.path.isfile(absolute):
+            if not is_protected(absolute, home) or not os.path.isfile(absolute):
+                continue
+            if _is_secret(absolute, home) and not _matches(rel, globs):
                 continue
             real = os.path.realpath(absolute)
+            if real != absolute and _is_secret(real, home):
+                continue
             if real not in seen:
                 seen.add(real)
                 found.append(real)

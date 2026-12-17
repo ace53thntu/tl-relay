@@ -1,4 +1,5 @@
 import importlib.util, json, os, pathlib, subprocess, tempfile, unittest
+from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "secret_guard.py"
 spec = importlib.util.spec_from_file_location("secret_guard", SCRIPT)
@@ -8,10 +9,10 @@ EMPTY = sg.Settings((), {})
 PLACEHOLDER = "${NPM_" + "TOKEN}"
 
 
-def git(root, *args):
+def git(root, *args, check=True):
     env = {key: value for key, value in os.environ.items() if key not in sg.REPO_GIT_VARS}
-    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
-                   check=True, capture_output=True, env=env)
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                          check=check, capture_output=True, text=True, env=env).stdout
 
 
 def npmrc_line(key, value):
@@ -79,9 +80,20 @@ class NpmrcTest(unittest.TestCase):
         self.assertFalse(sg.npmrc_is_safe(self.write(npmrc_line("_auth" + "Token", "'" + PLACEHOLDER + '"'))))
 
     def test_npmrc_url_credentials(self):
-        self.assertFalse(sg.npmrc_is_safe(self.write("registry=https://user:abc123@example.invalid/\n")))
-        self.assertTrue(sg.npmrc_is_safe(self.write("registry=https://user:" + PLACEHOLDER + "@example.invalid/\n")))
-        self.assertTrue(sg.npmrc_is_safe(self.write("registry=https://example.invalid:8080/p\n")))
+        literal = "abc" + "123"
+        for user in (literal, "user:" + literal, "user:" + PLACEHOLDER, PLACEHOLDER + ":" + literal,
+                     PLACEHOLDER + literal, PLACEHOLDER + "@" + literal, literal + ":"):
+            self.assertFalse(sg.npmrc_is_safe(self.write("registry=https://" + user + "@example.invalid/\n")), user)
+        for user in (PLACEHOLDER, PLACEHOLDER + ":" + PLACEHOLDER):
+            self.assertTrue(sg.npmrc_is_safe(self.write("registry=https://" + user + "@example.invalid/\n")), user)
+        for url in ("https://example.invalid:8080/p", "https://example.invalid/@scope/p"):
+            self.assertTrue(sg.npmrc_is_safe(self.write("registry=" + url + "\n")), url)
+
+    def test_npmrc_key_that_only_ends_like_a_credential_is_safe(self):
+        self.assertTrue(sg.npmrc_is_safe(self.write("always" + "_auth=true\n")))
+
+    def test_npmrc_inline_private_key_is_unsafe(self):
+        self.assertFalse(sg.npmrc_is_safe(self.write('key="-----' + 'BEGIN PRIVATE KEY-----\\nMARKER"\n')))
 
 
 class RepoTest(unittest.TestCase):
@@ -111,8 +123,18 @@ class RepoTest(unittest.TestCase):
         self.put(".npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
         self.put("packages/a/.npmrc", npmrc_line("_auth" + "Token", "abc123"))
         self.track(".npmrc", "packages/a/.npmrc")
-        files = sg.readable_files([self.root], HOME, EMPTY)
-        self.assertEqual([f for f in files if f.endswith(".npmrc")], [os.path.join(self.root, ".npmrc")])
+        self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [os.path.join(self.root, ".npmrc")])
+
+    def test_ordinary_tracked_files_are_skipped_before_realpath(self):
+        self.put("notes.md")
+        self.put("src/index.ts")
+        self.put(".env.example")
+        self.put("packages/a/.npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
+        self.track("notes.md", "src/index.ts", ".env.example", "packages/a/.npmrc")
+        safe = os.path.join(self.root, "packages", "a", ".npmrc")
+        with mock.patch.object(sg.os.path, "realpath", wraps=os.path.realpath) as realpath:
+            self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [safe])
+        self.assertEqual({call.args[0] for call in realpath.call_args_list}, {self.root, safe})
 
     def test_untracked_root_npmrc_is_classified(self):
         self.put(".npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
@@ -138,25 +160,39 @@ class RepoTest(unittest.TestCase):
 
     def test_tracked_symlink_to_a_secret_is_not_readable(self):
         self.put(".env")
+        for link in (".npmrc", ".env.link", "settings.txt"):
+            os.symlink(".env", os.path.join(self.root, link))
+        self.track(".npmrc", ".env.link", "settings.txt")
+        settings = sg.Settings((), {"app": (".npmrc", ".env.link", "settings.txt")})
+        self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [])
+        self.assertEqual(sg.readable_files([self.root], HOME, settings), [])
+        self.assertNotIn(os.path.join(self.root, ".env"), sg.tracked_protected(self.root, HOME, settings))
+
+    def test_tracked_protected_classifies_a_symlink_by_its_own_name(self):
+        self.put(".env")
+        self.put(".env.test")
+        self.put("notes.md")
         os.symlink(".env", os.path.join(self.root, "settings.txt"))
-        self.track("settings.txt")
-        target = os.path.join(self.root, ".env")
-        self.assertNotIn(target, sg.readable_files([self.root], HOME, EMPTY))
-        self.assertNotIn(os.path.join(self.root, "settings.txt"), sg.readable_files([self.root], HOME, EMPTY))
-        settings = sg.Settings((), {"app": ("settings.txt",)})
-        self.assertNotIn(target, sg.readable_files([self.root], HOME, settings))
-        self.assertNotIn(os.path.join(self.root, "settings.txt"), sg.readable_files([self.root], HOME, settings))
-        self.assertIn(target, sg.tracked_protected(self.root, HOME, settings))
+        os.symlink(".env.test", os.path.join(self.root, "current"))
+        os.symlink("notes.md", os.path.join(self.root, ".env.link"))
+        self.track("settings.txt", "current", ".env.link")
+        self.assertEqual(sg.tracked_protected(self.root, HOME, EMPTY), [os.path.join(self.root, ".env.link")])
+        settings = sg.Settings((), {"app": (".env.*",)})
+        self.assertEqual(sg.tracked_protected(self.root, HOME, settings), [])
 
     def test_tracked_symlink_to_a_plain_file_is_readable_by_real_path(self):
         self.put("notes.md")
         os.symlink("notes.md", os.path.join(self.root, "link.md"))
-        self.track("notes.md", "link.md")
-        self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [os.path.join(self.root, "notes.md")])
+        os.symlink("notes.md", os.path.join(self.root, ".env.link"))
+        self.track("notes.md", "link.md", ".env.link")
+        self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [])
+        settings = sg.Settings((), {"app": (".env.link",)})
+        self.assertEqual(sg.readable_files([self.root], HOME, settings), [os.path.join(self.root, "notes.md")])
 
     def test_failed_ls_files_raises_for_tracked_protected_only(self):
-        self.put("f.txt")
-        self.track("f.txt")
+        self.put(".npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
+        self.track(".npmrc")
+        self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [os.path.join(self.root, ".npmrc")])
         with open(os.path.join(self.root, ".git", "index"), "wb") as fh:
             fh.write(b"corrupt")
         with self.assertRaises(sg.GuardError) as ctx:
@@ -172,30 +208,43 @@ class RepoTest(unittest.TestCase):
         settings = sg.Settings((), {"app": (".env.*",)})
         self.assertEqual(sg.tracked_protected(self.root, HOME, settings), [])
 
+    def test_empty_origin_url_resets_the_list(self):
+        self.put(".env.test")
+        self.track(".env.test")
+        listed = [os.path.join(self.root, ".env.test")]
+        stale = sg.Settings((), {"app": (".env.*",)})
+        real = sg.Settings((), {"real": (".env.*",)})
+        git(self.root, "config", "--add", "remote.origin.url", "")
+        self.assertEqual(sg._repo_name(self.root), "")
+        self.assertEqual(sg.tracked_protected(self.root, HOME, stale), listed)
+        git(self.root, "config", "--add", "remote.origin.url", "git@example.invalid:x/real.git")
+        self.assertEqual(sg._repo_name(self.root), "real")
+        self.assertEqual(sg.tracked_protected(self.root, HOME, stale), listed)
+        self.assertEqual(sg.tracked_protected(self.root, HOME, real), [])
+
     def test_conflicted_path_is_listed_once(self):
         self.put(".env.test", "base\n")
         self.track(".env.test")
         git(self.root, "commit", "-q", "-m", "base")
-        branch = subprocess.run(["git", "-C", self.root, "rev-parse", "--abbrev-ref", "HEAD"],
-                                capture_output=True, text=True).stdout.strip()
+        branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
         git(self.root, "checkout", "-q", "-b", "side")
         self.put(".env.test", "side\n")
         git(self.root, "commit", "-q", "-am", "side")
         git(self.root, "checkout", "-q", branch)
         self.put(".env.test", "main\n")
         git(self.root, "commit", "-q", "-am", "main")
-        subprocess.run(["git", "-C", self.root, "merge", "side"], capture_output=True)
+        git(self.root, "merge", "side", check=False)
+        self.assertNotEqual(git(self.root, "ls-files", "-u"), "")
         self.assertEqual(sg.tracked_protected(self.root, HOME, EMPTY), [os.path.join(self.root, ".env.test")])
 
     def test_ambient_git_variables_are_ignored(self):
-        self.put("f.txt")
-        self.track("f.txt")
+        self.put("packages/a/.npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
+        self.track("packages/a/.npmrc")
         other = tempfile.TemporaryDirectory()
         self.addCleanup(other.cleanup)
-        old = os.environ.get("GIT_DIR")
-        os.environ["GIT_DIR"] = other.name
-        self.addCleanup(lambda: os.environ.pop("GIT_DIR", None) if old is None else os.environ.update(GIT_DIR=old))
-        self.assertIn(os.path.join(self.root, "f.txt"), sg.readable_files([self.root], HOME, EMPTY))
+        with mock.patch.dict(os.environ, {"GIT_DIR": other.name}):
+            files = sg.readable_files([self.root], HOME, EMPTY)
+        self.assertEqual(files, [os.path.join(self.root, "packages", "a", ".npmrc")])
 
 
 class SettingsTest(unittest.TestCase):
