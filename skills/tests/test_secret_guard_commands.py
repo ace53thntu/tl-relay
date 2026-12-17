@@ -528,9 +528,9 @@ class NewlineTest(RepoCase):
     def test_file_hook_shape_refuses_every_newline(self):
         real = os.path.realpath(FILES_HOOK)
         base = f"TL_RELAY_HOME='/home-dir/.tl' /usr/bin/python3 -I '{real}'"
-        self.assertTrue(sc._is_file_hook(base))
+        self.assertTrue(sc.is_file_hook(base))
         for command in (base + "\ncat .env", base + "\n", base.replace("/.tl", "/.tl\nx"), "\n" + base):
-            self.assertFalse(sc._is_file_hook(command), repr(command))
+            self.assertFalse(sc.is_file_hook(command), repr(command))
 
 
 class RootsFixTest(RepoCase):

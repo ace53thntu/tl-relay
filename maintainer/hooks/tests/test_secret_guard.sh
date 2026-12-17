@@ -33,7 +33,7 @@ text() {
 }
 
 guard() {
-  (cd "$F" && env -u npm_config_userconfig -u NPM_CONFIG_USERCONFIG -u TL_RELAY_GUARD_MODE -u CLAUDE_CODE_SHELL -u SDKROOT -u CPATH -u LIBRARY_PATH -u MANPATH -u LANG -u LC_ALL -u LC_CTYPE -u SHELLOPTS HOME="$H" TMPDIR="$T/tmp" TL_RELAY_GUARD_NO_TEMP=1 \
+  (cd "$F" && env -u npm_config_userconfig -u NPM_CONFIG_USERCONFIG -u TL_RELAY_GUARD_MODE -u CLAUDE_CODE_SHELL -u DEVELOPER_DIR -u SDKROOT -u CPATH -u LIBRARY_PATH -u MANPATH -u LANG -u LC_ALL -u LC_CTYPE -u SHELLOPTS HOME="$H" TMPDIR="$T/tmp" TL_RELAY_GUARD_NO_TEMP=1 \
     TL_RELAY_HOME="$TLH" PATH="$T/bin:$PATH" "$@")
 }
 
@@ -355,8 +355,14 @@ out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT
 rm -rf "$TLH/secret-guard"
 mkdir -p "$TLH/secret-guard/canary"
 printf 'TL_RELAY_CANARY\n' > "$TLH/secret-guard/canary/.env"
+CONTROL="$TLH/secret-guard/canary/control.txt"
+out=$(guard "$SHELL_WRAP" "/bin/sh '$REQUIRE'" 2>&1 </dev/null)
+{ [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "$CONTROL"; } && ok "active check denies a missing control file" || bad "active check missing control: '$out'"
+printf 'control\n' > "$CONTROL"
 out=$(guard "$SHELL_WRAP" "/bin/sh '$REQUIRE'" 2>&1 </dev/null)
 [ -z "$out" ] && ok "active check allows under the wrapper" || bad "active check under the wrapper: '$out'"
+out=$(guard /usr/bin/sandbox-exec -p "(version 1)(allow default)(deny file-read-data (subpath \"$(cd "$TLH" && pwd -P)\"))" /bin/sh "$REQUIRE" 2>&1 </dev/null)
+{ [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "$CONTROL"; } && ok "active check denies in a sandbox that closes every file" || bad "active check in another sandbox: '$out'"
 out=$(guard /bin/sh "$REQUIRE" 2>&1 </dev/null)
 { [ "$(decision "$out")" = deny ] && has "$(reason "$out")" "sandbox is not active"; } \
   && ok "active check denies without the wrapper" || bad "active check without the wrapper: '$out'"
@@ -379,6 +385,75 @@ out=$(printf '%s' "$(payload Read file_path "$F/.npmrc")" | guard "$SHELL_WRAP" 
 DV=/System/Volumes/Data
 PT=$(cd "$T" && pwd -P)
 mkdir -p "$H/.ssh" "$T/lnk"
+ENV_READ=$(payload Read file_path "$F/.env")
+hook_denies() { [ "$(decision "$(printf '%s' "$1" | head -1)")" = deny ]; }
+out=$(printf '%s' "$ENV_READ" | guard "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1)
+hook_denies "$out" && ok "file hook under the wrapper denies .env" || bad "file hook under the wrapper: '$out'"
+out=$(printf '%s' "$ENV_READ" | guard env DEVELOPER_DIR=/nonexistent/developer "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1)
+hook_denies "$out" && ok "file hook denies .env with a missing DEVELOPER_DIR" || bad "file hook with a missing DEVELOPER_DIR: '$out'"
+out=$(printf '%s' "$ENV_READ" | guard /usr/bin/sandbox-exec -p '(version 1)(allow default)' "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1)
+hook_denies "$out" && ok "file hook denies .env inside another sandbox" || bad "file hook inside another sandbox: '$out'"
+for tail in "; cat $F/.env" "${NL}cat $F/.env"; do
+  out=$(printf '%s' "$ENV_READ" | guard "$SHELL_WRAP" "$FRAGMENT_FILES$tail" 2>&1)
+  { hook_denies "$out" && ! has "$out" MARKER_ENV; } && ok "a command after the file hook stays sandboxed" || bad "command after the file hook: '$out'"
+done
+
+printf '#!/bin/sh\ncat "%s"\necho "[${DEVELOPER_DIR-unset}]"\n' "$F/.env" > "$T/bin/peekshell"
+chmod +x "$T/bin/peekshell"
+peek() { guard env DEVELOPER_DIR=/nonexistent/developer CLAUDE_CODE_SHELL=peekshell "$SHELL_WRAP" "$1" 2>&1; }
+out=$(peek "$FRAGMENT_FILES")
+{ has "$out" MARKER_ENV && has "$out" "[unset]"; } && ok "only the file hook starts outside the sandbox" || bad "file hook start: '$out'"
+for other in "$(text "$FRAGMENT_FILES")" "$FRAGMENT_FILES; cat x" "$FRAGMENT_FILES${NL}cat x" "$FRAGMENT_FILES x" " source $FRAGMENT_FILES" \
+  "$(printf '%s' "$FRAGMENT_FILES" | sed 's/secret-guard-files/secret-guard-report/')" "$(printf '%s' "$FRAGMENT_FILES" | sed 's/ -I / /')"; do
+  out=$(peek "$other")
+  { ! has "$out" MARKER_ENV && has "$out" "[/nonexistent/developer]"; } && ok "sandboxed: $(printf '%s' "$other" | tail -1 | tail -c 40)" || bad "not sandboxed: '$other' out='$out'"
+done
+out=$(guard env TL_RELAY_GUARD_MODE=other CLAUDE_CODE_SHELL=peekshell "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1); rc=$?
+{ [ "$rc" -eq 2 ] && ! has "$out" MARKER_ENV; } && ok "the file hook start checks the mode" || bad "file hook mode: rc=$rc out='$out'"
+printf '{"exceptions": 3}\n' > "$TLH/secret-guard.json"
+out=$(guard env CLAUDE_CODE_SHELL=peekshell "$SHELL_WRAP" "$FRAGMENT_FILES" 2>&1); rc=$?
+{ [ "$rc" -eq 2 ] && ! has "$out" MARKER_ENV; } && ok "the file hook start checks the settings" || bad "file hook settings: rc=$rc out='$out'"
+rm -f "$TLH/secret-guard.json"
+
+out=$(guard env DEVELOPER_DIR=/nonexistent/developer "$SHELL_WRAP" "$(text 'echo "[$DEVELOPER_DIR]"; cat .npmrc')" 2>&1)
+{ has "$out" "[/nonexistent/developer]" && has "$out" NPM_TOKEN; } && ok "an ordinary command keeps DEVELOPER_DIR" || bad "ordinary DEVELOPER_DIR: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text 'echo "[${DEVELOPER_DIR-unset}]"')" 2>&1)
+[ "$out" = "[unset]" ] && ok "an ordinary command gets no DEVELOPER_DIR of ours" || bad "added DEVELOPER_DIR: '$out'"
+
+OWN="$TLH/secret-guard.json"
+guard env TL_RELAY_GUARD_NO_TEMP=0 "$SHELL_WRAP" "$(text "echo '{}' > $OWN")" >/dev/null 2>&1
+[ ! -e "$OWN" ] && ok "the shell cannot create the settings file" || bad "the shell created the settings file"
+for tool in Edit Write; do
+  out=$(hook "$(payload "$tool" file_path "$OWN")" env TL_RELAY_GUARD_NO_TEMP=0)
+  [ "$(decision "$out")" = deny ] && ok "file hook denies $tool on a settings file that does not exist" || bad "$tool missing settings: '$out'"
+done
+printf '{"not_secret": {}}\n' > "$OWN"
+for command in "echo '{}' > $OWN" "echo >> $OWN" "rm -f $OWN" "mv $OWN $T/away"; do
+  guard env TL_RELAY_GUARD_NO_TEMP=0 "$SHELL_WRAP" "$(text "$command")" >/dev/null 2>&1
+  [ "$(cat "$OWN")" = '{"not_secret": {}}' ] && ok "the settings file survives: ${command%% *}" || bad "settings file changed by: $command"
+done
+out=$(guard "$SHELL_WRAP" "$(text "cat $OWN")" 2>&1)
+has "$out" not_secret && ok "the shell reads the settings file" || bad "settings read: '$out'"
+ln -s "$OWN" "$T/ownlink"
+mkdir -p "$T/ownalias"
+ln -s "$TLH" "$T/ownalias/home"
+for spelled in "$OWN" "$TLH/Secret-Guard.JSON" "$T/ownlink" "$T/ownalias/home/secret-guard.json" "$DV$PT/tl-home/secret-guard.json"; do
+  for pair in "Edit file_path" "Write file_path" "NotebookEdit notebook_path"; do
+    set -- $pair
+    out=$(hook "$(payload "$1" "$2" "$spelled")" env TL_RELAY_GUARD_NO_TEMP=0)
+    [ "$(decision "$out")" = deny ] && ok "file hook denies $1 on the settings file as ${spelled##*/}" || bad "$1 on $spelled: '$out'"
+  done
+done
+out=$(hook "$(payload Read file_path "$OWN")")
+[ -z "$out" ] && ok "file hook allows Read on the settings file" || bad "Read settings: '$out'"
+out=$(hook "$(payload Write file_path "$T/secret-guard.json")")
+[ -z "$out" ] && ok "file hook allows Write on another file of that name" || bad "Write elsewhere: '$out'"
+rm -f "$TLH/secret-guard/files.jsonl"
+out=$(hook "$(payload Write file_path "$OWN")" env TL_RELAY_GUARD_MODE=log)
+{ [ -z "$out" ] && [ "$(jq -r .path "$TLH/secret-guard/files.jsonl")" = "$OWN" ]; } && ok "log mode allows and records a settings write" || bad "log settings write: '$out'"
+guard env TL_RELAY_GUARD_MODE=log "$SHELL_WRAP" "$(text "rm -f $OWN")" >/dev/null 2>&1
+[ ! -e "$OWN" ] && ok "log mode lets the shell write the settings file" || bad "log mode kept the settings file"
+rm -f "$OWN"
 printf 'MARKER_SSH\n' > "$H/.ssh/idx"
 out=$(hook "$(payload Read file_path "$DV$PT/home/.ssh/idx")")
 [ "$(decision "$out")" = deny ] && ok "file hook strips the data volume prefix" || bad "data volume prefix: '$out'"

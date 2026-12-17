@@ -37,5 +37,8 @@ case "$error" in
   *"Operation not permitted"*) ;;
   *) deny "$canary: the canary read failed without a sandbox denial: $error" ;;
 esac
+control="$TL_RELAY_HOME/secret-guard/canary/control.txt"
+/bin/cat "$control" >/dev/null 2>&1 ||
+  deny "$control: cannot read this ordinary file, so the canary denial proves nothing. Run sdlc.py install to create it."
 trap - EXIT
 exit 0

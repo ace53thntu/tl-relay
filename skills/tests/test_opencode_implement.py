@@ -2173,9 +2173,36 @@ class GuardTest(StubCase):
 
     def test_unsupported_platform_runs_with_a_notice(self):
         self.fake(reply="**Status:** DONE")
-        with mock.patch.object(oi.secret_guard, "supported", return_value=False):
+        with mock.patch.object(oi.secret_guard, "supported", return_value=False), \
+                mock.patch.object(oi.sys, "platform", "linux"):
             self.assertEqual(self.run_main()[0], 0)
         self.assertIn("secret guard: not available on this platform", self.err)
+
+    def test_macos_without_the_sandbox_program_exits_9(self):
+        with mock.patch.object(oi.secret_guard, "supported", return_value=False), \
+                mock.patch.object(oi.sys, "platform", "darwin"):
+            self.assertEqual(self.run_main()[0], 9)
+        self.assertTrue(self.err.startswith("secret guard: "))
+        self.assertEqual(self.all_calls(), [])
+
+    def test_settings_of_the_default_home_count(self):
+        self.enable()
+        default = self.run_dir / "home-dir" / ".tl-relay"
+        default.mkdir()
+        (default / "secret-guard.json").write_text("{")
+        with mock.patch.dict(os.environ):
+            del os.environ["TL_RELAY_HOME"]
+            self.assertEqual(self.run_main()[0], 9)
+        self.assertIn("secret-guard.json", self.err)
+
+    def test_profile_closes_the_settings_file_for_writing(self):
+        self.enable()
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.secret_guard, "wrap", side_effect=lambda cmd, profile: list(cmd)) as wrap:
+            self.assertEqual(self.run_main()[0], 0)
+        settings = oi.secret_guard.real_path(str(self.tl_home / "secret-guard.json"))
+        self.assertTrue(wrap.call_args[0][1].endswith(
+            "(deny file-write* file-write-unlink file-link " + oi.secret_guard._filter("literal", settings) + ")"))
 
     @unittest.skipUnless(sys.platform == "darwin", "needs sandbox-exec")
     def test_stub_cannot_read_a_protected_file(self):

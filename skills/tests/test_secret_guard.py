@@ -569,6 +569,40 @@ class ProfileTest(unittest.TestCase):
         self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/id")), "MARKER_SSH")
         self.assertIn("MARKER_CONFIG_SSH", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
 
+    def test_settings_file_cannot_be_written(self):
+        for kind in ("file", "link", "missing"):
+            settings = self.path(kind + "/secret-guard.json")
+            kept = self.put(kind + "-kept.json" if kind == "link" else kind + "/secret-guard.json", "MARKER_SETTINGS")
+            if kind == "link":
+                self.link(kept, kind + "/secret-guard.json")
+            elif kind == "missing":
+                os.remove(kept)
+            source = self.put(kind + "/new", "MARKER_NEW")
+            args = {"settings_path": settings, "temp": [self.dir], "delete": True, "opened": [self.dir + "/*"]}
+            attempts = [("/bin/sh", "-c", "echo x >> " + settings), ("/bin/sh", "-c", "echo x > " + settings.upper()),
+                        ("/bin/mv", "-f", source, settings), ("/bin/cp", source, settings), ("/bin/ln", source, settings),
+                        ("/bin/ln", "-sf", source, settings)]
+            if kind != "missing":
+                attempts += [("/bin/rm", "-f", settings), ("/bin/mv", settings, self.path("away")),
+                             ("/bin/sh", "-c", "echo x >> " + kept),
+                             ("/bin/sh", "-c", "/bin/ln " + kept + " " + self.path("hard") + " && echo x >> " + self.path("hard"))]
+            for attempt in attempts:
+                self.assertNotEqual(self.run_in(*attempt, **args).returncode, 0, (kind, attempt))
+            if kind == "missing":
+                self.assertFalse(os.path.lexists(settings))
+            else:
+                self.assertEqual(self.run_in("/bin/cat", settings, **args).stdout, "MARKER_SETTINGS")
+            self.assertEqual(self.run_in("/bin/sh", "-c", "echo x > " + self.path(kind + "/other"), **args).returncode, 0)
+
+    def test_log_profile_allows_and_reports_a_settings_write(self):
+        settings = self.path("tl/secret-guard.json")
+        self.put("tl/secret-guard.json", "old")
+        profile = sg.build_profile(self.home, log_tag="t1", settings_path=settings)
+        self.assertNotIn("(deny", profile)
+        self.assertIn('(allow file-write* file-write-unlink file-link (with report) (with message "t1") (literal "', profile)
+        result = self.run_in("/bin/sh", "-c", "echo new > " + settings, log_tag="t1", settings_path=settings)
+        self.assertEqual((result.returncode, pathlib.Path(settings).read_text()), (0, "new\n"))
+
     def test_log_profile_allows_the_read(self):
         self.assertIn("MARKER_ENV", self.run_in("/bin/cat", self.path(".env"), log_tag="t1").stdout)
 

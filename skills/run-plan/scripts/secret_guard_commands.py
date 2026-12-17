@@ -356,9 +356,8 @@ def _previews(args: Sequence[Tok], name: str) -> bool:
     return _scan(args, name, PREVIEW_LONG, PREVIEW_SHORT)
 
 
-def _spellings(path: str) -> Tuple[str, str]:
-    directory, name = os.path.split(os.path.normpath(path))
-    return secret_guard.real_path(path).lower(), os.path.join(secret_guard.real_path(directory), name).lower()
+def _lowered_spellings(path: str) -> List[str]:
+    return [spelling.lower() for spelling in secret_guard.spellings(path)]
 
 
 def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
@@ -386,7 +385,8 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
 
 def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
     files = [spelling + ("/" if path.endswith("/*") else "")
-             for path in opened if path.startswith(home + "/") for spelling in _spellings(path.rstrip("*"))]
+             for path in opened if path.startswith(home + "/")
+             for spelling in _lowered_spellings(path.rstrip("*"))]
     if not files:
         return False
     for token in args:
@@ -404,7 +404,7 @@ def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opene
                     if any(item.startswith(head) or item.endswith("/") and head.startswith(item) for item in files):
                         return True
                 elif any(found == item or item.endswith("/") and found.startswith(item)
-                         for found in _spellings(full) for item in files):
+                         for found in _lowered_spellings(full) for item in files):
                     return True
     return False
 
@@ -496,7 +496,7 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
     return words, cd_path, prefixed
 
 
-def _is_file_hook(command: str) -> bool:
+def is_file_hook(command: str) -> bool:
     if any(char in command for char in NOT_PLAIN + "\n"):
         return False
     tokens = _lex(command)
@@ -508,7 +508,7 @@ def _is_file_hook(command: str) -> bool:
 
 
 def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
-    if _is_file_hook(command.strip(BLANKS)):
+    if is_file_hook(command.strip(BLANKS)):
         return FILE_HOOK_GRANT
     home = home.rstrip("/")
     parsed = _simple(command, home)

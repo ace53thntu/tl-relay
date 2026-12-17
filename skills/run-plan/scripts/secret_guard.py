@@ -107,6 +107,11 @@ def real_path(path: str) -> str:
     return plain if same else real
 
 
+def spellings(path: str) -> Tuple[str, str]:
+    directory, name = os.path.split(os.path.normpath(path))
+    return real_path(path), os.path.join(real_path(directory), name)
+
+
 def _matches(name: str, patterns: Sequence[str]) -> bool:
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
 
@@ -443,7 +448,8 @@ def _target_parents(real_home: str, targets: Sequence[str]) -> List[str]:
 
 
 def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[str] = (), delete: bool = False,
-                  temp: Sequence[str] = (), log_tag: Optional[str] = None) -> str:
+                  temp: Sequence[str] = (), log_tag: Optional[str] = None,
+                  settings_path: Optional[str] = None) -> str:
     if not home:
         raise _fail("home", "must not be empty")
     real_home = real_path(home).rstrip("/")
@@ -486,6 +492,9 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
     programs = [_filter("literal", program) for program in UNSANDBOXED_PROGRAMS]
     programs.append(_sbpl_regex("^.*/(" + "|".join(_escape(name, False) for name in UNSANDBOXED_NAMES) + ")$"))
     rules.append("(allow process-exec (with no-sandbox) " + " ".join(programs) + ")")
+    if settings_path is not None:
+        literals = " ".join(_filter("literal", path) for path in dict.fromkeys(spellings(settings_path)))
+        rules.append("(" + verb + " file-write* file-write-unlink file-link " + marking + literals + ")")
     return "".join(rules)
 
 

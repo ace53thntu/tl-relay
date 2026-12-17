@@ -638,19 +638,22 @@ class TrackedSecrets(Exception):
 
 def guard_profile(worktree: str) -> str | None:
     if not secret_guard.supported():
+        if sys.platform == "darwin":
+            raise secret_guard.GuardError("sandbox-exec is not available")
         print("secret guard: not available on this platform", file=sys.stderr)
         return None
     home = os.path.expanduser("~")
     if not os.path.isabs(home):
         raise secret_guard.GuardError("home directory is not known")
     tl_home = os.environ.get("TL_RELAY_HOME") or os.path.join(home, ".tl-relay")
-    settings = secret_guard.load_settings(os.environ.get("TL_RELAY_HOME"))
+    settings = secret_guard.load_settings(tl_home)
     secret_guard.self_check(home, tl_home)
     tracked = secret_guard.tracked_protected(worktree, home, settings)
     if tracked:
         raise TrackedSecrets([os.path.relpath(path, worktree) for path in tracked])
     return secret_guard.build_profile(home, readable=secret_guard.readable_files([worktree], home, settings),
-                                      temp=secret_guard.temp_roots(os.environ))
+                                      temp=secret_guard.temp_roots(os.environ),
+                                      settings_path=os.path.join(tl_home, secret_guard.SETTINGS_FILE))
 
 
 def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,

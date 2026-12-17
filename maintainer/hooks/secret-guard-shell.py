@@ -1,12 +1,12 @@
 #!/bin/sh -p
-"export" "TLR_P_SDKROOT=${SDKROOT+1}" "TLR_V_SDKROOT=${SDKROOT}" "TLR_P_CPATH=${CPATH+1}" "TLR_V_CPATH=${CPATH}" "TLR_P_LIBRARY_PATH=${LIBRARY_PATH+1}" "TLR_V_LIBRARY_PATH=${LIBRARY_PATH}" "TLR_P_MANPATH=${MANPATH+1}" "TLR_V_MANPATH=${MANPATH}" "TLR_P_LC_CTYPE=${LC_CTYPE+1}" "TLR_V_LC_CTYPE=${LC_CTYPE}" "TLR_P___CF_USER_TEXT_ENCODING=${__CF_USER_TEXT_ENCODING+1}" "TLR_V___CF_USER_TEXT_ENCODING=${__CF_USER_TEXT_ENCODING}"
-"unset" "SDKROOT" "CPATH" "LIBRARY_PATH" "MANPATH"
+"export" "TLR_P_DEVELOPER_DIR=${DEVELOPER_DIR+1}" "TLR_V_DEVELOPER_DIR=${DEVELOPER_DIR}" "TLR_P_SDKROOT=${SDKROOT+1}" "TLR_V_SDKROOT=${SDKROOT}" "TLR_P_CPATH=${CPATH+1}" "TLR_V_CPATH=${CPATH}" "TLR_P_LIBRARY_PATH=${LIBRARY_PATH+1}" "TLR_V_LIBRARY_PATH=${LIBRARY_PATH}" "TLR_P_MANPATH=${MANPATH+1}" "TLR_V_MANPATH=${MANPATH}" "TLR_P_LC_CTYPE=${LC_CTYPE+1}" "TLR_V_LC_CTYPE=${LC_CTYPE}" "TLR_P___CF_USER_TEXT_ENCODING=${__CF_USER_TEXT_ENCODING+1}" "TLR_V___CF_USER_TEXT_ENCODING=${__CF_USER_TEXT_ENCODING}"
+"unset" "DEVELOPER_DIR" "SDKROOT" "CPATH" "LIBRARY_PATH" "MANPATH"
 "exec" "/usr/bin/python3" "-IS" "$0" "$@"
 import os, signal, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "skills", "run-plan", "scripts"))
 
-CHANGED_VARS = ("SDKROOT", "CPATH", "LIBRARY_PATH", "MANPATH", "LC_CTYPE", "__CF_USER_TEXT_ENCODING")
+CHANGED_VARS = ("DEVELOPER_DIR", "SDKROOT", "CPATH", "LIBRARY_PATH", "MANPATH", "LC_CTYPE", "__CF_USER_TEXT_ENCODING")
 BLANK = r"[ \t]"
 VALUE = r"""(?:[^\s;&|<>()$`\\'"\[]|\$(?=[A-Za-z_])|'[^']*'|"(?:[^"$`\\\[]|\$(?=[A-Za-z_]))*")*"""
 ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=" + VALUE + BLANK + "+"
@@ -103,8 +103,24 @@ def opens_home_npmrc(opened, home):
     return any(fnmatch.fnmatchcase(target, pattern) for pattern in opened)
 
 
+def shell_command(text):
+    shell = choose_shell(text)
+    if not (os.path.isfile(shell) and os.access(shell, os.X_OK)):
+        import secret_guard
+
+        raise secret_guard.GuardError(shell + ": not an executable file")
+    return [shell, "-c", text]
+
+
+def start(cmd, env):
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+    os.execve(cmd[0], cmd, env)
+
+
 def run(argv):
     restore_caller_environment()
+    developer_dir = os.environ.pop("DEVELOPER_DIR", None)
     import secret_guard
     import secret_guard_commands
 
@@ -124,6 +140,8 @@ def run(argv):
         raise secret_guard.GuardError("TL_RELAY_HOME is not set")
     cwd = os.getcwd()
     settings = secret_guard.load_settings(tl_home)
+    if not text.startswith("source ") and secret_guard_commands.is_file_hook(text):
+        start(shell_command(text), dict(os.environ))
     command = secret_guard_commands.extract_command(text)
     readable = []
     opened = ()
@@ -135,9 +153,12 @@ def run(argv):
         opened, delete = granted.opened, granted.delete
     temp = [] if os.environ.get("TL_RELAY_GUARD_NO_TEMP") == "1" else secret_guard.temp_roots(os.environ)
     tag = "tlr-" + os.urandom(8).hex() if mode == "log" else None
+    settings_path = os.path.join(tl_home, secret_guard.SETTINGS_FILE) if tl_home else None
     profile = secret_guard.build_profile(home, readable=readable, opened=opened, delete=delete, temp=temp,
-                                         log_tag=tag)
+                                         log_tag=tag, settings_path=settings_path)
     env = dict(os.environ)
+    if developer_dir is not None:
+        env["DEVELOPER_DIR"] = developer_dir
     names = ("npm_config_userconfig", "NPM_CONFIG_USERCONFIG")
     if opens_home_npmrc(opened, home):
         for name in names:
@@ -151,12 +172,7 @@ def run(argv):
             record(tl_home, tag, program, cwd)
         except Exception as exc:
             warn("cannot write the log: " + exc.__class__.__name__)
-    shell = choose_shell(text)
-    if not (os.path.isfile(shell) and os.access(shell, os.X_OK)):
-        raise secret_guard.GuardError(shell + ": not an executable file")
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
-    os.execve(secret_guard.SANDBOX_EXEC, secret_guard.wrap([shell, "-c", text], profile), env)
+    start(secret_guard.wrap(shell_command(text), profile), env)
 
 
 try:

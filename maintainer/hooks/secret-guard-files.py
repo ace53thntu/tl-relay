@@ -25,6 +25,11 @@ def inside(path, directory):
     return (path.casefold() + "/").startswith(directory.casefold().rstrip("/") + "/")
 
 
+def names_settings(guard, path, tl_home):
+    own = {spelling.casefold() for spelling in guard.spellings(os.path.join(tl_home, guard.SETTINGS_FILE))}
+    return any(spelling.casefold() in own for spelling in guard.spellings(path))
+
+
 def refusal(guard, path, home, settings):
     real = guard.real_path(path)
     path = guard.without_data_volume(path)
@@ -87,7 +92,11 @@ def run():
         if not isinstance(shown, str) or not shown:
             raise secret_guard.GuardError("no file path in the tool input")
         spelled = home.rstrip("/") + shown[1:] if shown == "~" or shown.startswith("~/") else shown
-        reason = refusal(secret_guard, os.path.normpath(os.path.join(cwd, spelled)), home, settings)
+        path = os.path.normpath(os.path.join(cwd, spelled))
+        if tool != "Read" and tl_home and names_settings(secret_guard, path, tl_home):
+            reason = path + ": the operator edits the secret guard settings outside Claude Code"
+        else:
+            reason = refusal(secret_guard, path, home, settings)
     if reason is None:
         return
     if mode == "log":
