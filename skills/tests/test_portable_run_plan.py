@@ -28,6 +28,12 @@ class PortableRunPlanTest(unittest.TestCase):
         for role in ("Scout", "Plan gate", "Implementer", "Code reviewer", "Design-doc lane"):
             self.assertIn(role, text)
 
+    def test_route_subagents_puts_the_code_index_in_the_prompt(self):
+        text = (SKILLS / "route-subagents/SKILL.md").read_text()
+        for rule in ("look for a `.codegraph/` directory", "> Code index: `<dir>`.", "`codegraph_explore`",
+                     "before any grep or Read", "gets no line."):
+            self.assertIn(rule, text)
+
     def test_routing_reference_is_gone(self):
         self.assertFalse((SKILLS.parent / "routing.md").exists())
         self.assertFalse((SKILLS / "run-plan/references/routing.md").exists())
