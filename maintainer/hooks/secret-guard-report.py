@@ -3,7 +3,7 @@ import argparse, collections, json, os, re, subprocess, sys
 from datetime import datetime, timedelta
 
 TAG = re.compile(r"tlr-[0-9a-f]{16}")
-DENIAL = re.compile(r"^Sandbox: (\S+?)\(\d+\) allow \S+ (.+?)\n")
+DENIAL = re.compile(r"^Sandbox: (.+?)\(\d+\) allow \S+ (.+?)\n")
 NONINTERACTIVE = "log run noninteractively"
 
 
@@ -34,7 +34,7 @@ def main():
     result = subprocess.run(["log", "show", "--style", "ndjson", "--start", args.since,
                              "--predicate", 'eventMessage CONTAINS "tlr-"'], capture_output=True)
     if result.returncode != 0:
-        sys.stderr.write("secret-guard-report: log show failed\n")
+        sys.stderr.write("secret-guard-report: log show failed\n" + result.stderr.decode("utf-8", "replace"))
         return 1
     programs = programs_by_tag(tl_home)
     counts = collections.Counter()

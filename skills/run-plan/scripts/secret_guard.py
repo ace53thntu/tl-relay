@@ -1,4 +1,4 @@
-import fnmatch, json, os, re, subprocess, sys
+import fnmatch, os, re, subprocess, sys
 from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -50,6 +50,8 @@ def load_settings(tl_home: Optional[str]) -> Settings:
     path = os.path.join(tl_home, SETTINGS_FILE)
     if not os.path.exists(path):
         return empty
+    import json
+
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -124,6 +126,39 @@ def _git(root: str, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", root, *args], capture_output=True, env=env)
 
 
+def _git_toplevel(directory: str) -> Optional[str]:
+    result = _git(directory, "rev-parse", "--show-toplevel")
+    top = result.stdout.decode("utf-8", "replace").strip()
+    if result.returncode != 0 or not top:
+        return None
+    return os.path.realpath(top)
+
+
+def _looks_bare(directory: str) -> bool:
+    return all(os.path.exists(os.path.join(directory, name)) for name in ("HEAD", "objects", "refs"))
+
+
+def _plain_git_entry(directory: str) -> bool:
+    entry = os.path.join(directory, ".git")
+    if os.path.islink(entry):
+        return False
+    if os.path.isdir(entry):
+        try:
+            with open(os.path.join(entry, "config"), encoding="utf-8", errors="replace") as fh:
+                config = fh.read().lower()
+        except OSError:
+            return False
+        return os.path.isfile(os.path.join(entry, "HEAD")) and "worktree" not in config
+    try:
+        with open(entry, encoding="utf-8", errors="replace") as fh:
+            first = fh.readline().strip()
+    except OSError:
+        return False
+    if not first.startswith("gitdir:"):
+        return False
+    return os.path.isdir(os.path.join(directory, first[len("gitdir:"):].strip()))
+
+
 def git_root(path: str) -> Optional[str]:
     directory = path if os.path.isdir(path) else os.path.dirname(path)
     if not os.path.isdir(directory):
@@ -132,12 +167,17 @@ def git_root(path: str) -> Optional[str]:
     while True:
         if os.path.basename(current) == ".git":
             return None
+        if _looks_bare(current):
+            break
         if os.path.lexists(os.path.join(current, ".git")):
-            return current
+            if _plain_git_entry(current):
+                return current
+            break
         parent = os.path.dirname(current)
         if parent == current:
             return None
         current = parent
+    return _git_toplevel(directory)
 
 
 def _repo_name(root: str) -> str:

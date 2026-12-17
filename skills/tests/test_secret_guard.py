@@ -142,11 +142,30 @@ class RepoTest(unittest.TestCase):
             directory = path if os.path.isdir(path) else os.path.dirname(path)
             if not os.path.isdir(directory):
                 return None
-            result = subprocess.run(["git", "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True)
+            env = {key: value for key, value in os.environ.items() if key not in sg.REPO_GIT_VARS}
+            result = subprocess.run(["git", "-C", directory, "rev-parse", "--show-toplevel"], capture_output=True,
+                                    env=env)
             top = result.stdout.decode().strip()
             return os.path.realpath(top) if result.returncode == 0 and top else None
 
-        paths = [self.root, os.path.join(self.root, "a", "b"), os.path.join(self.root, "a", "b", "f.txt"),
+        empty_git = os.path.join(self.root, "empty-git")
+        os.makedirs(os.path.join(empty_git, ".git"))
+        dangling = os.path.join(self.root, "dangling")
+        os.makedirs(dangling)
+        os.symlink("/nonexistent-dir", os.path.join(dangling, ".git"))
+        bare = os.path.join(self.root, "vendor", "bare.git")
+        os.makedirs(os.path.dirname(bare))
+        git(self.root, "init", "-q", "--bare", bare)
+        nowhere = os.path.join(self.root, "nowhere")
+        os.makedirs(nowhere)
+        with open(os.path.join(nowhere, ".git"), "w") as fh:
+            fh.write("gitdir: /nonexistent-dir\n")
+        moved = os.path.join(self.root, "moved")
+        os.makedirs(os.path.join(moved, "deep"))
+        git(moved, "init", "-q")
+        git(moved, "config", "core.worktree", os.path.join(self.root, "a"))
+        paths = [empty_git, os.path.join(empty_git, "x"), dangling, bare, os.path.join(bare, "refs"), nowhere,
+                 moved, os.path.join(moved, "deep"), self.root, os.path.join(self.root, "a", "b"), os.path.join(self.root, "a", "b", "f.txt"),
                  os.path.join(self.root, "a", "b", "missing.txt"), os.path.join(self.root, "missing", "x"),
                  worktree, os.path.join(worktree, "a"), os.path.join(self.root, "sub"),
                  os.path.join(self.root, ".git"), os.path.join(self.root, ".git", "refs"), link,
@@ -159,7 +178,6 @@ class RepoTest(unittest.TestCase):
         with open(os.path.join(self.root, "broken", ".git"), "w") as fh:
             fh.write("gitdir: /nonexistent-dir\n")
         broken = os.path.join(self.root, "broken")
-        self.assertEqual(sg.git_root(broken), broken)
         self.assertEqual(sg.readable_files([broken], HOME, EMPTY), [])
         with self.assertRaises(sg.GuardError):
             sg.tracked_protected(broken, HOME, EMPTY)
