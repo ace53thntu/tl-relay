@@ -1,4 +1,4 @@
-import importlib.util, json, os, pathlib, subprocess, tempfile, unittest
+import importlib.util, json, os, pathlib, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "secret_guard.py"
@@ -281,6 +281,170 @@ class SettingsTest(unittest.TestCase):
         with self.assertRaises(sg.GuardError) as ctx:
             sg.load_settings(self.tmp.name)
         self.assertNotIn("MARKER_KEY", str(ctx.exception))
+
+
+class ProfileTextTest(unittest.TestCase):
+    def test_log_profile_text(self):
+        profile = sg.build_profile("/home-dir", log_tag="t1")
+        self.assertIn("(with report)", profile)
+        self.assertIn('(with message "t1")', profile)
+        self.assertNotIn("(deny", profile)
+
+    def test_empty_home_is_refused(self):
+        with self.assertRaises(sg.GuardError):
+            sg.build_profile("")
+
+    def test_canary_is_written_once_and_not_reopened(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = sg.ensure_canary(tmp)
+            self.assertEqual(pathlib.Path(path).read_text(), "TL_RELAY_CANARY\n")
+            os.chmod(path, 0)
+            self.assertEqual(sg.ensure_canary(tmp), path)
+            os.chmod(path, 0o600)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "needs sandbox-exec")
+class ProfileTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = os.path.realpath(self.tmp.name)
+        self.home = os.path.join(self.dir, "home")
+        self.put(".env", "MARKER_ENV")
+        self.put("sub/.env.stage", "MARKER_STAGE")
+        self.put("server.key", "MARKER_KEY")
+        self.put(".npmrc", "MARKER_NPMRC")
+        self.put(".env.example", "MARKER_EXAMPLE")
+        self.put("control.txt", "MARKER_CONTROL")
+        self.put("home/.ssh/id", "MARKER_SSH")
+        self.put("home/.ssh/config", "MARKER_SSH_CONFIG")
+
+    def put(self, relative, text):
+        path = os.path.join(self.dir, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        pathlib.Path(path).write_text(text)
+        return path
+
+    def path(self, relative):
+        return os.path.join(self.dir, relative)
+
+    def run_in(self, *cmd, **profile_args):
+        profile_args.setdefault("temp", ())
+        return subprocess.run(sg.wrap(cmd, sg.build_profile(self.home, **profile_args)), capture_output=True,
+                              text=True, cwd=self.dir)
+
+    def assertNoMarker(self, result, *markers):
+        for marker in markers:
+            self.assertNotIn(marker, result.stdout + result.stderr)
+
+    def test_denied_reads_show_no_marker(self):
+        os.symlink(self.path(".env"), self.path("plain-link.txt"))
+        protected = ("MARKER_ENV", "MARKER_STAGE", "MARKER_KEY", "MARKER_NPMRC", "MARKER_SSH")
+        for cmd in (("/bin/cat", self.path(".env")), ("/usr/bin/head", "-1", self.path(".env")),
+                    ("/usr/bin/python3", "-c", "print(open(%r).read())" % self.path("server.key")),
+                    ("/bin/cat", self.path("plain-link.txt")),
+                    ("/bin/cp", "-c", self.path(".env"), self.path("x.txt"))):
+            result = self.run_in(*cmd)
+            self.assertNoMarker(result, *protected)
+        self.assertFalse(os.path.exists(self.path("x.txt")) and "MARKER_ENV" in pathlib.Path(self.path("x.txt")).read_text())
+        grep = self.run_in("/usr/bin/grep", "-rn", "MARKER_", self.dir)
+        self.assertNoMarker(grep, *protected)
+        self.assertIn("MARKER_CONTROL", grep.stdout)
+        self.assertIn("MARKER_EXAMPLE", grep.stdout)
+
+    def test_rename_then_read_is_denied(self):
+        self.assertNotEqual(self.run_in("/bin/mv", self.path("server.key"), self.path("moved.txt")).returncode, 0)
+        self.assertTrue(os.path.exists(self.path("server.key")))
+
+    def test_rename_of_the_parent_directory_keeps_the_denial(self):
+        self.run_in("/bin/mv", self.path("sub"), self.path("moved"))
+        result = self.run_in("/bin/cat", self.path("moved/.env.stage"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNoMarker(result, "MARKER_STAGE")
+
+    def test_new_hard_link_is_denied(self):
+        self.assertNotEqual(self.run_in("/bin/ln", self.path(".env"), self.path("link.txt")).returncode, 0)
+
+    def test_other_letter_case_is_denied(self):
+        for relative in (".ENV", "Server.KEY", "sub/.ENV.STAGE", "home/.SSH/ID"):
+            result = self.run_in("/bin/cat", self.path(relative))
+            self.assertNoMarker(result, "MARKER_ENV", "MARKER_KEY", "MARKER_STAGE", "MARKER_SSH")
+
+    def test_readable_file_can_be_read_and_replaced(self):
+        npmrc = self.path(".npmrc")
+        self.assertIn("MARKER_NPMRC", self.run_in("/bin/cat", npmrc, readable=[npmrc]).stdout)
+        self.assertEqual(self.run_in("/bin/rm", npmrc, readable=[npmrc]).returncode, 0)
+        self.assertFalse(os.path.exists(npmrc))
+
+    def test_opened_glob(self):
+        opened = ["*/sub/.env.stage"]
+        self.assertIn("MARKER_STAGE", self.run_in("/bin/cat", self.path("sub/.env.stage"), opened=opened).stdout)
+        self.assertNoMarker(self.run_in("/bin/cat", self.path(".env"), opened=opened), "MARKER_ENV")
+
+    def test_opened_glob_with_quote_and_brackets(self):
+        odd = self.put('a"b (c)+[d]/.env.odd', "MARKER_ODD")
+        opened = [os.path.join(self.dir, 'a"b (c)+[d]', "*")]
+        self.assertIn("MARKER_ODD", self.run_in("/bin/cat", odd, opened=opened).stdout)
+        self.assertNoMarker(self.run_in("/bin/cat", self.path(".env"), opened=opened), "MARKER_ENV")
+
+    def test_delete_grants_no_read(self):
+        self.assertNoMarker(self.run_in("/bin/cat", self.path(".env"), delete=True), "MARKER_ENV")
+        self.assertEqual(self.run_in("/bin/rm", self.path(".env"), delete=True).returncode, 0)
+        self.assertFalse(os.path.exists(self.path(".env")))
+
+    def test_temp_root_is_exempt(self):
+        result = self.run_in("/bin/cat", self.path(".env"), temp=[self.dir])
+        self.assertIn("MARKER_ENV", result.stdout)
+
+    def test_home_paths(self):
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/id")), "MARKER_SSH")
+        self.assertIn("MARKER_SSH_CONFIG", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
+
+    def test_log_profile_allows_the_read(self):
+        self.assertIn("MARKER_ENV", self.run_in("/bin/cat", self.path(".env"), log_tag="t1").stdout)
+
+    def test_protected_names_under_node_modules_can_be_replaced(self):
+        self.put("node_modules/p/.env", "MARKER_PKG")
+        self.put("node_modules/q/keep.txt", "keep")
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("node_modules/p/.env")), "MARKER_PKG")
+        self.assertEqual(self.run_in("/bin/rm", "-rf", self.path("node_modules/p")).returncode, 0)
+        link = self.run_in("/bin/ln", self.path("control.txt"), self.path("node_modules/q/.env"))
+        self.assertEqual(link.returncode, 0, link.stderr)
+
+    def test_package_keys_and_certificates_can_be_read(self):
+        self.put("node_modules/p/test.key", "MARKER_PKG_KEY")
+        self.assertIn("MARKER_PKG_KEY", self.run_in("/bin/cat", self.path("node_modules/p/test.key")).stdout)
+
+    def test_programs_that_leave_the_sandbox(self):
+        self.assertEqual(self.run_in("/bin/ps", "-p", "1", "-o", "pid=").returncode, 0)
+        inner = sg.build_profile(self.home, temp=(), delete=True)
+        nested = sg.wrap(["/bin/echo", "inner"], inner)
+        self.assertIn("inner", self.run_in(*nested).stdout)
+        deny = sg.wrap(["/bin/cat", self.path(".env")], inner)
+        self.assertNoMarker(self.run_in(*deny), "MARKER_ENV")
+
+    def test_command_after_ps_stays_guarded(self):
+        result = self.run_in("/bin/sh", "-c", "/bin/ps -p 1 -o pid=; /bin/cat " + self.path(".env"))
+        self.assertNoMarker(result, "MARKER_ENV")
+
+    def test_paths_with_quotes_and_regex_characters(self):
+        odd = self.put('a"b (c)+[d]/ok.txt', "MARKER_ODD")
+        self.put('a"b (c)+[d]/.env', "MARKER_ODD_ENV")
+        self.assertIn("MARKER_ODD", self.run_in("/bin/cat", odd, readable=[odd]).stdout)
+        sibling = self.run_in("/bin/cat", os.path.join(os.path.dirname(odd), ".env"), readable=[odd])
+        self.assertNoMarker(sibling, "MARKER_ODD_ENV")
+
+    def test_home_with_regex_characters(self):
+        self.home = os.path.join(self.dir, 'h (x)+"')
+        self.put('h (x)+"/.ssh/id', "MARKER_ODD_SSH")
+        self.assertNoMarker(self.run_in("/bin/cat", os.path.join(self.home, ".ssh", "id")), "MARKER_ODD_SSH")
+
+    def test_self_check_passes_and_fails(self):
+        tl_home = os.path.join(self.dir, "tl")
+        self.assertIsNone(sg.self_check(self.home, tl_home))
+        with mock.patch.object(sg, "build_profile", return_value="(version 1)(allow default)"):
+            with self.assertRaises(sg.GuardError):
+                sg.self_check(self.home, tl_home)
 
 
 if __name__ == "__main__":

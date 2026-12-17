@@ -1,5 +1,5 @@
-import fnmatch, json, os, re, subprocess
-from typing import List, NamedTuple, Optional, Sequence, Tuple
+import fnmatch, json, os, re, subprocess, sys
+from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
@@ -14,6 +14,11 @@ PACKAGE_DIR_NAMES = ("*.pem", "*.key")
 NPMRC_SECRET_KEY = re.compile(r"(?<![A-Za-z0-9])_(?:auth|authToken|password)[\"']?\s*=\s*(.*?)\s*$", re.IGNORECASE)
 NPMRC_URL_USER = re.compile(r"//([^/\s]*)@")
 PRIVATE_KEY_MARK = "-----BEGIN"
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+GUARDED_OPS = "file-read-data file-write-unlink file-link"
+UNSANDBOXED_PROGRAMS = ("/bin/ps", "/usr/bin/top", "/usr/bin/log", "/usr/bin/sandbox-exec")
+UNSANDBOXED_NAMES = ("Google Chrome", "Google Chrome for Testing", "Chromium", "chrome-headless-shell")
+CANARY_FILES = {"secret-guard/canary/.env": "TL_RELAY_CANARY\n", "secret-guard/canary/control.txt": "control\n"}
 NPMRC_PLACEHOLDER = re.compile(r"""^(["']?)\$\{[A-Za-z_][A-Za-z0-9_]*\}\1$""")
 
 
@@ -187,3 +192,121 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
                 seen.add(real)
                 found.append(real)
     return found
+
+
+def supported() -> bool:
+    return sys.platform == "darwin" and os.path.exists(SANDBOX_EXEC)
+
+
+def temp_roots(env: Mapping[str, str]) -> List[str]:
+    candidates = ["/tmp", "/var/folders"]
+    if env.get("TMPDIR"):
+        candidates.append(env["TMPDIR"])
+    return list(dict.fromkeys(os.path.realpath(path) for path in candidates))
+
+
+def _sbpl_string(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return '"' + escaped + '"'
+
+
+def _sbpl_regex(pattern: str) -> str:
+    return "(regex " + _sbpl_string(pattern) + ")"
+
+
+def _escape(text: str, ignore_case: bool) -> str:
+    out = []
+    for char in text:
+        if ignore_case and char.lower() != char.upper():
+            out.append("[" + char.lower() + char.upper() + "]")
+        else:
+            out.append(re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", char))
+    return "".join(out)
+
+
+def _glob(pattern: str, star: str, ignore_case: bool) -> str:
+    return star.join(_escape(piece, ignore_case) for piece in pattern.split("*"))
+
+
+def _alternatives(patterns: Sequence[str], star: str) -> str:
+    return "(" + "|".join(_glob(pattern, star, True) for pattern in patterns) + ")"
+
+
+def _to_regex(glob: str) -> str:
+    return "^" + _glob(glob, ".*", False) + "$"
+
+
+def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[str] = (), delete: bool = False,
+                  temp: Sequence[str] = (), log_tag: Optional[str] = None) -> str:
+    if not home:
+        raise _fail("home", "must not be empty")
+    home_prefix = "^" + _escape(os.path.realpath(home).rstrip("/"), True) + "/"
+    names = "^.*/" + _alternatives(PROTECTED_NAMES, "[^/]*") + "$"
+    home_paths = home_prefix + _alternatives(PROTECTED_HOME_PATHS, ".*") + "(/.*)?$"
+    markers = "(" + "|".join(_escape(marker, True) for marker in PACKAGE_DIR_MARKERS) + ")"
+    in_packages = "^.*" + markers + "(.*/)?" + _alternatives(PACKAGE_DIR_NAMES, "[^/]*") + "$"
+    not_home = "(require-not " + _sbpl_regex(home_paths) + ")"
+    readable_names = "^.*/" + _alternatives(READABLE_NAMES, "[^/]*") + "$"
+    readable_home = [home_prefix + _glob(entry, ".*", True) + "$" for entry in READABLE_HOME_PATHS]
+    package_names = "^.*" + markers + "(.*/)?" + _alternatives(PROTECTED_NAMES, "[^/]*") + "$"
+    protected = "(regex " + _sbpl_string(names) + " " + _sbpl_string(home_paths) + ")"
+    marking = ""
+    if log_tag is not None:
+        marking = "(with report) (with message " + _sbpl_string(log_tag) + ") "
+    rules = ["(version 1)", "(allow default)"]
+    verb = "allow" if log_tag is not None else "deny"
+    rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + protected + ")")
+    exempt = ["(require-all (regex " + _sbpl_string(readable_names) + " " + _sbpl_string(in_packages) + ") "
+              + not_home + ")",
+              "(regex " + " ".join(_sbpl_string(pattern) for pattern in readable_home) + ")"]
+    exempt += ["(subpath " + _sbpl_string(os.path.realpath(path)) + ")" for path in temp]
+    exempt += ["(literal " + _sbpl_string(os.path.realpath(path)) + ")" for path in readable]
+    rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
+    if opened:
+        rules.append("(allow " + GUARDED_OPS + " (regex "
+                     + " ".join(_sbpl_string(_to_regex(glob)) for glob in opened) + "))")
+    rules.append("(allow file-write-unlink file-link (require-all (regex " + _sbpl_string(package_names) + ") "
+                 + not_home + "))")
+    if delete:
+        rules.append("(allow file-write-unlink " + protected + ")")
+    programs = ["(literal " + _sbpl_string(program) + ")" for program in UNSANDBOXED_PROGRAMS]
+    programs.append(_sbpl_regex("^.*/(" + "|".join(_escape(name, False) for name in UNSANDBOXED_NAMES) + ")$"))
+    rules.append("(allow process-exec (with no-sandbox) " + " ".join(programs) + ")")
+    return "".join(rules)
+
+
+def wrap(cmd: Sequence[str], profile: str) -> List[str]:
+    return [SANDBOX_EXEC, "-p", profile, *cmd]
+
+
+def ensure_canary(tl_home: str) -> str:
+    for relative, text in CANARY_FILES.items():
+        path = os.path.join(tl_home, relative)
+        if os.path.lexists(path):
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    return os.path.join(tl_home, "secret-guard/canary/.env")
+
+
+def _cat(path: str, profile: str) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(wrap(["/bin/cat", path], profile), capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise _fail(path, "sandbox did not start: " + type(exc).__name__)
+
+
+def self_check(home: str, tl_home: str) -> None:
+    canary = ensure_canary(tl_home)
+    control = os.path.join(os.path.dirname(canary), "control.txt")
+    profile = build_profile(home, temp=())
+    denied = _cat(canary, profile)
+    if denied.returncode == 0 or CANARY_FILES["secret-guard/canary/.env"].strip().encode() in denied.stdout + denied.stderr:
+        raise _fail(canary, "sandbox let a protected file be read")
+    if _cat(control, profile).returncode != 0:
+        raise _fail(control, "sandbox blocked an ordinary file")
