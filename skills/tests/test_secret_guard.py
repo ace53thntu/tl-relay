@@ -1,4 +1,4 @@
-import importlib.util, json, os, pathlib, subprocess, sys, tempfile, unittest
+import errno, importlib.util, json, os, pathlib, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "secret_guard.py"
@@ -607,6 +607,97 @@ class ProfileTest(unittest.TestCase):
         self.assertIn("MARKER_AWS", self.run_in("/bin/cat", link, log_tag="t1").stdout)
         self.assertEqual(self.run_in("/bin/ln", target, self.path("hard"), log_tag="t1").returncode, 0)
         self.assertEqual(self.run_in("/bin/rm", target, self.path("home/.ssh/id"), log_tag="t1").returncode, 0)
+
+    def clone(self, source, **profile_args):
+        code = ("import ctypes, os, sys; libc = ctypes.CDLL(None, use_errno=True); "
+                "failed = libc.clonefile(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 0); "
+                "sys.exit(ctypes.get_errno() if failed else 0)")
+        copy = self.path("clone-" + str(len(os.listdir(self.dir))))
+        return copy, self.run_in(sys.executable, "-c", code, source, copy, **profile_args).returncode
+
+    def test_protected_home_directory_cannot_be_cloned(self):
+        self.put("home/.aws/credentials", "MARKER_AWS")
+        self.put("home/.aws/sub/credentials", "MARKER_AWS")
+        self.make_linked_home()
+        for relative in ("home/.aws", "home/.aws/sub", "dotfiles/ssh"):
+            copy, code = self.clone(self.path(relative))
+            self.assertEqual(code, errno.EPERM, relative)
+            self.assertFalse(os.path.exists(copy))
+        self.assertEqual(self.clone(self.path("sub"))[1], 0)
+        self.assertEqual(self.clone(self.path("home/.aws"), log_tag="t1")[1], 0)
+
+    def test_readable_home_file_can_be_cloned(self):
+        copy = self.path("config-copy")
+        result = self.run_in("/bin/cp", "-c", self.path("home/.ssh/config"), copy)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(pathlib.Path(copy).read_text(), "MARKER_CONFIG_SSH")
+
+    def make_nested_links(self):
+        self.link(self.put("vault/one", "MARKER_ONE"), "home/.ssh/keys/work")
+        self.link(self.put("vault/two", "MARKER_TWO"), "home/.ssh/keys/deep/er/work")
+        self.link(self.put("vault/three", "MARKER_THREE"), "shared/a/work")
+        self.link(self.path("shared"), "home/.ssh/keys/shared")
+        self.link(self.put("vault/four", "MARKER_FOUR"), "more/work")
+        self.link(self.path("more"), "shared/a/more")
+        return {"home/.ssh/keys/work": "MARKER_ONE", "home/.ssh/keys/deep/er/work": "MARKER_TWO",
+                "home/.ssh/keys/shared/a/work": "MARKER_THREE", "home/.ssh/keys/shared/a/more/work": "MARKER_FOUR"}
+
+    def test_files_linked_below_a_protected_home_directory_are_denied(self):
+        for relative, marker in self.make_nested_links().items():
+            for path in (self.path(relative), os.path.realpath(self.path(relative))):
+                result = self.run_in("/bin/cat", path)
+                self.assertIn("Operation not permitted", result.stderr, relative)
+                self.assertNoMarker(result, marker)
+
+    def test_opened_globs_open_files_behind_nested_links(self):
+        for relative, marker in self.make_nested_links().items():
+            for glob in (self.path("home/.ssh/*"), "*/.ssh/*", os.path.dirname(self.path(relative)) + "/*"):
+                self.assertIn(marker, self.run_in("/bin/cat", self.path(relative), opened=[glob]).stdout, glob)
+        narrow = [self.path("home/.ssh/keys/deep/*")]
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/keys/work"), opened=narrow), "MARKER_ONE")
+
+    def test_readable_names_behind_nested_links_stay_readable(self):
+        self.make_nested_links()
+        for number, relative in enumerate(("home/.ssh/keys/work.pub", "shared/a/work.pub", "more/work.pub")):
+            self.link(self.put("vault/public%d" % number, "MARKER_PUB"), relative)
+        for relative in ("keys/work.pub", "keys/shared/a/work.pub", "keys/shared/a/more/work.pub"):
+            self.assertIn("MARKER_PUB", self.run_in("/bin/cat", self.path("home/.ssh/" + relative)).stdout, relative)
+        self.assertIn("MARKER_CONFIG_SSH", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
+
+    def test_nested_link_loops_end(self):
+        self.make_nested_links()
+        self.link(self.path("home/.ssh"), "shared/a/back")
+        self.link(".", "home/.ssh/keys/self")
+        self.link(self.path("shared"), "more/up")
+        self.link("y", "home/.ssh/keys/x")
+        self.link("x", "home/.ssh/keys/y")
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("vault/four")), "MARKER_FOUR")
+        self.assertIn("MARKER_CONFIG_SSH", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
+
+    def test_looped_links_do_not_hide_their_siblings(self):
+        targets = [self.put("vault/file%d" % number, "MARKER_SIBLING") for number in range(20)]
+        for number, target in enumerate(targets):
+            self.link("loop%d" % number, "home/.ssh/keys/loop%d" % number)
+            self.link(target, "home/.ssh/keys/work%d" % number)
+        self.assertNoMarker(self.run_in("/bin/cat", *targets), "MARKER_SIBLING")
+
+    def test_nested_links_to_home_its_parent_or_a_device_are_not_followed(self):
+        plain = self.put("plain", "MARKER_PLAIN")
+        self.link(plain, "home/shortcut")
+        self.link(plain, "shortcut")
+        self.link(self.home, "home/.ssh/keys/home")
+        self.link(self.dir, "home/.ssh/keys/up")
+        self.link("/dev/null", "home/.ssh/keys/null")
+        self.assertIn("MARKER_PLAIN", self.run_in("/bin/cat", plain).stdout)
+        self.assertEqual(self.run_in("/bin/cat", "/dev/null").returncode, 0)
+
+    def test_unlistable_subdirectory_adds_nothing(self):
+        self.make_nested_links()
+        closed = os.path.dirname(self.put("home/.ssh/closed/id", "MARKER_SSH"))
+        os.chmod(closed, 0)
+        self.addCleanup(os.chmod, closed, 0o700)
+        self.assertIn("MARKER_CONTROL", self.run_in("/bin/cat", self.path("control.txt")).stdout)
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("vault/one")), "MARKER_ONE")
 
     def test_parents_of_a_link_target_cannot_be_renamed(self):
         self.put("home/df/work/ssh/id", "MARKER_LINKED_SSH")

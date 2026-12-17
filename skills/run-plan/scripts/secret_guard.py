@@ -249,19 +249,34 @@ def _is_inside(path: str, directory: str) -> bool:
     return (path.lower() + "/").startswith(directory.lower().rstrip("/") + "/")
 
 
+def _links_below(entry: str, root: str, real_home: str) -> List[Tuple[str, str]]:
+    links = []
+    visited = set()
+    pending = [(entry, root)]
+    for relative, path in pending:
+        directory = os.path.realpath(path)
+        if directory in visited or _is_inside(real_home, directory):
+            continue
+        visited.add(directory)
+        try:
+            with os.scandir(directory) as items:
+                for item in items:
+                    below = (relative + "/" + item.name, item.path)
+                    if item.is_symlink():
+                        links.append(below)
+                    if os.path.isdir(item.path):
+                        pending.append(below)
+        except OSError:
+            continue
+    return links
+
+
 def _home_links(real_home: str) -> List[Tuple[str, str, str]]:
     paths = []
     for entry in PROTECTED_HOME_PATHS:
         plain = real_home + "/" + entry
         paths.append((entry, os.path.join(os.path.realpath(os.path.dirname(plain)), os.path.basename(plain))))
-        directory = os.path.realpath(plain)
-        if _is_inside(real_home, directory):
-            continue
-        try:
-            with os.scandir(directory) as items:
-                paths += [(entry + "/" + item.name, item.path) for item in items if item.is_symlink()]
-        except OSError:
-            continue
+        paths += _links_below(entry, plain, real_home)
     links = []
     for relative, path in paths:
         target = os.path.realpath(path)
@@ -351,7 +366,9 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
                  + _sbpl_string(in_packages) + "))")
     rules.append("(allow file-write-unlink file-link (regex " + _sbpl_string(package_names) + "))")
     rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + home_paths + ")")
-    rules.append("(allow file-read-data (require-all (vnode-type DIRECTORY) (require-any " + home_paths + ")))")
+    home_directories = "(require-all (vnode-type DIRECTORY) (require-any " + home_paths + "))"
+    rules.append("(allow file-read-data " + home_directories + ")")
+    rules.append("(" + verb + " file-clone " + marking + home_directories + ")")
     rules.append("(" + verb + " file-write-unlink " + marking + home_parents + ")")
     exempt = [_sbpl_regex(below_home + _alternatives(READABLE_HOME_PATHS, ".*") + "$")]
     exempt += [_below_target(target, rest, True) for relative, _, target in links if not os.path.isfile(target)
