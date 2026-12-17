@@ -327,7 +327,7 @@ class ProfileTest(unittest.TestCase):
         self.put(".env.example", "MARKER_EXAMPLE")
         self.put("control.txt", "MARKER_CONTROL")
         self.put("home/.ssh/id", "MARKER_SSH")
-        self.put("home/.ssh/config", "MARKER_SSH_CONFIG")
+        self.put("home/.ssh/config", "MARKER_CONFIG_SSH")
 
     def put(self, relative, text):
         path = os.path.join(self.dir, relative)
@@ -408,7 +408,7 @@ class ProfileTest(unittest.TestCase):
 
     def test_home_paths(self):
         self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/id")), "MARKER_SSH")
-        self.assertIn("MARKER_SSH_CONFIG", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
+        self.assertIn("MARKER_CONFIG_SSH", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
 
     def test_log_profile_allows_the_read(self):
         self.assertIn("MARKER_ENV", self.run_in("/bin/cat", self.path(".env"), log_tag="t1").stdout)
@@ -541,6 +541,72 @@ class ProfileTest(unittest.TestCase):
         os.chmod(self.path("home/.ssh"), 0)
         self.addCleanup(os.chmod, self.path("home/.ssh"), 0o700)
         self.assertIn("MARKER_CONTROL", self.run_in("/bin/cat", self.path("control.txt")).stdout)
+
+    def nested_profile(self):
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import secret_guard as sg; "
+                "print(sg.build_profile(sys.argv[2]))")
+        result = self.run_in(sys.executable, "-B", "-c", code, str(SCRIPT.parent), self.home)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def test_profile_built_by_a_guarded_process_denies_link_targets(self):
+        self.link(self.put("ordinary", "MARKER_AWS"), "home/.aws/linked")
+        ssh = self.make_linked_home()
+        os.symlink(self.put("vault/work", "MARKER_WORK"), os.path.join(ssh, "work"))
+        nested = self.nested_profile()
+        for path in (self.path("home/.aws/linked"), self.path("ordinary"), os.path.join(ssh, "work"),
+                     self.path("vault/work"), os.path.join(ssh, "id")):
+            result = subprocess.run(sg.wrap(["/bin/cat", path], nested), capture_output=True, text=True)
+            self.assertIn("Operation not permitted", result.stderr)
+            self.assertNoMarker(result, "MARKER_AWS", "MARKER_WORK", "MARKER_LINKED_SSH")
+        self.assertEqual(nested, sg.build_profile(self.home))
+
+    def test_protected_home_directory_lists_names_only(self):
+        self.put("home/.aws/sub/credentials", "MARKER_AWS")
+        ssh = self.make_linked_home()
+        for directory, name in ((ssh + "/", "id"), (self.path("dotfiles/ssh"), "id"),
+                                (self.path("home/.aws"), "sub"), (self.path("home/.aws/sub"), "credentials")):
+            self.assertIn(name, self.run_in("/bin/ls", directory).stdout.split())
+        for path in (os.path.join(ssh, "id"), self.path("home/.aws/sub/credentials")):
+            self.assertNoMarker(self.run_in("/bin/cat", path), "MARKER_LINKED_SSH", "MARKER_AWS")
+            self.assertNotEqual(self.run_in("/bin/ln", path, self.path("hard")).returncode, 0)
+            self.assertNotEqual(self.run_in("/bin/rm", "-f", path).returncode, 0)
+            self.assertTrue(os.path.exists(path))
+        for directory in ("home/.aws", "home/.aws/sub", "dotfiles/ssh", "home/.ssh"):
+            self.assertNotEqual(self.run_in("/bin/mv", self.path(directory), self.path("moved")).returncode, 0)
+
+    def test_home_link_target_created_after_the_build_is_denied(self):
+        self.link(self.path("late"), "home/.aws/missing")
+        self.link(self.path("late-netrc"), "home/.netrc")
+        self.link(self.path("late-keys"), "home/.ssh/keys")
+        profile = sg.build_profile(self.home)
+        for target in ("late", "late-netrc", "late-keys/work"):
+            path = self.put(target, "MARKER_LATE")
+            result = subprocess.run(sg.wrap(["/bin/cat", path], profile), capture_output=True, text=True)
+            self.assertIn("Operation not permitted", result.stderr, target)
+            self.assertNoMarker(result, "MARKER_LATE")
+
+    def test_readable_and_opened_files_in_a_late_home_directory(self):
+        os.rename(self.path("home/.ssh"), self.path("old-ssh"))
+        ssh = self.link(self.path("late-ssh"), "home/.ssh")
+        plain = sg.build_profile(self.home)
+        opened = sg.build_profile(self.home, opened=[os.path.join(ssh, "id_*")])
+        self.put("late-ssh/config", "MARKER_LATE_CONFIG")
+        self.put("late-ssh/id_work", "MARKER_LATE_WORK")
+        for profile, name, shown in ((plain, "config", True), (plain, "id_work", False), (opened, "id_work", True)):
+            result = subprocess.run(sg.wrap(["/bin/cat", os.path.join(ssh, name)], profile), capture_output=True,
+                                    text=True)
+            self.assertEqual("MARKER_LATE" in result.stdout, shown, name)
+
+    def test_log_profile_with_home_links_allows_everything(self):
+        target = self.put("ordinary", "MARKER_AWS")
+        link = self.link(target, "home/.aws/linked")
+        self.link(self.path("late"), "home/.aws/missing")
+        self.assertNotIn("(deny", sg.build_profile(self.home, log_tag="t1"))
+        self.assertIn("linked", self.run_in("/bin/ls", self.path("home/.aws"), log_tag="t1").stdout)
+        self.assertIn("MARKER_AWS", self.run_in("/bin/cat", link, log_tag="t1").stdout)
+        self.assertEqual(self.run_in("/bin/ln", target, self.path("hard"), log_tag="t1").returncode, 0)
+        self.assertEqual(self.run_in("/bin/rm", target, self.path("home/.ssh/id"), log_tag="t1").returncode, 0)
 
     def test_parents_of_a_link_target_cannot_be_renamed(self):
         self.put("home/df/work/ssh/id", "MARKER_LINKED_SSH")

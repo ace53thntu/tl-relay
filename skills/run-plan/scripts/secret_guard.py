@@ -267,7 +267,7 @@ def _home_links(real_home: str) -> List[Tuple[str, str, str]]:
         target = os.path.realpath(path)
         if target == real_home + "/" + relative or _is_inside(real_home, target):
             continue
-        if os.path.isfile(target) or os.path.isdir(target):
+        if os.path.isfile(target) or os.path.isdir(target) or not os.path.exists(target):
             links.append((relative, path, target))
     return links
 
@@ -300,7 +300,7 @@ def _opened_filters(glob: str, real_home: str, links: Sequence[Tuple[str, str, s
         for spelling in dict.fromkeys((real_home + "/" + relative, path)):
             if re.match(pattern, spelling):
                 filters.append(_filter("literal", target))
-            if os.path.isdir(target):
+            if not os.path.isfile(target):
                 filters += [_below_target(target, rest, False) for rest in _below_link(glob, spelling)]
     return list(dict.fromkeys(filters))
 
@@ -351,9 +351,10 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
                  + _sbpl_string(in_packages) + "))")
     rules.append("(allow file-write-unlink file-link (regex " + _sbpl_string(package_names) + "))")
     rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + home_paths + ")")
+    rules.append("(allow file-read-data (require-all (vnode-type DIRECTORY) (require-any " + home_paths + ")))")
     rules.append("(" + verb + " file-write-unlink " + marking + home_parents + ")")
     exempt = [_sbpl_regex(below_home + _alternatives(READABLE_HOME_PATHS, ".*") + "$")]
-    exempt += [_below_target(target, rest, True) for relative, _, target in links if os.path.isdir(target)
+    exempt += [_below_target(target, rest, True) for relative, _, target in links if not os.path.isfile(target)
                for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
     exempt += [_filter("subpath", os.path.realpath(path)) for path in temp]
     exempt += [_filter("literal", os.path.realpath(path)) for path in readable]
