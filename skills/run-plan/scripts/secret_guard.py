@@ -16,6 +16,7 @@ NPMRC_URL_USER = re.compile(r"//([^/\s]*)@")
 PRIVATE_KEY_MARK = "-----BEGIN"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 SBPL_CHUNK = 200
+DENIAL_TEXT = b"Operation not permitted"
 GUARDED_OPS = "file-read-data file-write-unlink file-link"
 UNSANDBOXED_PROGRAMS = ("/bin/ps", "/usr/bin/top", "/usr/bin/log", "/usr/bin/sandbox-exec")
 UNSANDBOXED_NAMES = ("Google Chrome", "Google Chrome for Testing", "Chromium", "chrome-headless-shell")
@@ -240,25 +241,68 @@ def _alternatives(patterns: Sequence[str], star: str) -> str:
     return "(" + "|".join(_glob(pattern, star, True) for pattern in patterns) + ")"
 
 
-def _to_regex(glob: str) -> str:
-    head, star, tail = glob.partition("*")
-    directory, base = os.path.split(head)
-    if directory:
-        head = os.path.join(os.path.realpath(directory), base)
-    return "^" + _glob(head + star + tail, ".*", False) + "$"
+def _filter(kind: str, path: str) -> str:
+    return "(" + kind + " " + _sbpl_string(path) + ")"
 
 
-def _home_alternatives(real_home: str, relatives: Sequence[str]) -> str:
-    alternatives = [_escape(real_home, True) + "/(" + "|".join(_glob(rel, ".*", True) for rel in relatives) + ")"]
+def _is_inside(path: str, directory: str) -> bool:
+    return (path.lower() + "/").startswith(directory.lower().rstrip("/") + "/")
+
+
+def _home_links(real_home: str) -> List[Tuple[str, str, str]]:
+    paths = []
     for entry in PROTECTED_HOME_PATHS:
         plain = real_home + "/" + entry
-        target = os.path.realpath(plain)
-        if target == plain:
+        paths.append((entry, os.path.join(os.path.realpath(os.path.dirname(plain)), os.path.basename(plain))))
+        directory = os.path.realpath(plain)
+        if _is_inside(real_home, directory):
             continue
-        for rel in relatives:
-            if rel == entry or rel.startswith(entry + "/"):
-                alternatives.append(_escape(target, True) + _glob(rel[len(entry):], ".*", True))
-    return "(" + "|".join(alternatives) + ")"
+        try:
+            with os.scandir(directory) as items:
+                paths += [(entry + "/" + item.name, item.path) for item in items if item.is_symlink()]
+        except OSError:
+            continue
+    links = []
+    for relative, path in paths:
+        target = os.path.realpath(path)
+        if target == real_home + "/" + relative or _is_inside(real_home, target):
+            continue
+        if os.path.isfile(target) or os.path.isdir(target):
+            links.append((relative, path, target))
+    return links
+
+
+def _below_link(glob: str, link: str) -> List[str]:
+    rests = []
+    for cut, char in enumerate(glob, 1):
+        head = glob[:cut]
+        if char == "/" and head == link + "/":
+            rests.append(glob[cut:])
+        elif char in "/*" and "*" in head and re.fullmatch(_glob(head, ".*", False), link + "/"):
+            rests.append(("*" if char == "*" else "") + glob[cut:])
+    return list(dict.fromkeys(rests))
+
+
+def _below_target(target: str, rest: str, ignore_case: bool) -> str:
+    return _sbpl_regex("^" + _escape(target, True) + "/" + _glob(rest, ".*", ignore_case) + "$")
+
+
+def _opened_filters(glob: str, real_home: str, links: Sequence[Tuple[str, str, str]]) -> List[str]:
+    if "*" not in glob:
+        return [_filter("literal", os.path.realpath(glob))]
+    head, _, tail = glob.partition("*")
+    directory, base = os.path.split(head)
+    if directory:
+        glob = os.path.join(os.path.realpath(directory), base) + "*" + tail
+    pattern = "^" + _glob(glob, ".*", False) + "$"
+    filters = [_sbpl_regex(pattern)]
+    for relative, path, target in links:
+        for spelling in dict.fromkeys((real_home + "/" + relative, path)):
+            if re.match(pattern, spelling):
+                filters.append(_filter("literal", target))
+            if os.path.isdir(target):
+                filters += [_below_target(target, rest, False) for rest in _below_link(glob, spelling)]
+    return list(dict.fromkeys(filters))
 
 
 def _home_parents() -> List[str]:
@@ -269,20 +313,33 @@ def _home_parents() -> List[str]:
     return sorted(parents)
 
 
+def _target_parents(real_home: str, targets: Sequence[str]) -> List[str]:
+    parents = set()
+    for target in targets:
+        parent = os.path.dirname(target)
+        while _is_inside(parent, real_home) and not _is_inside(real_home, parent):
+            parents.add(parent)
+            parent = os.path.dirname(parent)
+    return sorted(parents)
+
+
 def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[str] = (), delete: bool = False,
                   temp: Sequence[str] = (), log_tag: Optional[str] = None) -> str:
     if not home:
         raise _fail("home", "must not be empty")
     real_home = os.path.realpath(home).rstrip("/")
     names = "^.*/" + _alternatives(PROTECTED_NAMES, "[^/]*") + "$"
-    home_paths = "^" + _home_alternatives(real_home, PROTECTED_HOME_PATHS) + "(/.*)?$"
-    home_parents = ("^" + _escape(real_home, True) + "/(" + "|".join(_escape(parent, True) for parent in _home_parents())
-                    + ")$")
+    below_home = "^" + _escape(real_home, True) + "/"
+    links = _home_links(real_home)
+    targets = sorted({target for relative, _, target in links if not _matches(relative.lower(), READABLE_HOME_PATHS)})
+    home_paths = " ".join([_sbpl_regex(below_home + _alternatives(PROTECTED_HOME_PATHS, ".*") + "(/.*)?$")]
+                          + [_filter("subpath", target) for target in targets])
+    home_parents = " ".join([_sbpl_regex(below_home + _alternatives(_home_parents(), "") + "$")]
+                            + [_filter("literal", parent) for parent in _target_parents(real_home, targets)])
     markers = "(" + "|".join(_escape(marker, True) for marker in PACKAGE_DIR_MARKERS) + ")"
     in_packages = "^.*" + markers + "(.*/)?" + _alternatives(PACKAGE_DIR_NAMES, "[^/]*") + "$"
     package_names = "^.*" + markers + "(.*/)?" + _alternatives(PROTECTED_NAMES, "[^/]*") + "$"
     readable_names = "^.*/" + _alternatives(READABLE_NAMES, "[^/]*") + "$"
-    readable_home = "^" + _home_alternatives(real_home, READABLE_HOME_PATHS) + "$"
     protected_names = "(require-all (regex " + _sbpl_string(names) + ") (require-not (vnode-type DIRECTORY)))"
     marking = ""
     if log_tag is not None:
@@ -293,16 +350,18 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
     rules.append("(allow " + GUARDED_OPS + " (regex " + _sbpl_string(readable_names) + " "
                  + _sbpl_string(in_packages) + "))")
     rules.append("(allow file-write-unlink file-link (regex " + _sbpl_string(package_names) + "))")
-    rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + _sbpl_regex(home_paths) + ")")
-    rules.append("(" + verb + " file-write-unlink " + marking + _sbpl_regex(home_parents) + ")")
-    exempt = [_sbpl_regex(readable_home)]
-    exempt += ["(subpath " + _sbpl_string(os.path.realpath(path)) + ")" for path in temp]
-    exempt += ["(literal " + _sbpl_string(os.path.realpath(path)) + ")" for path in readable]
-    exempt += [_sbpl_regex(_to_regex(glob)) for glob in opened]
+    rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + home_paths + ")")
+    rules.append("(" + verb + " file-write-unlink " + marking + home_parents + ")")
+    exempt = [_sbpl_regex(below_home + _alternatives(READABLE_HOME_PATHS, ".*") + "$")]
+    exempt += [_below_target(target, rest, True) for relative, _, target in links if os.path.isdir(target)
+               for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
+    exempt += [_filter("subpath", os.path.realpath(path)) for path in temp]
+    exempt += [_filter("literal", os.path.realpath(path)) for path in readable]
+    exempt += [item for glob in opened for item in _opened_filters(glob, real_home, links)]
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
     if delete:
-        rules.append("(allow file-write-unlink " + protected_names + " " + _sbpl_regex(home_paths) + ")")
-    programs = ["(literal " + _sbpl_string(program) + ")" for program in UNSANDBOXED_PROGRAMS]
+        rules.append("(allow file-write-unlink " + protected_names + " " + home_paths + ")")
+    programs = [_filter("literal", program) for program in UNSANDBOXED_PROGRAMS]
     programs.append(_sbpl_regex("^.*/(" + "|".join(_escape(name, False) for name in UNSANDBOXED_NAMES) + ")$"))
     rules.append("(allow process-exec (with no-sandbox) " + " ".join(programs) + ")")
     return "".join(rules)
@@ -341,7 +400,12 @@ def self_check(home: str, tl_home: str) -> None:
     control = os.path.join(os.path.dirname(canary), "control.txt")
     profile = build_profile(home, temp=())
     denied = _cat(canary, profile)
-    if denied.returncode == 0 or b"Operation not permitted" not in denied.stderr or CANARY_FILES["secret-guard/canary/.env"].strip().encode() in denied.stdout + denied.stderr:
+    secret = CANARY_FILES["secret-guard/canary/.env"].strip().encode()
+    if denied.returncode == 0 or secret in denied.stdout + denied.stderr:
         raise _fail(canary, "sandbox let a protected file be read")
-    if _cat(control, profile).returncode != 0:
-        raise _fail(control, "sandbox blocked an ordinary file")
+    if DENIAL_TEXT not in denied.stderr:
+        raise _fail(canary, "read failed without a sandbox denial")
+    allowed = _cat(control, profile)
+    if allowed.returncode != 0:
+        blocked = DENIAL_TEXT in allowed.stderr
+        raise _fail(control, "sandbox blocked an ordinary file" if blocked else "read failed without a sandbox denial")

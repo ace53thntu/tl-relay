@@ -474,6 +474,86 @@ class ProfileTest(unittest.TestCase):
         result = self.run_in("/bin/cat", os.path.join(ssh, "id"), opened=[os.path.join(ssh, "*")])
         self.assertIn("MARKER_LINKED_SSH", result.stdout)
 
+    def link(self, target, relative):
+        path = self.path(relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.symlink(target, path)
+        return path
+
+    def test_opened_exact_path_that_is_a_symlink_opens(self):
+        target = self.put("home/dotfiles/gh-hosts.yml", "MARKER_GH")
+        link = self.link(target, "home/.config/gh/hosts.yml")
+        self.assertNoMarker(self.run_in("/bin/cat", link), "MARKER_GH")
+        self.assertIn("MARKER_GH", self.run_in("/bin/cat", link, opened=[link]).stdout)
+        self.assertIn("MARKER_GH", self.run_in("/bin/cat", link, opened=[self.path("home/.config/gh/*")]).stdout)
+
+    def test_home_link_to_a_device_leaves_the_device_usable(self):
+        self.link("/dev/null", "home/.netrc")
+        self.link("/dev/null", "home/.aws/credentials")
+        self.assertEqual(self.run_in("/bin/cat", "/dev/null").returncode, 0)
+
+    def test_home_link_to_a_parent_of_home_leaves_other_files_readable(self):
+        self.link(self.dir, "home/.ssh/up")
+        self.link(self.dir, "home/.aws")
+        self.assertIn("MARKER_CONTROL", self.run_in("/bin/cat", self.path("control.txt")).stdout)
+
+    def test_files_linked_from_a_protected_home_directory_are_denied(self):
+        target = self.put("home/dotfiles/aws/credentials", "MARKER_AWS")
+        link = self.link("../dotfiles/aws/credentials", "home/.aws/credentials")
+        key = self.put("home/dotfiles/keys/work", "MARKER_WORK")
+        self.put("home/dotfiles/keys/work.pub", "MARKER_PUB")
+        self.link(os.path.dirname(key), "home/.ssh/keys")
+        for path in (link, target, key, self.path("home/.ssh/keys/work")):
+            result = self.run_in("/bin/cat", path)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNoMarker(result, "MARKER_AWS", "MARKER_WORK")
+        self.assertIn("MARKER_PUB", self.run_in("/bin/cat", self.path("home/.ssh/keys/work.pub")).stdout)
+
+    def test_readable_file_linked_from_ssh_stays_readable(self):
+        os.remove(self.path("home/.ssh/config"))
+        link = self.link(self.put("home/dotfiles/ssh-config", "MARKER_LINKED_CONFIG"), "home/.ssh/config")
+        self.assertIn("MARKER_LINKED_CONFIG", self.run_in("/bin/cat", link).stdout)
+
+    def test_opened_glob_opens_files_linked_from_the_directory(self):
+        link = self.link(self.put("home/dotfiles/id_work", "MARKER_WORK"), "home/.ssh/id_work")
+        other = self.link(self.put("home/dotfiles/other", "MARKER_OTHER"), "home/.ssh/other")
+        self.put("home/dotfiles/keys/deep", "MARKER_DEEP")
+        self.link(self.path("home/dotfiles/keys"), "home/.ssh/keys")
+        deep = self.path("home/.ssh/keys/deep")
+        for glob in (self.path("home/.ssh/*"), "*/.ssh/*"):
+            self.assertIn("MARKER_WORK", self.run_in("/bin/cat", link, opened=[glob]).stdout)
+            self.assertIn("MARKER_DEEP", self.run_in("/bin/cat", deep, opened=[glob]).stdout)
+        narrow = [self.path("home/.ssh/id_*")]
+        self.assertIn("MARKER_WORK", self.run_in("/bin/cat", link, opened=narrow).stdout)
+        self.assertNoMarker(self.run_in("/bin/cat", other, opened=narrow), "MARKER_OTHER")
+        self.assertNoMarker(self.run_in("/bin/cat", deep, opened=narrow), "MARKER_DEEP")
+
+    def test_file_linked_from_a_linked_home_directory(self):
+        ssh = self.make_linked_home()
+        target = self.put("dotfiles/vault/id_work", "MARKER_WORK")
+        os.symlink(target, os.path.join(ssh, "id_work"))
+        self.assertNoMarker(self.run_in("/bin/cat", target), "MARKER_WORK")
+        for glob in (os.path.join(ssh, "*"), "*/.ssh/*"):
+            for name, marker in (("id", "MARKER_LINKED_SSH"), ("id_work", "MARKER_WORK")):
+                self.assertIn(marker, self.run_in("/bin/cat", os.path.join(ssh, name), opened=[glob]).stdout)
+
+    def test_unlistable_home_directory_raises_nothing(self):
+        os.chmod(self.path("home/.ssh"), 0)
+        self.addCleanup(os.chmod, self.path("home/.ssh"), 0o700)
+        self.assertIn("MARKER_CONTROL", self.run_in("/bin/cat", self.path("control.txt")).stdout)
+
+    def test_parents_of_a_link_target_cannot_be_renamed(self):
+        self.put("home/df/work/ssh/id", "MARKER_LINKED_SSH")
+        self.put("home/aws/v/credentials", "MARKER_AWS")
+        self.link(self.path("home/aws/v/credentials"), "home/.aws/credentials")
+        os.rename(self.path("home/.ssh"), self.path("old-ssh"))
+        self.link("df/work/ssh", "home/.ssh")
+        for relative in ("home/df", "home/df/work", "home/df/work/ssh", "home/aws", "home/aws/v"):
+            self.assertNotEqual(self.run_in("/bin/mv", self.path(relative), self.path("home/moved")).returncode, 0)
+            self.assertTrue(os.path.isdir(self.path(relative)))
+        self.put("home/df/other/file", "x")
+        self.assertEqual(self.run_in("/bin/mv", self.path("home/df/other"), self.path("home/free")).returncode, 0)
+
     def test_opened_glob_resolves_a_symlinked_directory(self):
         os.symlink(self.path("sub"), self.path("sublink"))
         result = self.run_in("/bin/cat", self.path("sub/.env.stage"), opened=[self.path("sublink/*")])
@@ -511,14 +591,26 @@ class ProfileTest(unittest.TestCase):
         os.chmod(canary, 0)
         self.addCleanup(os.chmod, canary, 0o600)
         with mock.patch.object(sg, "build_profile", return_value="(version 1)(allow default)"):
-            with self.assertRaises(sg.GuardError):
+            with self.assertRaisesRegex(sg.GuardError, "failed without a sandbox denial"):
                 sg.self_check(self.home, tl_home)
+
+    def test_self_check_names_why_the_control_file_failed(self):
+        tl_home = os.path.join(self.dir, "tl")
+        control = os.path.join(os.path.dirname(sg.ensure_canary(tl_home)), "control.txt")
+        blocked = sg.build_profile(self.home) + "(deny file-read-data (literal " + json.dumps(control) + "))"
+        with mock.patch.object(sg, "build_profile", return_value=blocked):
+            with self.assertRaisesRegex(sg.GuardError, "sandbox blocked an ordinary file"):
+                sg.self_check(self.home, tl_home)
+        os.remove(control)
+        os.mkdir(control)
+        with self.assertRaisesRegex(sg.GuardError, "failed without a sandbox denial"):
+            sg.self_check(self.home, tl_home)
 
     def test_self_check_passes_and_fails(self):
         tl_home = os.path.join(self.dir, "tl")
         self.assertIsNone(sg.self_check(self.home, tl_home))
         with mock.patch.object(sg, "build_profile", return_value="(version 1)(allow default)"):
-            with self.assertRaises(sg.GuardError):
+            with self.assertRaisesRegex(sg.GuardError, "sandbox let a protected file be read"):
                 sg.self_check(self.home, tl_home)
 
 
