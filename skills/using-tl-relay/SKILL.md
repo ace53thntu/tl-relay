@@ -7,13 +7,8 @@ description: Use at the start of every conversation. It sets out how to find and
 This skill serves the main session. A subagent working one dispatched task stops reading here.
 </SUBAGENT-STOP>
 
-<MUST-READ-FIRST>
-The bar is 1%, with no exceptions. A 1% chance that a skill fits means you MUST invoke it.
-
-INVOKE EVERY SKILL THAT APPLIES, EVERY TIME.
-
-Talking yourself past the bar is the failure the red flags below describe.
-</MUST-READ-FIRST>
+Invoke a skill when its "When" column below matches the work in front of you, and invoke any
+skill the user names. A task that matches a row gets that skill even when the task looks small.
 
 ## Skills
 
@@ -43,21 +38,16 @@ Talking yourself past the bar is the failure the red flags below describe.
 2. When `TL_RELAY_LESSONS` is set, read `$TL_RELAY_LESSONS/<skill>.md` if it exists. A lesson replaces a default of that skill; the operator's word this session overrides it.
 3. Announce the skill ("Using [skill] to [purpose]"), then follow the skill exactly.
 
-A reply, a clarifying question, a code search, a file read: each is an action. Check the skills before every action, on every turn.
+Check the table when a new task starts and when the work changes kind, such as from reading code
+to changing it. Reads and lookups inside work a skill already covers need no new check.
 
 - One todo per checklist item; drop a skill that clearly does not fit.
 - Before plan mode, invoke `brainstorm` unless the work was brainstormed.
 
 When two or more skills apply, invoke the `using-tl-relay` skill and read its `reference.md` for their order.
 
-## Red flags
-
-Each thought below means STOP.
-
-- "It is only a simple question." "This is not a real task." "A skill is overkill here." "I will do one thing first." "Moving fast feels productive.": Check the skills BEFORE any action.
-- "I need context first." "I will collect some facts." "One quick git or file check.": Run the skill check BEFORE asking or gathering.
-- "I will look through the codebase.": Invoke `explore-codebase`, then open files. To plan an approved change, invoke `write-plan` first, then `explore-codebase` for the reads.
-- "No formal skill is needed." "I know the concept." "I remember that skill.": Invoke the skill that covers the work; read its current version.
+To plan an approved change, invoke `write-plan` first, then `explore-codebase` for the reads.
+When you invoke a skill, read its current version rather than working from memory of it.
 
 ## Precedence of instructions
 
