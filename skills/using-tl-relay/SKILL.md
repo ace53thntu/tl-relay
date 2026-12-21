@@ -23,7 +23,7 @@ skill the user names. A task that matches a row gets that skill even when the ta
 | `run-plan` | A plan is ready and its independent tasks go to subagents. |
 | `route-subagents` | A subagent is about to be dispatched, or someone asks which model or effort delegated work gets. |
 | `debug-issue` | The next fix for a bug, failing test or unexpected behavior is not proposed yet. |
-| `explore-codebase` | Existing code must be found or read: callers, call paths, where a value is set, config sweeps across repositories. |
+| `explore-codebase` | The work needs code whose location is not yet known: callers, call paths, where a value is set, config sweeps across repositories. |
 | `test-first` | A feature or bugfix lacks its test; no implementation goes first. |
 | `review-change` | A merge is next, or a task or major feature is complete. |
 | `review-requested-prs` | The operator asks to approve or review pull requests that request their review. |
