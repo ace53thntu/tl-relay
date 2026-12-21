@@ -418,6 +418,21 @@ out=$(hook "$(payload Read file_path "$F/.env")")
 git -C "$F" reset -q HEAD~1
 rm -f "$TLH/secret-guard.json" "$F/.gitignore"
 
+K="$T/linkrepo"
+mkdir -p "$K" "$H/.aws"
+printf 'MARKER_AWS\n' > "$H/.aws/credentials"
+git -C "$K" init -q
+ln -s "$H/.aws/credentials" "$K/.env"
+printf 'MARKER_OWN\n' > "$K/.env.own"
+git -C "$K" add -f .env .env.own
+printf '#!/bin/sh\ncat .env .env.own > seen.txt 2>&1\nexit 0\n' > "$K/.git/hooks/pre-commit"
+chmod +x "$K/.git/hooks/pre-commit"
+out=$(guard "$SHELL_WRAP" "$(text "git -C $K -c user.name=t -c user.email=t@example.invalid commit -m links")" 2>&1); rc=$?
+seen=$(cat "$K/seen.txt" 2>/dev/null)
+{ [ "$rc" -eq 0 ] && has "$seen" MARKER_OWN; } && ok "git commit opens a tracked env file" || bad "git commit tracked env: rc=$rc out='$out' seen='$seen'"
+! has "$seen" MARKER_AWS && ok "git commit keeps the target of a tracked link closed" || bad "git commit link target: '$seen'"
+rm -rf "$K" "$H/.aws"
+
 out=$(hook "$(payload Read file_path "$F/.env")" env TL_RELAY_GUARD_NO_TEMP=0)
 [ -z "$out" ] && ok "file hook allows a temporary file" || bad "file hook temp: '$out'"
 

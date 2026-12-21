@@ -139,10 +139,10 @@ Next, set `deny`, run the install, and restart each session.
 |---|---|
 | `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every `.npmrc` file on the machine |
 | `git fetch`, `git pull`, `git push`, `git clone`, `git ls-remote` | `~/.ssh` and `~/.config/gh/hosts.yml` |
-| `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks |
+| `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks. A tracked link, or a path behind a linked directory, opens nothing. |
 | The `gh` subcommands that work with GitHub, such as `pr`, `issue`, `repo`, `run`, `api` and `release`, plus `gh auth status` | `~/.config/gh/hosts.yml` |
 | `rm`, `git clean` | Deletion of protected files, with no read access |
-| `git worktree remove` | Deletion of protected files, and read access to the protected files that the removed worktree tracks |
+| `git worktree remove` | Deletion of protected files, and read access to the protected files that the removed worktree tracks, links excluded |
 
 - An exception applies to one simple command. A pipe, `;`, `&&`, a redirect, a command substitution or an unquoted newline voids it. A `$`, a backtick or a backslash anywhere in the command also voids it, even inside quotes. A leading `cd <path> &&`, a trailing `2>&1` and the prefix `GH_TOKEN=$(gh auth token -u <account>)` are permitted.
 - `gh auth status` is the only `gh auth` command with an exception; `--show-token` or `-t` voids it. `gh auth login`, `switch`, `refresh`, `logout`, `setup-git` and `token` have no exception. `gh alias`, `extension`, `config`, `completion` and `copilot` have no exception.
@@ -178,7 +178,7 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | `not_secret` globs | A `*` also matches `/`; a `not_secret` glob does not follow links inside the project. |
 | Protected name linking to an ordinary file | The shell can read a protected name that links to an ordinary-named file. |
 | Protected file inside `node_modules` | A command can rename a protected file, such as `.env`, out of `node_modules` and read it. |
-| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. |
+| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. `git add` cannot add a new protected file, even when a tracked link points to it. |
 | Chained install | In `deny` mode, the guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
 | A typo in `secret-guard.json` | The typo stops every guarded command and hook; repair the file in an editor outside Claude Code. |
 | Links in an unlistable directory | The guard cannot list the tree, so a link inside a protected home directory stays readable. |
