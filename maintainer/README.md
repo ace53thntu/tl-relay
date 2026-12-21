@@ -86,12 +86,12 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 
 | Kind | Names or paths |
 |---|---|
-| Protected names, any directory | `.env`, `.env.*`, `*.key`, `*.pem`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `.npmrc` |
+| Protected names, any directory | `.env`, `.env.*`, `.env.keys`, `*.key`, `*.pem`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `.npmrc` |
 | Protected paths under the home directory | `.ssh`, `.aws`, `.netrc`, `.docker/config.json`, `.config/gh/hosts.yml` |
 | Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
 | Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
 | Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
-| Readable committed env files | `.env` and `.env.*` files that the current commit holds and no ignore rule matches. A name that also matches a key pattern, such as `.env.pem`, stays protected. A model, an OpenCode task included, can read these files. |
+| Readable committed env files | `.env` and `.env.*` files that the current commit holds and no ignore rule matches. `.env.keys`, and a name that also matches a key pattern, such as `.env.pem`, stay protected. A model, an OpenCode task included, can read these files. |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
 | Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. The guard does not protect these keys or the CodeGraph key: a model, an OpenCode task included, can read, change and commit them. |
 
@@ -129,7 +129,7 @@ Pass `--shapes` to see the shape of each command in place of `<program>`, for ex
 }
 ```
 
-Each `exceptions` row names command words and the files that command may open. Each `opens` entry is an absolute path or a glob; the guard does not expand `~`. Add a row such as `{"command": "npm i", "opens": ["*/.npmrc"]}` for `npm i`. The `not_secret` key is the repository name from the `origin` URL; each glob is relative to the repository root. `not_secret` covers files git tracks and the repository-root `.npmrc`. An untracked file, such as an ignored `.env.local`, stays denied; give it an `exceptions` row, which covers shell commands and not the file tools. A committed env file needs no `not_secret` entry unless an ignore rule matches it.
+Each `exceptions` row names command words and the files that command may open. Each `opens` entry is an absolute path or a glob; the guard does not expand `~`. Add a row such as `{"command": "npm i", "opens": ["*/.npmrc"]}` for `npm i`. The `not_secret` key is the repository name from the `origin` URL; each glob is relative to the repository root. `not_secret` covers files git tracks and the repository-root `.npmrc`. An untracked file, such as an ignored `.env.local`, stays denied; give it an `exceptions` row, which covers shell commands and not the file tools. A committed env file, `.env.keys` and names that match a key pattern aside, needs no `not_secret` entry unless an ignore rule matches it.
 
 Next, set `deny`, run the install, and restart each session.
 
@@ -139,10 +139,10 @@ Next, set `deny`, run the install, and restart each session.
 |---|---|
 | `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every `.npmrc` file on the machine |
 | `git fetch`, `git pull`, `git push`, `git clone`, `git ls-remote` | `~/.ssh` and `~/.config/gh/hosts.yml` |
-| `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks |
+| `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks. A tracked link, or a path behind a linked directory, opens nothing. |
 | The `gh` subcommands that work with GitHub, such as `pr`, `issue`, `repo`, `run`, `api` and `release`, plus `gh auth status` | `~/.config/gh/hosts.yml` |
 | `rm`, `git clean` | Deletion of protected files, with no read access |
-| `git worktree remove` | Deletion of protected files, and read access to the protected files that the removed worktree tracks |
+| `git worktree remove` | Deletion of protected files, and read access to the protected files that the removed worktree tracks, links excluded |
 
 - An exception applies to one simple command. A pipe, `;`, `&&`, a redirect, a command substitution or an unquoted newline voids it. A `$`, a backtick or a backslash anywhere in the command also voids it, even inside quotes. A leading `cd <path> &&`, a trailing `2>&1` and the prefix `GH_TOKEN=$(gh auth token -u <account>)` are permitted.
 - `gh auth status` is the only `gh auth` command with an exception; `--show-token` or `-t` voids it. `gh auth login`, `switch`, `refresh`, `logout`, `setup-git` and `token` have no exception. `gh alias`, `extension`, `config`, `completion` and `copilot` have no exception.
@@ -178,7 +178,7 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | `not_secret` globs | A `*` also matches `/`; a `not_secret` glob does not follow links inside the project. |
 | Protected name linking to an ordinary file | The shell can read a protected name that links to an ordinary-named file. |
 | Protected file inside `node_modules` | A command can rename a protected file, such as `.env`, out of `node_modules` and read it. |
-| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. |
+| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. `git add` cannot add a new protected file, even when a tracked link points to it, unless `git add -N` lists the file first. |
 | Chained install | In `deny` mode, the guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
 | A typo in `secret-guard.json` | The typo stops every guarded command and hook; repair the file in an editor outside Claude Code. |
 | Links in an unlistable directory | The guard cannot list the tree, so a link inside a protected home directory stays readable. |

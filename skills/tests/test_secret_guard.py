@@ -194,7 +194,8 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(self.readable(), [".env.integration"])
 
     def test_committed_keys_and_npmrc_credentials_stay_closed(self):
-        keys = ["a.key", "a.pem", "a.p8", "a.p12", "a.jks", "a.keystore", ".env.pem", ".env.prod.key", "b/.env.PEM"]
+        keys = ["a.key", "a.pem", "a.p8", "a.p12", "a.jks", "a.keystore", ".env.pem", ".env.prod.key", "b/.env.PEM",
+                ".env.keys", "b/.ENV.Keys"]
         for rel in keys:
             self.put(rel)
         self.put(".npmrc", npmrc_line("_auth" + "Token", "abc123"))
@@ -534,10 +535,10 @@ class RepoTest(unittest.TestCase):
     def test_blocking_files_leave_out_committed_env_files(self):
         self.put(".gitignore", ".env.local\n")
         self.put(".npmrc", npmrc_line("_auth" + "Token", "abc123"))
-        for rel in (".env.test", ".env.local", "a.keystore"):
+        for rel in (".env.test", ".env.keys", ".env.local", "a.keystore"):
             self.put(rel)
-        self.commit(".env.test", ".env.local", "a.keystore", ".npmrc")
-        blocking = [os.path.join(self.root, rel) for rel in (".env.local", ".npmrc", "a.keystore")]
+        self.commit(".env.test", ".env.keys", ".env.local", "a.keystore", ".npmrc")
+        blocking = [os.path.join(self.root, rel) for rel in (".env.keys", ".env.local", ".npmrc", "a.keystore")]
         self.assertEqual(sorted(sg.blocking_files(self.root, HOME, EMPTY)), blocking)
         self.assertIn(os.path.join(self.root, ".env.test"), sg.tracked_protected(self.root, HOME, EMPTY))
 

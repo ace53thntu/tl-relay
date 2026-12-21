@@ -4,7 +4,7 @@ from typing import List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
 SETTINGS_FILE = "secret-guard.json"
-PROTECTED_NAMES = (".env", ".env.*", "*.key", "*.pem", "*.p8", "*.p12", "*.jks", "*.keystore", ".npmrc")
+PROTECTED_NAMES = (".env", ".env.*", ".env.keys", "*.key", "*.pem", "*.p8", "*.p12", "*.jks", "*.keystore", ".npmrc")
 COMMITTED_NAMES = (".env", ".env.*")
 READABLE_NAMES = (".env.*.example", ".env.*.sample", ".env.*.template", ".env.example", ".env.sample",
                   ".env.template", "cert.pem", "cacert.pem", "*bundle.pem", "debug*.keystore")

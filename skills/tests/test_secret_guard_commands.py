@@ -105,6 +105,41 @@ class GrantTest(RepoCase):
         for command in commands:
             self.assertEqual(self.grant(command), sc.Grant(self.tracked, False), command)
 
+    def test_tracked_links_are_not_opened(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        secret = os.path.join(os.path.realpath(outside.name), ".env.local")
+        with open(secret, "w") as fh:
+            fh.write("MARKER_LOCAL\n")
+        os.symlink(secret, os.path.join(self.repo, ".env.link"))
+        os.symlink(".env", os.path.join(self.repo, ".env.inner"))
+        os.symlink("missing", os.path.join(self.repo, ".env.broken"))
+        git(self.repo, "add", "-A", "-f")
+        git(self.repo, "commit", "-q", "-m", "links")
+        for command in ("add -A", "commit -m x", "switch main"):
+            self.assertEqual(self.grant(f"git -C {self.repo} {command}"), sc.Grant(self.tracked, False), command)
+        wt = os.path.join(os.path.realpath(outside.name), "w2")
+        git(self.repo, "worktree", "add", "-q", "-b", "w2", wt)
+        self.assertEqual(self.grant(f"git -C {self.repo} worktree remove {wt}"),
+                         sc.Grant((wt + "/.env", wt + "/.env.stage"), True))
+
+    def test_tracked_file_behind_a_linked_directory_is_not_opened(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        os.mkdir(os.path.join(self.repo, "conf"))
+        for directory in (os.path.join(self.repo, "conf"), outside.name):
+            with open(os.path.join(directory, ".env"), "w") as fh:
+                fh.write("MARKER_ENV\n")
+        git(self.repo, "add", "-A", "-f")
+        git(self.repo, "commit", "-q", "-m", "conf")
+        os.rename(os.path.join(self.repo, "conf"), os.path.join(self.repo, "old"))
+        os.symlink(outside.name, os.path.join(self.repo, "conf"))
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked, False))
+
+    def test_deleted_tracked_file_keeps_its_grant(self):
+        os.unlink(os.path.join(self.repo, ".env"))
+        self.assertEqual(self.grant(f"git -C {self.repo} checkout ."), sc.Grant(self.tracked, False))
+
     def test_tracked_files_come_from_the_cd_path(self):
         self.assertEqual(self.grant(f"cd {self.repo} && git add -A"), sc.Grant(self.tracked, False))
         self.assertEqual(self.grant("git add -A", cwd=self.repo), sc.Grant(self.tracked, False))
