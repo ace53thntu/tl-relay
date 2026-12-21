@@ -143,6 +143,7 @@ class RepoTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = os.path.realpath(self.tmp.name)
         git(self.root, "init", "-q")
+        git(self.root, "config", "core.excludesFile", "/dev/null")
         git(self.root, "remote", "add", "origin", "git@example.invalid:x/app.git")
 
     def put(self, rel, text="MARKER\n"):
@@ -153,6 +154,91 @@ class RepoTest(unittest.TestCase):
 
     def track(self, *rels):
         git(self.root, "add", "-f", *rels)
+
+    def commit(self, *rels):
+        self.track(*rels)
+        git(self.root, "commit", "-q", "-m", "x")
+
+    def readable(self, home=HOME):
+        return sorted(os.path.relpath(path, self.root) for path in sg.readable_files([self.root], home, EMPTY))
+
+    def test_committed_env_files_are_readable(self):
+        committed = [".env", ".env.test", "a \u1ec7/.env.stage", "b/.ENV.stage"]
+        for rel in (*committed, ".env.local"):
+            self.put(rel)
+        self.commit(*committed)
+        self.assertEqual(self.readable(), committed)
+
+    def test_env_files_only_in_the_index_stay_closed(self):
+        self.put("notes.md")
+        self.commit("notes.md")
+        self.put(".env.stage")
+        self.put(".env.local")
+        self.track(".env.stage")
+        git(self.root, "add", "-N", ".env.local")
+        self.assertEqual(self.readable(), [])
+
+    def test_env_file_that_replaces_a_committed_directory_stays_closed(self):
+        self.put(".env/readme")
+        self.commit(".env/readme")
+        shutil.rmtree(os.path.join(self.root, ".env"))
+        self.put(".env")
+        self.track(".env")
+        self.assertEqual(self.readable(), [])
+
+    def test_ignored_env_files_stay_closed_when_committed(self):
+        self.put(".gitignore", ".env.*\n!.env.integration\n")
+        self.put(".env.test")
+        self.put(".env.integration")
+        self.commit(".env.test", ".env.integration")
+        self.assertEqual(self.readable(), [".env.integration"])
+
+    def test_committed_keys_and_npmrc_credentials_stay_closed(self):
+        keys = ["a.key", "a.pem", "a.p8", "a.p12", "a.jks", "a.keystore", ".env.pem", ".env.prod.key", "b/.env.PEM"]
+        for rel in keys:
+            self.put(rel)
+        self.put(".npmrc", npmrc_line("_auth" + "Token", "abc123"))
+        self.commit(".npmrc", *keys)
+        self.assertEqual(self.readable(), [])
+
+    def test_committed_env_in_a_protected_home_directory_stays_closed(self):
+        self.put(".aws/.env")
+        self.put("app/.env")
+        self.commit(".aws/.env", "app/.env")
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        linked = os.path.join(outside.name, "home")
+        os.symlink(self.root, linked)
+        for home in (self.root, linked):
+            self.assertEqual(self.readable(home=home), ["app/.env"], home)
+
+    def test_failed_git_check_keeps_env_files_closed(self):
+        self.put(".env.test")
+        self.commit(".env.test")
+        real = sg._git
+        for name in ("ls-tree", "check-ignore"):
+            def fail(root, *args, **kwargs):
+                if args[0] == name:
+                    return subprocess.CompletedProcess(args, 128, b"", b"")
+                return real(root, *args, **kwargs)
+
+            with mock.patch.object(sg, "_git", side_effect=fail):
+                self.assertEqual(self.readable(), [], name)
+
+    def test_unreadable_ignore_file_keeps_env_files_closed(self):
+        self.put("rules", ".env.*\n")
+        os.symlink("rules", os.path.join(self.root, ".gitignore"))
+        self.put(".env.test")
+        self.commit(".env.test")
+        self.assertEqual(self.readable(), [])
+
+    def test_git_checks_run_only_for_env_names(self):
+        self.put("notes.md")
+        self.put("a.pem")
+        self.commit("notes.md", "a.pem")
+        with mock.patch.object(sg, "_git", wraps=sg._git) as run:
+            self.assertEqual(self.readable(), [])
+        self.assertEqual({call.args[1] for call in run.call_args_list} & {"ls-tree", "check-ignore"}, set())
 
     def test_git_root(self):
         self.put("a/b/f.txt")

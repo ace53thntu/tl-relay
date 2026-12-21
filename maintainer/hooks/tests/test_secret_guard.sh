@@ -400,13 +400,23 @@ out=$(hook "$(payload Read file_path "$F/plain.txt")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies on bad settings" || bad "file hook bad settings: '$out'"
 rm -f "$TLH/secret-guard.json"
 
-printf '{"not_secret": {"repo": [".env"]}}\n' > "$TLH/secret-guard.json"
 git -C "$F" remote add origin git@example.invalid:org/repo.git 2>/dev/null
 git -C "$F" add -f .env
+git -C "$F" -c user.name=t -c user.email=t@example.invalid commit -q -m env
+out=$(hook "$(payload Read file_path "$F/.env")")
+[ -z "$out" ] && ok "file hook allows a committed .env" || bad "file hook committed env: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $F/.env")" 2>&1)
+has "$out" MARKER_ENV && ok "the shell reads a committed .env" || bad "shell committed env: '$out'"
+printf '.env\n' > "$F/.gitignore"
+out=$(hook "$(payload Read file_path "$F/.env")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a committed .env that git ignores" || bad "file hook ignored env: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $F/.env")" 2>&1)
+! has "$out" MARKER_ENV && ok "the shell denies a committed .env that git ignores" || bad "shell ignored env: '$out'"
+printf '{"not_secret": {"repo": [".env"]}}\n' > "$TLH/secret-guard.json"
 out=$(hook "$(payload Read file_path "$F/.env")")
 [ -z "$out" ] && ok "file hook honours not_secret" || bad "file hook not_secret: '$out'"
-git -C "$F" rm -q --cached .env
-rm -f "$TLH/secret-guard.json"
+git -C "$F" reset -q HEAD~1
+rm -f "$TLH/secret-guard.json" "$F/.gitignore"
 
 out=$(hook "$(payload Read file_path "$F/.env")" env TL_RELAY_GUARD_NO_TEMP=0)
 [ -z "$out" ] && ok "file hook allows a temporary file" || bad "file hook temp: '$out'"

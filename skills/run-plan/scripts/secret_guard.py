@@ -1,10 +1,11 @@
 import fnmatch, functools, os, re, subprocess, sys
-from typing import List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX")
 SETTINGS_FILE = "secret-guard.json"
 PROTECTED_NAMES = (".env", ".env.*", "*.key", "*.pem", "*.p8", "*.p12", "*.jks", "*.keystore", ".npmrc")
+COMMITTED_NAMES = (".env", ".env.*")
 READABLE_NAMES = (".env.*.example", ".env.*.sample", ".env.*.template", ".env.example", ".env.sample",
                   ".env.template", "cert.pem", "cacert.pem", "*bundle.pem", "debug*.keystore")
 PROTECTED_HOME_PATHS = (".ssh", ".aws", ".netrc", ".docker/config.json", ".config/gh/hosts.yml")
@@ -163,9 +164,9 @@ def npmrc_is_safe(path: str) -> bool:
     return True
 
 
-def _git(root: str, *args: str) -> subprocess.CompletedProcess:
+def _git(root: str, *args: str, stdin: Optional[bytes] = None) -> subprocess.CompletedProcess:
     env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
-    return subprocess.run(["git", "-C", root, *args], capture_output=True, env=env)
+    return subprocess.run(["git", "-C", root, *args], capture_output=True, env=env, input=stdin)
 
 
 def _git_toplevel(directory: str) -> Optional[str]:
@@ -277,6 +278,33 @@ def tracked_protected(root: str, home: str, settings: Settings) -> List[str]:
     return [path for rel, path in paths if _is_secret(path, home) and not _matches(rel, globs)]
 
 
+def committed_env(root: str, tracked: Sequence[str], home: str) -> Set[str]:
+    other_names = tuple(name for name in PROTECTED_NAMES if name not in COMMITTED_NAMES)
+    homes = (home, real_path(home))
+    paths = []
+    for rel in tracked:
+        name = os.path.basename(rel).casefold()
+        if not _matches(name, COMMITTED_NAMES) or _matches(name, other_names):
+            continue
+        inside = os.path.join(root, os.path.dirname(rel), "x")
+        if not any(is_protected(inside, base) for base in homes):
+            paths.append(rel)
+    if not paths:
+        return set()
+    listed = _git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", *paths)
+    if listed.returncode != 0:
+        return set()
+    in_head = {os.fsdecode(item) for item in listed.stdout.split(b"\0") if item} & set(paths)
+    if not in_head:
+        return set()
+    checked = _git(root, "check-ignore", "--no-index", "-z", "--stdin",
+                   stdin=b"".join(os.fsencode(rel) + b"\0" for rel in sorted(in_head)))
+    if checked.returncode not in (0, 1) or checked.stderr:
+        return set()
+    ignored = {os.fsdecode(item) for item in checked.stdout.split(b"\0") if item}
+    return in_head - ignored
+
+
 def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[str]:
     seen = set()
     found = []
@@ -285,6 +313,7 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
         root = git_root(given)
         if root is None:
             continue
+        committed = None
         globs = _not_secret_globs(root, settings)
         try:
             candidates = _tracked(root)
@@ -297,7 +326,10 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
             if not is_protected(absolute, home) or not os.path.isfile(absolute):
                 continue
             if _is_secret(absolute, home) and not _matches(rel, globs):
-                continue
+                if committed is None:
+                    committed = committed_env(root, candidates, home)
+                if rel not in committed:
+                    continue
             real = real_path(absolute)
             if real != absolute and _is_secret(real, home):
                 continue
