@@ -22,7 +22,7 @@ GIT_VALUE_OPTIONS = ("-C", "-c")
 def command_shape(command: str) -> str:
     parts = []
     index, size = 0, len(command)
-    at_command, tool, value_next, adjacent = True, "", False, False
+    at_command, tool, value_next, adjacent, full = True, "", False, False, False
 
     def hide():
         if not parts or parts[-1] != "_":
@@ -30,6 +30,7 @@ def command_shape(command: str) -> str:
 
     while index < size:
         if sum(map(len, parts)) + len(parts) > MAX_SHAPE:
+            full = True
             break
         skipped = SKIP.match(command, index)
         if skipped:
@@ -37,20 +38,27 @@ def command_shape(command: str) -> str:
             continue
         char = command[index]
         if char == "\n":
-            if not at_command:
+            if not at_command or parts[-1:] == ["_"]:
                 parts.append(";")
             index, at_command, tool, value_next, adjacent = index + 1, True, "", False, False
             continue
         if char == "#" and not adjacent:
+            before = command[:index]
+            while before.endswith("\\\n"):
+                before = before[:-2]
+            if before.endswith(")"):
+                parts.append(CUT)
+                break
             end = command.find("\n", index)
             index = size if end == -1 else end
             continue
         operator = OPERATOR.match(command, index)
         if operator:
             text = operator.group()
-            split = text[-1] in "<(" and command.startswith("\\\n", operator.end())
-            if ("<<" in text or "((" in text or ")(" in text or split
-                    or text[0] == "(" and (adjacent or not at_command)):
+            split = text[-1] in "<>(" and command.startswith("\\\n", operator.end())
+            group = "(" in text and bool(set(text) & set("<>")) and (text not in ("<(", ">(") or adjacent)
+            if ("<<" in text or "((" in text or ")(" in text or split or group
+                    or text[0] == "(" and (adjacent or not at_command or parts[-1:] == ["_"])):
                 parts.append(CUT)
                 break
             parts.append(text)
@@ -87,11 +95,11 @@ def command_shape(command: str) -> str:
             hide()
         else:
             at_command = False
-            if text == "}" or re.fullmatch(PLAIN_PROGRAM, text):
-                name = text.rsplit("/", 1)[-1]
+            name = text.rsplit("/", 1)[-1]
+            if text == "}" or re.fullmatch(PLAIN_PROGRAM, text) and name[0] not in "-+":
                 parts.append(name)
                 tool = name if name in SUBCOMMAND_TOOLS else ""
             else:
                 hide()
     shape = " ".join(parts)
-    return shape if len(shape) <= MAX_SHAPE else shape[:MAX_SHAPE - 1] + CUT
+    return shape if len(shape) <= MAX_SHAPE and not full else shape[:MAX_SHAPE - 1] + CUT

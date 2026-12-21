@@ -44,6 +44,26 @@ CASES = (
     ("time [[ a && hunter2 ]]", "time [[ …"),
     ("time case x in\nhunter2) ls;;\nesac", "time case …"),
     ("cat <\\\n<EOF\nhunter2\nEOF", "cat …"),
+    ("mysql -u root \\ \n  -phunter2 db", "mysql _ ; _"),
+    ("mysql -u root \\ \r\n  -phunter2 db", "mysql _ ; _"),
+    ("mysql -u root\n# c\n-phunter2 db", "mysql _ ; _"),
+    ("mysql -u root;\t+hunter2 x", "mysql _ ; _"),
+    ("ls log<1-9>(foo|hunter2)", "ls _ < _ …"),
+    ("ls >|(a|hunter2)", "ls …"),
+    ("cat <>(hunter2)", "cat …"),
+    ("ls a>(hunter2)", "ls _ …"),
+    ("cat < <(a)", "cat < <( a )"),
+    ("diff <(cat a)#x 'foo\nhunter2 b'", "diff <( cat _ ) …"),
+    ("diff <(cat a)\\\n\\\n#x 'foo\nhunter2 b'", "diff <( cat _ ) …"),
+    ("diff <(cat a) # x\nls", "diff <( cat _ ) ; ls"),
+    ("echo hi >\\\n| hunter2", "echo _ …"),
+    ("echo hi >\\\n& hunter2", "echo _ …"),
+    ("echo hi 2>\\\n hunter2", "echo _ …"),
+    ("X= (hunter2 a) curl", "_ …"),
+    ("X=\t(hunter2 a) curl", "_ …"),
+    ("X=/work\ncurl https://host", "_ ; curl _"),
+    ("X=/work\r\ncurl hunter2", "_ ; curl _"),
+    ("then\nls", "then ls"),
     ("# hunter2", ""),
     ("", ""),
 )
@@ -57,6 +77,11 @@ class ShapeTest(unittest.TestCase):
 
     def test_long_command_is_cut(self):
         result = shape.command_shape("echo a; " * 100)
+        self.assertEqual(len(result), 200)
+        self.assertTrue(result.endswith(shape.CUT))
+
+    def test_shape_cut_at_limit_is_marked(self):
+        result = shape.command_shape("echo a; " * 22 + "ls && rm -rf x")
         self.assertEqual(len(result), 200)
         self.assertTrue(result.endswith(shape.CUT))
 
