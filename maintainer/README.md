@@ -91,6 +91,7 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 | Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
 | Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
 | Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
+| Readable committed env files | `.env` and `.env.*` files that the current commit holds and no ignore rule matches. A name that also matches a key pattern, such as `.env.pem`, stays protected. A model, an OpenCode task included, can read these files. |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
 | Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. The guard does not protect these keys or the CodeGraph key: a model, an OpenCode task included, can read, change and commit them. |
 
@@ -105,7 +106,7 @@ install:
     "~/.claude": log
 ```
 
-`install.secret_guard` maps a Claude config directory to `log`, `deny` or `remove`. The operator starts with `log` and changes it to `deny` after the log day. For `log` and `deny`, `install` sets `CLAUDE_CODE_SHELL_PREFIX` to `secret-guard-shell.py` and registers `secret-guard-files.py` and `require-secret-guard.sh`. In `deny` mode, before each Bash or Monitor command, `require-secret-guard.sh` checks the sandbox canary and denies the command without an active sandbox. Run `/usr/bin/python3 maintainer/sdlc.py install --home <home>`, then restart each Claude session. `log` records and allows; `deny` blocks; `remove` uninstalls. The OpenCode runner exits 8 when the worktree tracks a protected file, and 9 when the guard fails.
+`install.secret_guard` maps a Claude config directory to `log`, `deny` or `remove`. The operator starts with `log` and changes it to `deny` after the log day. For `log` and `deny`, `install` sets `CLAUDE_CODE_SHELL_PREFIX` to `secret-guard-shell.py` and registers `secret-guard-files.py` and `require-secret-guard.sh`. In `deny` mode, before each Bash or Monitor command, `require-secret-guard.sh` checks the sandbox canary and denies the command without an active sandbox. Run `/usr/bin/python3 maintainer/sdlc.py install --home <home>`, then restart each Claude session. `log` records and allows; `deny` blocks; `remove` uninstalls. The OpenCode runner exits 8 when the worktree tracks a key file, an `.npmrc` with a literal credential, or an env file that an ignore rule matches or that no commit holds yet. It exits 9 when the guard fails.
 
 ### Log first
 
@@ -124,11 +125,11 @@ Pass `--shapes` to see the shape of each command in place of `<program>`, for ex
 ```json
 {
   "exceptions": [{"command": "pnpm test:integration", "opens": ["*/.env.integration"]}],
-  "not_secret": {"app": [".env.*"]}
+  "not_secret": {"app": ["certs/dev.p12"]}
 }
 ```
 
-Each `exceptions` row names command words and the files that command may open. Each `opens` entry is an absolute path or a glob; the guard does not expand `~`. Add a row such as `{"command": "npm i", "opens": ["*/.npmrc"]}` for `npm i`. The `not_secret` key is the repository name from the `origin` URL; each glob is relative to the repository root. `not_secret` covers files git tracks and the repository-root `.npmrc`. An untracked file, such as an ignored `.env.local`, stays denied; give it an `exceptions` row, which covers shell commands and not the file tools.
+Each `exceptions` row names command words and the files that command may open. Each `opens` entry is an absolute path or a glob; the guard does not expand `~`. Add a row such as `{"command": "npm i", "opens": ["*/.npmrc"]}` for `npm i`. The `not_secret` key is the repository name from the `origin` URL; each glob is relative to the repository root. `not_secret` covers files git tracks and the repository-root `.npmrc`. An untracked file, such as an ignored `.env.local`, stays denied; give it an `exceptions` row, which covers shell commands and not the file tools. A committed env file needs no `not_secret` entry unless an ignore rule matches it.
 
 Next, set `deny`, run the install, and restart each session.
 
@@ -166,6 +167,8 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | Writes in the shell | The shell guard stops reads, deletes, renames and hard links of a protected file. It does not stop a write, so a command can overwrite or append to `.env`. `rm` and `git clean` can delete a protected file. |
 | Moved parent directory | A command can move the parent directory of a protected file into a temporary directory. The file is then readable. |
 | Content committed to git | The guard does not protect content committed to git; treat a committed secret as exposed. |
+| Local edits to a committed env file | The guard leaves the whole file readable, uncommitted values included. Keep local secrets in a file git ignores. |
+| Ignore rules | The guard reads the ignore rules in the working tree, so an edit to `.gitignore` changes what it protects. A global ignore file counts too. A commit that adds the file's name also opens it once no rule matches. |
 | Hard links that already exist | The guard cannot stop reads through a hard link that already exists under an ordinary name. |
 | Files under the temporary directory | The guard leaves files under `/tmp`, `/var/folders` and `TMPDIR` readable. |
 | Package install scripts | A package install script inherits the install exception, so it can read every `.npmrc` file on the machine. |

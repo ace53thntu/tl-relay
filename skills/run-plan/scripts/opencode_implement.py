@@ -648,7 +648,7 @@ def guard_profile(worktree: str) -> str | None:
     tl_home = os.environ.get("TL_RELAY_HOME") or os.path.join(home, ".tl-relay")
     settings = secret_guard.load_settings(tl_home)
     secret_guard.self_check(home, tl_home)
-    tracked = secret_guard.tracked_protected(worktree, home, settings)
+    tracked = secret_guard.blocking_files(worktree, home, settings)
     if tracked:
         raise TrackedSecrets([os.path.relpath(path, worktree) for path in tracked])
     return secret_guard.build_profile(home, readable=secret_guard.readable_files([worktree], home, settings),

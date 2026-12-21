@@ -305,6 +305,14 @@ def committed_env(root: str, tracked: Sequence[str], home: str) -> Set[str]:
     return in_head - ignored
 
 
+def blocking_files(root: str, home: str, settings: Settings) -> List[str]:
+    protected = tracked_protected(root, home, settings)
+    if not protected:
+        return []
+    committed = committed_env(root, _tracked(root), home)
+    return [path for path in protected if os.path.relpath(path, root) not in committed]
+
+
 def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[str]:
     seen = set()
     found = []

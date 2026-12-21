@@ -531,6 +531,23 @@ class RepoTest(unittest.TestCase):
         self.assertNotEqual(git(self.root, "ls-files", "-u"), "")
         self.assertEqual(sg.tracked_protected(self.root, HOME, EMPTY), [os.path.join(self.root, ".env.test")])
 
+    def test_blocking_files_leave_out_committed_env_files(self):
+        self.put(".gitignore", ".env.local\n")
+        self.put(".npmrc", npmrc_line("_auth" + "Token", "abc123"))
+        for rel in (".env.test", ".env.local", "a.keystore"):
+            self.put(rel)
+        self.commit(".env.test", ".env.local", "a.keystore", ".npmrc")
+        blocking = [os.path.join(self.root, rel) for rel in (".env.local", ".npmrc", "a.keystore")]
+        self.assertEqual(sorted(sg.blocking_files(self.root, HOME, EMPTY)), blocking)
+        self.assertIn(os.path.join(self.root, ".env.test"), sg.tracked_protected(self.root, HOME, EMPTY))
+
+    def test_blocking_files_hold_env_files_when_the_ignore_check_fails(self):
+        self.put(".env.test")
+        self.commit(".env.test")
+        listed = [os.path.join(self.root, ".env.test")]
+        with mock.patch.object(sg, "committed_env", return_value=set()):
+            self.assertEqual(sg.blocking_files(self.root, HOME, EMPTY), listed)
+
     def test_ambient_git_variables_are_ignored(self):
         self.put("packages/a/.npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
         self.track("packages/a/.npmrc")

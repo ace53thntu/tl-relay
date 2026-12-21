@@ -2126,6 +2126,15 @@ class GuardTest(StubCase):
         self.assertEqual(self.all_calls(), [])
         self.assertNotIn("OpenCode pid", self.ledger_text())
 
+    def test_committed_env_does_not_stop_the_run(self):
+        self.enable()
+        self.track(".env.test")
+        subprocess.run(["git", "-C", str(self.worktree), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "-m", "x"], check=True, env=clean_git_env())
+        self.fake(reply="**Status:** DONE")
+        with mock.patch.object(oi.secret_guard, "wrap", side_effect=lambda cmd, profile: list(cmd)):
+            self.assertEqual(self.run_main()[0], 0)
+
     def test_untracked_env_does_not_stop_the_run(self):
         self.enable()
         (self.worktree / ".env").write_text("MARKER_ENV\n")
