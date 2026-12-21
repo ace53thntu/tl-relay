@@ -143,6 +143,7 @@ class RepoTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = os.path.realpath(self.tmp.name)
         git(self.root, "init", "-q")
+        git(self.root, "config", "core.excludesFile", "/dev/null")
         git(self.root, "remote", "add", "origin", "git@example.invalid:x/app.git")
 
     def put(self, rel, text="MARKER\n"):
@@ -153,6 +154,110 @@ class RepoTest(unittest.TestCase):
 
     def track(self, *rels):
         git(self.root, "add", "-f", *rels)
+
+    def commit(self, *rels):
+        self.track(*rels)
+        git(self.root, "commit", "-q", "-m", "x")
+
+    def readable(self, home=HOME):
+        return sorted(os.path.relpath(path, self.root) for path in sg.readable_files([self.root], home, EMPTY))
+
+    def test_committed_env_files_are_readable(self):
+        committed = [".env", ".env.test", "a \u1ec7/.env.stage", "b/.ENV.stage"]
+        for rel in (*committed, ".env.local"):
+            self.put(rel)
+        self.commit(*committed)
+        self.assertEqual(self.readable(), committed)
+
+    def test_env_files_only_in_the_index_stay_closed(self):
+        self.put("notes.md")
+        self.commit("notes.md")
+        self.put(".env.stage")
+        self.put(".env.local")
+        self.track(".env.stage")
+        git(self.root, "add", "-N", ".env.local")
+        self.assertEqual(self.readable(), [])
+
+    def test_env_file_that_replaces_a_committed_directory_stays_closed(self):
+        self.put(".env/readme")
+        self.commit(".env/readme")
+        shutil.rmtree(os.path.join(self.root, ".env"))
+        self.put(".env")
+        self.track(".env")
+        self.assertEqual(self.readable(), [])
+
+    def test_ignored_env_files_stay_closed_when_committed(self):
+        self.put(".gitignore", ".env.*\n!.env.integration\n")
+        self.put(".env.test")
+        self.put(".env.integration")
+        self.commit(".env.test", ".env.integration")
+        self.assertEqual(self.readable(), [".env.integration"])
+
+    def test_committed_keys_and_npmrc_credentials_stay_closed(self):
+        keys = ["a.key", "a.pem", "a.p8", "a.p12", "a.jks", "a.keystore", ".env.pem", ".env.prod.key", "b/.env.PEM"]
+        for rel in keys:
+            self.put(rel)
+        self.put(".npmrc", npmrc_line("_auth" + "Token", "abc123"))
+        self.commit(".npmrc", *keys)
+        self.assertEqual(self.readable(), [])
+
+    def test_committed_env_in_a_protected_home_directory_stays_closed(self):
+        self.put(".aws/.env")
+        self.put("app/.env")
+        self.commit(".aws/.env", "app/.env")
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        linked = os.path.join(outside.name, "home")
+        os.symlink(self.root, linked)
+        for home in (self.root, linked):
+            self.assertEqual(self.readable(home=home), ["app/.env"], home)
+
+    def test_failed_git_check_keeps_env_files_closed(self):
+        self.put(".env.test")
+        self.commit(".env.test")
+        real = sg._git
+        for name in ("ls-tree", "check-ignore"):
+            def fail(root, *args, **kwargs):
+                if args[0] == name:
+                    return subprocess.CompletedProcess(args, 128, b"", b"")
+                return real(root, *args, **kwargs)
+
+            with mock.patch.object(sg, "_git", side_effect=fail):
+                self.assertEqual(self.readable(), [], name)
+
+    def test_unreadable_ignore_file_keeps_env_files_closed(self):
+        self.put("rules", ".env.*\n")
+        os.symlink("rules", os.path.join(self.root, ".gitignore"))
+        self.put(".env.test")
+        self.commit(".env.test")
+        self.assertEqual(self.readable(), [])
+
+    def test_git_checks_run_only_for_env_names(self):
+        self.put("notes.md")
+        self.put("a.pem")
+        self.commit("notes.md", "a.pem")
+        with mock.patch.object(sg, "_git", wraps=sg._git) as run:
+            self.assertEqual(self.readable(), [])
+        self.assertEqual({call.args[1] for call in run.call_args_list} & {"ls-tree", "check-ignore"}, set())
+
+    def test_committed_env_link_to_a_home_secret_stays_closed_behind_a_linked_home(self):
+        self.put(".aws/credentials")
+        os.symlink(".aws/credentials", os.path.join(self.root, ".env"))
+        self.commit(".env")
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        linked = os.path.join(outside.name, "home")
+        os.symlink(self.root, linked)
+        for home in (self.root, linked):
+            self.assertEqual(self.readable(home=home), [], home)
+
+    def test_ls_tree_runs_without_path_arguments(self):
+        self.put(".env.test")
+        self.commit(".env.test")
+        with mock.patch.object(sg, "_git", wraps=sg._git) as run:
+            self.assertEqual(self.readable(), [".env.test"])
+        trees = [call.args[1:] for call in run.call_args_list if call.args[1] == "ls-tree"]
+        self.assertEqual(trees, [("ls-tree", "-r", "-z", "--name-only", "HEAD")])
 
     def test_git_root(self):
         self.put("a/b/f.txt")
@@ -425,6 +530,23 @@ class RepoTest(unittest.TestCase):
         git(self.root, "merge", "side", check=False)
         self.assertNotEqual(git(self.root, "ls-files", "-u"), "")
         self.assertEqual(sg.tracked_protected(self.root, HOME, EMPTY), [os.path.join(self.root, ".env.test")])
+
+    def test_blocking_files_leave_out_committed_env_files(self):
+        self.put(".gitignore", ".env.local\n")
+        self.put(".npmrc", npmrc_line("_auth" + "Token", "abc123"))
+        for rel in (".env.test", ".env.local", "a.keystore"):
+            self.put(rel)
+        self.commit(".env.test", ".env.local", "a.keystore", ".npmrc")
+        blocking = [os.path.join(self.root, rel) for rel in (".env.local", ".npmrc", "a.keystore")]
+        self.assertEqual(sorted(sg.blocking_files(self.root, HOME, EMPTY)), blocking)
+        self.assertIn(os.path.join(self.root, ".env.test"), sg.tracked_protected(self.root, HOME, EMPTY))
+
+    def test_blocking_files_hold_env_files_when_the_ignore_check_fails(self):
+        self.put(".env.test")
+        self.commit(".env.test")
+        listed = [os.path.join(self.root, ".env.test")]
+        with mock.patch.object(sg, "committed_env", return_value=set()):
+            self.assertEqual(sg.blocking_files(self.root, HOME, EMPTY), listed)
 
     def test_ambient_git_variables_are_ignored(self):
         self.put("packages/a/.npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
