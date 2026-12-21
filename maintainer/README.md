@@ -89,9 +89,10 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 | Protected names, any directory | `.env`, `.env.*`, `*.key`, `*.pem`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `.npmrc` |
 | Protected paths under the home directory | `.ssh`, `.aws`, `.netrc`, `.docker/config.json`, `.config/gh/hosts.yml` |
 | Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
-| Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub` |
+| Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
 | Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
+| Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. A model can read these keys and the CodeGraph key. |
 
 ### Turn it on
 

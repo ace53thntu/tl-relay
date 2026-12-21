@@ -302,6 +302,18 @@ out=$(hook "$(payload Read file_path "$F/.env.example")")
 [ -z "$out" ] && ok "file hook allows .env.example" || bad "file hook example: '$out'"
 out=$(hook "$(payload Read file_path "$F/.npmrc")")
 [ -z "$out" ] && ok "file hook allows a placeholder npmrc" || bad "file hook placeholder npmrc: '$out'"
+HEX=0123456789abcdef; HEX="$HEX$HEX$HEX$HEX"
+HP=$(cd "$H" && pwd -P)
+mkdir -p "$H/.codegraph" "$H/.claude/sessions"
+for key in "$H/.codegraph/daemon.key" "$H/.claude/sessions/123.$HEX.key" "$H/.claude/sessions/server.key"; do printf 'MARKER_TOOL\n' > "$key"; done
+for key in "$H/.codegraph/daemon.key" "$H/.claude/sessions/123.$HEX.key"; do
+  out=$(hook "$(payload Read file_path "$HP${key#"$H"}")" env HOME="$HP")
+  [ -z "$out" ] && ok "file hook allows ${key##*/}" || bad "file hook ${key##*/}: '$out'"
+  out=$(guard "$SHELL_WRAP" "$(text "cat $key")" 2>&1)
+  [ "$out" = MARKER_TOOL ] && ok "the shell reads ${key##*/}" || bad "shell ${key##*/}: '$out'"
+done
+out=$(hook "$(payload Read file_path "$H/.claude/sessions/server.key")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies another key in sessions" || bad "file hook server.key: '$out'"
 out=$(hook "$(payload Read file_path "$T/lit/.npmrc")")
 { [ "$(decision "$out")" = deny ] && ! has "$out" MARKER_NPM; } && ok "file hook denies a literal-token npmrc" || bad "file hook literal npmrc: '$out'"
 

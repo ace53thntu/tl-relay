@@ -8,9 +8,10 @@ PROTECTED_NAMES = (".env", ".env.*", "*.key", "*.pem", "*.p8", "*.p12", "*.jks",
 READABLE_NAMES = (".env.*.example", ".env.*.sample", ".env.*.template", ".env.example", ".env.sample",
                   ".env.template", "cert.pem", "cacert.pem", "*bundle.pem", "debug*.keystore")
 PROTECTED_HOME_PATHS = (".ssh", ".aws", ".netrc", ".docker/config.json", ".config/gh/hosts.yml")
-READABLE_HOME_PATHS = (".ssh/config", ".ssh/known_hosts", ".ssh/*.pub")
+READABLE_HOME_PATHS = (".ssh/config", ".ssh/known_hosts", ".ssh/*.pub", ".codegraph/daemon.key")
 PACKAGE_DIR_MARKERS = ("/node_modules/", "/.pnpm-store/", "/pnpm/store/", "/.yarn/", "/.npm/")
 PACKAGE_DIR_NAMES = ("*.pem", "*.key")
+SESSION_KEY = "^.*/sessions/[0-9]+[.]" + "[0-9a-f]" * 64 + "[.]key$"
 NPMRC_SECRET_KEY = re.compile(r"(?<![A-Za-z0-9])_(?:auth|authToken|password)[\"']?\s*=\s*(.*?)\s*$", re.IGNORECASE)
 NPMRC_URL_USER = re.compile(r"//([^/\s]*)@")
 PRIVATE_KEY_MARK = "-----BEGIN"
@@ -136,6 +137,8 @@ def is_protected(path: str, home: str) -> bool:
         for entry in PROTECTED_HOME_PATHS:
             if relative == entry or relative.startswith(entry + "/"):
                 return True
+    if re.fullmatch(SESSION_KEY, lowered):
+        return False
     name = lowered.rsplit("/", 1)[-1]
     if not _matches(name, PROTECTED_NAMES) or _matches(name, READABLE_NAMES):
         return False
@@ -481,7 +484,7 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
     rules = ["(version 1)", "(allow default)"]
     rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + protected_names + ")")
     rules.append("(allow " + GUARDED_OPS + " (regex " + _sbpl_string(readable_names) + " "
-                 + _sbpl_string(in_packages) + "))")
+                 + _sbpl_string(in_packages) + " " + _sbpl_string(SESSION_KEY) + "))")
     rules.append("(allow file-write-unlink file-link (regex " + _sbpl_string(package_names) + "))")
     rules.append("(" + verb + " " + GUARDED_OPS + " " + marking + home_paths + ")")
     home_directories = "(require-all (vnode-type DIRECTORY) (require-any " + home_paths + "))"

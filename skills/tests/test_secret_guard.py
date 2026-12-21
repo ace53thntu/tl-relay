@@ -8,6 +8,7 @@ HOME = "/home-dir"
 EMPTY = sg.Settings((), {})
 DATA = "/System/Volumes/Data"
 PLACEHOLDER = "${NPM_" + "TOKEN}"
+HEX = "0123456789abcdef" * 4
 
 
 def git(root, *args, check=True):
@@ -67,6 +68,18 @@ class ClassifyTest(unittest.TestCase):
 
     def test_node_modules_does_not_open_env_files(self):
         self.assertTrue(sg.is_protected("/work/app/node_modules/p/.env", HOME))
+
+    def test_tool_owned_keys_are_readable(self):
+        for path in ("/home-dir/.codegraph/daemon.key", "/home-dir/.claude/sessions/123." + HEX + ".key",
+                     "/work/profile/sessions/9." + HEX + ".key"):
+            self.assertFalse(sg.is_protected(path, HOME), path)
+
+    def test_other_keys_near_tool_owned_keys_stay_protected(self):
+        for path in ("/work/.codegraph/daemon.key", "/home-dir/.codegraph/other.key",
+                     "/home-dir/.claude/sessions/server.key", "/home-dir/.claude/sessions/123.abc.key",
+                     "/home-dir/.claude/sessions/123." + HEX + "0.key", "/home-dir/.claude/sessions/x1." + HEX + ".key",
+                     "/home-dir/.claude/123." + HEX + ".key", "/home-dir/.ssh/sessions/123." + HEX + ".key"):
+            self.assertTrue(sg.is_protected(path, HOME), path)
 
     def test_stores_open_pem_and_key_only(self):
         for store in ("/.pnpm-store/", "/pnpm/store/", "/.yarn/", "/.npm/"):
@@ -582,6 +595,13 @@ class ProfileTest(unittest.TestCase):
     def test_home_paths(self):
         self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/id")), "MARKER_SSH")
         self.assertIn("MARKER_CONFIG_SSH", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
+
+    def test_profile_opens_tool_owned_keys_only(self):
+        for relative in ("home/.codegraph/daemon.key", "profile/sessions/123." + HEX + ".key"):
+            self.assertIn("MARKER_TOOL", self.run_in("/bin/cat", self.put(relative, "MARKER_TOOL")).stdout, relative)
+        for relative in ("other/.codegraph/daemon.key", "profile/sessions/server.key", "profile/sessions/123.abc.key",
+                         "profile/sessions/123." + HEX + "0.key", "home/.ssh/sessions/123." + HEX + ".key"):
+            self.assertNoMarker(self.run_in("/bin/cat", self.put(relative, "MARKER_REAL")), "MARKER_REAL")
 
     def test_settings_file_cannot_be_written(self):
         for kind in ("file", "link", "missing"):
