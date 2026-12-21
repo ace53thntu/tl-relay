@@ -130,7 +130,14 @@ logged() {
 
 want_program() {
   got=$(logged "$2")
-  [ "$got" = "$3" ] && ok "records $1" || bad "records $1: got '$got' want '$3'"
+  shape=$(jq -r .shape "$L" 2>/dev/null)
+  { [ "$got" = "$3" ] && [ "$shape" != null ] && ! has "$shape" hunter2; } && ok "records $1" || bad "records $1: got '$got' want '$3' shape '$shape'"
+}
+
+want_shape() {
+  logged "$2" >/dev/null
+  shape=$(jq -r .shape "$L" 2>/dev/null)
+  [ "$shape" = "$3" ] && ok "records the shape of $1" || bad "shape of $1: got '$shape' want '$3'"
 }
 
 NL='
@@ -183,6 +190,19 @@ want_program "the last segment of a parent path" '../tools/run.sh x' run.sh
 want_program "the last segment of a relative path" 'node_modules/.bin/jest x' jest
 want_program "the last segment of a home path" '~/bin/tool x' tool
 want_program "the last segment and the subcommand" '/usr/bin/git status' "git status"
+
+want_shape "a compound command" 'cd /work/app && git fetch origin | tail -3' 'cd _ && git fetch _ | tail _'
+want_shape "a loop after a comment" "# sync${NL}for r in a b; do git -C \$r pull; done" 'for _ ; do git _ pull ; done'
+want_shape "an assignment" 'API_TOKEN=hunter2 curl x' '_ curl _'
+
+mkdir -p "$T/broken/maintainer/hooks" "$T/broken/skills/run-plan/scripts"
+cp "$SHELL_WRAP" "$T/broken/maintainer/hooks/"
+cp "$HOOKS"/../../skills/run-plan/scripts/secret_guard*.py "$T/broken/skills/run-plan/scripts/"
+printf '\n\ndef command_shape(command):\n    raise ValueError(command)\n' >> "$T/broken/skills/run-plan/scripts/secret_guard_shape.py"
+rm -rf "$TLH/secret-guard"
+out=$(guard env TL_RELAY_GUARD_MODE=log "$T/broken/maintainer/hooks/secret-guard-shell.py" "$(text 'echo ran')" 2>&1); rc=$?
+{ [ "$out" = ran ] && [ "$rc" -eq 0 ] && [ "$(jq -r .shape "$L")" = "…" ] && [ "$(jq -r .program "$L")" = echo ]; } \
+  && ok "a shape error keeps the command and the entry" || bad "shape error: rc=$rc out='$out'"
 
 guard "$SHELL_WRAP" "$(text "{ i=0; while [ \$i -lt 5000 ]; do printf '%0100d\\n' 0; i=\$((i+1)); done; echo > $T/survived; } 2>/dev/null | head -1")" >/dev/null 2>&1
 [ ! -e "$T/survived" ] && ok "a pipe to head ends the loop" || bad "a pipe to head let the loop run on"
@@ -264,6 +284,18 @@ for message in 'Sandbox: cat(76207) allow' '12 duplicate reports for Sandbox: ca
 done > "$T/events"
 out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" --since '2026-01-01 00:00:00' 2>&1)
 [ "$out" = "14 unparsed | cat | /work/app/.env" ] && ok "report counts folded duplicates" || bad "report duplicates: '$out'"
+printf '%s\n' '{"tag": "tlr-00000000000000aa", "program": "unparsed", "shape": "_ ; git fetch _"}' \
+  '{"tag": "tlr-00000000000000bb", "program": "unparsed", "shape": "for _ ; do git _ pull ; done"}' \
+  '{"tag": "tlr-00000000000000cc", "program": "unparsed"}' > "$L"
+for id in aa bb cc; do
+  jq -cn --arg m "$(printf 'Sandbox: ssh(7) allow file-read-data /work/id\ntlr-00000000000000%s' "$id")" '{eventMessage: $m}'
+done > "$T/events"
+shapes() { env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" --since '2026-01-01 00:00:00' "$@" 2>&1; }
+out=$(shapes --shapes)
+[ "$out" = "1 _ ; git fetch _ | ssh | /work/id${NL}1 for _ ; do git _ pull ; done | ssh | /work/id${NL}1 unparsed | ssh | /work/id" ] \
+  && ok "report splits a line by shape" || bad "report shapes: '$out'"
+out=$(shapes)
+[ "$out" = "3 unparsed | ssh | /work/id" ] && ok "report keeps programs by default" || bad "report default: '$out'"
 printf '#!/bin/sh\necho oops-from-log >&2\nexit 1\n' > "$T/fakebin/log"
 out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" 2>&1); rc=$?
 { [ "$rc" -ne 0 ] && has "$out" oops-from-log; } && ok "report prints the log show error" || bad "report error: rc=$rc out='$out'"
@@ -295,6 +327,19 @@ out=$(hook "$(payload Read file_path "$F/innocent.txt")")
 ln -s "$F/plain.txt" "$F/.env.linked"
 out=$(hook "$(payload Read file_path "$F/.env.linked")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies a .env name that links to a plain file" || bad "file hook env link: '$out'"
+mkdir -p "$T/lk1" "$T/lk2"
+printf 'MARKER_CERT\n' > "$T/lk1/cert.pem"
+ln -s "$T/lk1/cert.pem" "$T/lk1/.env"
+out=$(hook "$(payload Read file_path "$T/lk1/.env")")
+[ -z "$out" ] && ok "file hook allows a .env name that links to a cert.pem" || bad "file hook env to cert link: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $T/lk1/.env")" 2>&1)
+has "$out" MARKER_CERT && ok "the shell allows a .env name that links to a cert.pem" || bad "shell env to cert link: '$out'"
+printf 'MARKER_SRV\n' > "$T/lk2/server.key"
+ln -s "$T/lk2/server.key" "$T/lk2/cert.pem"
+out=$(hook "$(payload Read file_path "$T/lk2/cert.pem")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a cert.pem name that links to a key" || bad "file hook cert to key link: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $T/lk2/cert.pem")" 2>&1)
+! has "$out" MARKER_SRV && ok "the shell denies a cert.pem name that links to a key" || bad "shell cert to key link: '$out'"
 
 out=$(hook "$(payload Read file_path "$F/plain.txt")")
 [ -z "$out" ] && ok "file hook allows a plain file" || bad "file hook plain: '$out'"
@@ -302,6 +347,43 @@ out=$(hook "$(payload Read file_path "$F/.env.example")")
 [ -z "$out" ] && ok "file hook allows .env.example" || bad "file hook example: '$out'"
 out=$(hook "$(payload Read file_path "$F/.npmrc")")
 [ -z "$out" ] && ok "file hook allows a placeholder npmrc" || bad "file hook placeholder npmrc: '$out'"
+HEX=0123456789abcdef; HEX="$HEX$HEX$HEX$HEX"
+HP=$(cd "$H" && pwd -P)
+mkdir -p "$H/.codegraph" "$H/.claude/sessions"
+for key in "$H/.codegraph/daemon.key" "$H/.claude/sessions/123.$HEX.key" "$H/.claude/sessions/server.key"; do printf 'MARKER_TOOL\n' > "$key"; done
+for key in "$H/.codegraph/daemon.key" "$H/.claude/sessions/123.$HEX.key"; do
+  out=$(hook "$(payload Read file_path "$HP${key#"$H"}")" env HOME="$HP")
+  [ -z "$out" ] && ok "file hook allows ${key##*/}" || bad "file hook ${key##*/}: '$out'"
+  out=$(guard "$SHELL_WRAP" "$(text "cat $key")" 2>&1)
+  [ "$out" = MARKER_TOOL ] && ok "the shell reads ${key##*/}" || bad "shell ${key##*/}: '$out'"
+done
+out=$(hook "$(payload Read file_path "$H/.claude/sessions/server.key")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies another key in sessions" || bad "file hook server.key: '$out'"
+TP=$(cd "$T" && pwd -P)
+SK="sessions/123.$HEX.key"
+mkdir -p "$TP/lh" "$TP/sshreal/sessions" "$TP/h2"
+cp -R "$H/.codegraph" "$H/.claude" "$TP/lh/"
+ln -s "$TP/lh" "$TP/homelink"
+ln -s "$TP/lh/.codegraph" "$TP/cdlink"
+ln -s "$TP/lh/.claude/$SK" "$TP/lnk.key"
+printf 'MARKER_SSHLINK\n' > "$TP/sshreal/$SK"
+ln -s "$TP/sshreal" "$TP/h2/.ssh"
+tool_key() {
+  name=$1; home=$2; path=$3
+  out=$(hook "$(payload Read file_path "$path")" env HOME="$home")
+  [ -z "$out" ] && ok "file hook allows $name" || bad "file hook $name: '$out'"
+  out=$(guard env HOME="$home" "$SHELL_WRAP" "$(text "cat $path")" 2>&1)
+  [ "$out" = MARKER_TOOL ] && ok "the shell reads $name" || bad "shell $name: '$out'"
+}
+tool_key "codegraph key through a linked home" "$TP/homelink" "$TP/homelink/.codegraph/daemon.key"
+tool_key "codegraph key by real path under a linked home" "$TP/homelink" "$TP/lh/.codegraph/daemon.key"
+tool_key "codegraph key through a linked directory" "$TP/lh" "$TP/cdlink/daemon.key"
+tool_key "session key through a linked home" "$TP/homelink" "$TP/homelink/.claude/$SK"
+tool_key "session key through a link" "$TP/lh" "$TP/lnk.key"
+out=$(hook "$(payload Read file_path "$TP/h2/.ssh/$SK")" env HOME="$TP/h2")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a session-shaped name in a linked ssh directory" || bad "file hook linked ssh: '$out'"
+out=$(guard env HOME="$TP/h2" "$SHELL_WRAP" "$(text "cat $TP/h2/.ssh/$SK")" 2>&1)
+has "$out" MARKER_SSHLINK && bad "shell linked ssh: '$out'" || ok "the shell denies a session-shaped name in a linked ssh directory"
 out=$(hook "$(payload Read file_path "$T/lit/.npmrc")")
 { [ "$(decision "$out")" = deny ] && ! has "$out" MARKER_NPM; } && ok "file hook denies a literal-token npmrc" || bad "file hook literal npmrc: '$out'"
 

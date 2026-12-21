@@ -89,9 +89,10 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 | Protected names, any directory | `.env`, `.env.*`, `*.key`, `*.pem`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `.npmrc` |
 | Protected paths under the home directory | `.ssh`, `.aws`, `.netrc`, `.docker/config.json`, `.config/gh/hosts.yml` |
 | Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
-| Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub` |
+| Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
 | Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
+| Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. The guard does not protect these keys or the CodeGraph key: a model, an OpenCode task included, can read, change and commit them. |
 
 ### Turn it on
 
@@ -108,13 +109,15 @@ install:
 
 ### Log first
 
-Run one day in `log` mode, then run the report with `TL_RELAY_HOME` set.
+Run one day in `log` mode, then run the report with `TL_RELAY_HOME` set. Save the report each day, because macOS can drop the older sandbox log entries within a day or two.
 
 ```sh
 TL_RELAY_HOME=<home> /usr/bin/python3 maintainer/hooks/secret-guard-report.py
 ```
 
 The report covers the last 24 hours without `--since`; pass `--since 'YYYY-MM-DD HH:MM:SS'` to change that. Each report line is `<count> <program> | <process> | <path>`, for example `3 pnpm | node | /work/app/.env.integration`. `<program>` is the start of the command and leads to the `command` words. `<process>` is the program that opened the file. `<path>` is the file; add it to `opens` as a path or a glob. Three special values can appear. `unparsed` means the guard could not name the program. `unknown` means no recorded command matches. `file tool` marks a Claude file tool, with the tool name in the second column. An `exceptions` row does not help a `file tool` line; `not_secret` does, for a tracked file. `not_secret` does not help a `file tool` line for Grep: `log` mode records every Grep call, and `deny` mode always blocks Grep. A variable assignment before the command, as in `CI=1 pnpm test:integration`, voids a built-in exception, and the report leaves the assignment out of `<program>`. An operator row matches only when its `command` includes the assignment, as in `CI=1 pnpm test:integration`. Write the assignment in the row without quotes. The prefix `GH_TOKEN=$(gh auth token -u <account>)` keeps a built-in exception. Leave that prefix out of an operator row.
+
+Pass `--shapes` to see the shape of each command in place of `<program>`, for example `cd _ && git fetch _ | tail _`. Each `commands.jsonl` entry holds it as `shape`. A shape keeps a program name without its directory, plus subcommands, operators and shell keywords. A quoted or variable program name becomes `_`. The shape replaces every argument, option, assignment and path with `_`, and leaves out comments. One `_` can stand for several words in a row. `…` marks the point where the guard stopped, such as a heredoc, a command substitution or the 200-character limit. Use the shape to find the command, not as the `command` words of an `exceptions` row.
 
 `log` mode records and allows the reads that `deny` mode blocks. Three cases still fail. An invalid `secret-guard.json` stops each command, `sudo` does not start, and the wrapper refuses every command on Linux. Add `exceptions` and `not_secret` entries to `<home>/secret-guard.json` in an editor outside Claude Code. For example:
 

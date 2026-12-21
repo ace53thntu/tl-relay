@@ -7,7 +7,7 @@ DENIAL = re.compile(r"^(?:(\d+) duplicate reports? for )?Sandbox: (.+?)\(\d+\) a
 NONINTERACTIVE = "log run noninteractively"
 
 
-def programs_by_tag(tl_home):
+def programs_by_tag(tl_home, shapes):
     found = {}
     path = os.path.join(tl_home, "secret-guard", "commands.jsonl")
     try:
@@ -17,7 +17,10 @@ def programs_by_tag(tl_home):
                     entry = json.loads(line)
                 except ValueError:
                     continue
-                found[entry.get("tag")] = entry.get("program", "")
+                if shapes:
+                    found[entry.get("tag")] = entry.get("shape") or entry.get("program", "")
+                else:
+                    found[entry.get("tag")] = entry.get("program", "")
     except OSError:
         pass
     return found
@@ -41,6 +44,7 @@ def count_file_reads(tl_home, since, counts):
 def main():
     parser = argparse.ArgumentParser(prog="secret-guard-report")
     parser.add_argument("--since", default=(datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S"))
+    parser.add_argument("--shapes", action="store_true")
     args = parser.parse_args()
     tl_home = os.environ.get("TL_RELAY_HOME")
     if not tl_home:
@@ -51,7 +55,7 @@ def main():
     if result.returncode != 0:
         sys.stderr.write("secret-guard-report: log show failed\n" + result.stderr.decode("utf-8", "replace"))
         return 1
-    programs = programs_by_tag(tl_home)
+    programs = programs_by_tag(tl_home, args.shapes)
     counts = collections.Counter()
     for line in result.stdout.decode("utf-8", "replace").splitlines():
         try:
