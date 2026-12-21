@@ -314,6 +314,31 @@ for key in "$H/.codegraph/daemon.key" "$H/.claude/sessions/123.$HEX.key"; do
 done
 out=$(hook "$(payload Read file_path "$H/.claude/sessions/server.key")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies another key in sessions" || bad "file hook server.key: '$out'"
+TP=$(cd "$T" && pwd -P)
+SK="sessions/123.$HEX.key"
+mkdir -p "$TP/lh" "$TP/sshreal/sessions" "$TP/h2"
+cp -R "$H/.codegraph" "$H/.claude" "$TP/lh/"
+ln -s "$TP/lh" "$TP/homelink"
+ln -s "$TP/lh/.codegraph" "$TP/cdlink"
+ln -s "$TP/lh/.claude/$SK" "$TP/lnk.key"
+printf 'MARKER_SSHLINK\n' > "$TP/sshreal/$SK"
+ln -s "$TP/sshreal" "$TP/h2/.ssh"
+tool_key() {
+  name=$1; home=$2; path=$3
+  out=$(hook "$(payload Read file_path "$path")" env HOME="$home")
+  [ -z "$out" ] && ok "file hook allows $name" || bad "file hook $name: '$out'"
+  out=$(guard env HOME="$home" "$SHELL_WRAP" "$(text "cat $path")" 2>&1)
+  [ "$out" = MARKER_TOOL ] && ok "the shell reads $name" || bad "shell $name: '$out'"
+}
+tool_key "codegraph key through a linked home" "$TP/homelink" "$TP/homelink/.codegraph/daemon.key"
+tool_key "codegraph key by real path under a linked home" "$TP/homelink" "$TP/lh/.codegraph/daemon.key"
+tool_key "codegraph key through a linked directory" "$TP/lh" "$TP/cdlink/daemon.key"
+tool_key "session key through a linked home" "$TP/homelink" "$TP/homelink/.claude/$SK"
+tool_key "session key through a link" "$TP/lh" "$TP/lnk.key"
+out=$(hook "$(payload Read file_path "$TP/h2/.ssh/$SK")" env HOME="$TP/h2")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a session-shaped name in a linked ssh directory" || bad "file hook linked ssh: '$out'"
+out=$(guard env HOME="$TP/h2" "$SHELL_WRAP" "$(text "cat $TP/h2/.ssh/$SK")" 2>&1)
+has "$out" MARKER_SSHLINK && bad "shell linked ssh: '$out'" || ok "the shell denies a session-shaped name in a linked ssh directory"
 out=$(hook "$(payload Read file_path "$T/lit/.npmrc")")
 { [ "$(decision "$out")" = deny ] && ! has "$out" MARKER_NPM; } && ok "file hook denies a literal-token npmrc" || bad "file hook literal npmrc: '$out'"
 

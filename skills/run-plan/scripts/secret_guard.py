@@ -137,7 +137,7 @@ def is_protected(path: str, home: str) -> bool:
         for entry in PROTECTED_HOME_PATHS:
             if relative == entry or relative.startswith(entry + "/"):
                 return True
-    if re.fullmatch(SESSION_KEY, lowered):
+    if re.fullmatch(SESSION_KEY, lowered, re.DOTALL):
         return False
     name = lowered.rsplit("/", 1)[-1]
     if not _matches(name, PROTECTED_NAMES) or _matches(name, READABLE_NAMES):

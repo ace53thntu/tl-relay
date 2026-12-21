@@ -71,7 +71,7 @@ class ClassifyTest(unittest.TestCase):
 
     def test_tool_owned_keys_are_readable(self):
         for path in ("/home-dir/.codegraph/daemon.key", "/home-dir/.claude/sessions/123." + HEX + ".key",
-                     "/work/profile/sessions/9." + HEX + ".key"):
+                     "/work/profile/sessions/9." + HEX + ".key", "/work/new\nline/sessions/9." + HEX + ".key"):
             self.assertFalse(sg.is_protected(path, HOME), path)
 
     def test_other_keys_near_tool_owned_keys_stay_protected(self):
@@ -597,7 +597,8 @@ class ProfileTest(unittest.TestCase):
         self.assertIn("MARKER_CONFIG_SSH", self.run_in("/bin/cat", self.path("home/.ssh/config")).stdout)
 
     def test_profile_opens_tool_owned_keys_only(self):
-        for relative in ("home/.codegraph/daemon.key", "profile/sessions/123." + HEX + ".key"):
+        for relative in ("home/.codegraph/daemon.key", "profile/sessions/123." + HEX + ".key",
+                         "new\nline/sessions/123." + HEX + ".key"):
             self.assertIn("MARKER_TOOL", self.run_in("/bin/cat", self.put(relative, "MARKER_TOOL")).stdout, relative)
         for relative in ("other/.codegraph/daemon.key", "profile/sessions/server.key", "profile/sessions/123.abc.key",
                          "profile/sessions/123." + HEX + "0.key", "home/.ssh/sessions/123." + HEX + ".key"):

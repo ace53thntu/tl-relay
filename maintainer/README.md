@@ -92,7 +92,7 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 | Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
 | Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
-| Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. A model can read these keys and the CodeGraph key. |
+| Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. The guard does not protect these keys or the CodeGraph key: a model, an OpenCode task included, can read, change and commit them. |
 
 ### Turn it on
 

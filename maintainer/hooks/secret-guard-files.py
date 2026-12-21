@@ -45,6 +45,9 @@ def refusal(guard, path, home, settings):
 
     if not any(protected_by_location(spelling) for spelling in spellings):
         return None
+    if (guard._matches(os.path.basename(real).casefold(), guard.PROTECTED_NAMES)
+            and not guard.is_protected(real, guard.real_path(home)) and not any(inside(real, target) for target in targets)):
+        return None
     if os.path.basename(real).casefold() == ".npmrc" and guard.npmrc_is_safe(real):
         return None
     if os.path.basename(path).casefold() == ".npmrc" and guard.npmrc_is_safe(real) and not protected_by_location(real):
