@@ -129,7 +129,7 @@ Pass `--shapes` to see the shape of each command in place of `<program>`, for ex
 }
 ```
 
-Each `exceptions` row names command words and the files that command may open. Each `opens` entry is an absolute path or a glob; the guard does not expand `~`. Add a row such as `{"command": "npm i", "opens": ["*/.npmrc"]}` for `npm i`. The `not_secret` key is the repository name from the `origin` URL; each glob is relative to the repository root. `not_secret` covers files git tracks and the repository-root `.npmrc`. An untracked file, such as an ignored `.env.local`, stays denied; give it an `exceptions` row, which covers shell commands and not the file tools. A committed env file needs no `not_secret` entry unless an ignore rule matches it.
+Each `exceptions` row names command words and the files that command may open. Each `opens` entry is an absolute path or a glob; the guard does not expand `~`. Add a row such as `{"command": "npm i", "opens": ["*/.npmrc"]}` for `npm i`. The `not_secret` key is the repository name from the `origin` URL; each glob is relative to the repository root. `not_secret` covers files git tracks and the repository-root `.npmrc`. An untracked file, such as an ignored `.env.local`, stays denied; give it an `exceptions` row, which covers shell commands and not the file tools. A committed env file, `.env.keys` and names that match a key pattern aside, needs no `not_secret` entry unless an ignore rule matches it.
 
 Next, set `deny`, run the install, and restart each session.
 
@@ -178,7 +178,7 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | `not_secret` globs | A `*` also matches `/`; a `not_secret` glob does not follow links inside the project. |
 | Protected name linking to an ordinary file | The shell can read a protected name that links to an ordinary-named file. |
 | Protected file inside `node_modules` | A command can rename a protected file, such as `.env`, out of `node_modules` and read it. |
-| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. `git add` cannot add a new protected file, even when a tracked link points to it. |
+| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. `git add` cannot add a new protected file, even when a tracked link points to it, unless `git add -N` lists the file first. |
 | Chained install | In `deny` mode, the guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
 | A typo in `secret-guard.json` | The typo stops every guarded command and hook; repair the file in an editor outside Claude Code. |
 | Links in an unlistable directory | The guard cannot list the tree, so a link inside a protected home directory stays readable. |
