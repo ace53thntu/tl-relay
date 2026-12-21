@@ -284,6 +284,18 @@ for message in 'Sandbox: cat(76207) allow' '12 duplicate reports for Sandbox: ca
 done > "$T/events"
 out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" --since '2026-01-01 00:00:00' 2>&1)
 [ "$out" = "14 unparsed | cat | /work/app/.env" ] && ok "report counts folded duplicates" || bad "report duplicates: '$out'"
+printf '%s\n' '{"tag": "tlr-00000000000000aa", "program": "unparsed", "shape": "_ ; git fetch _"}' \
+  '{"tag": "tlr-00000000000000bb", "program": "unparsed", "shape": "for _ ; do git _ pull ; done"}' \
+  '{"tag": "tlr-00000000000000cc", "program": "unparsed"}' > "$L"
+for id in aa bb cc; do
+  jq -cn --arg m "$(printf 'Sandbox: ssh(7) allow file-read-data /work/id\ntlr-00000000000000%s' "$id")" '{eventMessage: $m}'
+done > "$T/events"
+shapes() { env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" --since '2026-01-01 00:00:00' "$@" 2>&1; }
+out=$(shapes --shapes)
+[ "$out" = "1 _ ; git fetch _ | ssh | /work/id${NL}1 for _ ; do git _ pull ; done | ssh | /work/id${NL}1 unparsed | ssh | /work/id" ] \
+  && ok "report splits a line by shape" || bad "report shapes: '$out'"
+out=$(shapes)
+[ "$out" = "3 unparsed | ssh | /work/id" ] && ok "report keeps programs by default" || bad "report default: '$out'"
 printf '#!/bin/sh\necho oops-from-log >&2\nexit 1\n' > "$T/fakebin/log"
 out=$(env TL_RELAY_HOME="$TLH" PATH="$T/fakebin:$PATH" /usr/bin/python3 "$REPORT" 2>&1); rc=$?
 { [ "$rc" -ne 0 ] && has "$out" oops-from-log; } && ok "report prints the log show error" || bad "report error: rc=$rc out='$out'"
