@@ -80,6 +80,10 @@ CASES = (
     ("X=/work\ncurl https://host", "_ ; curl _"),
     ("X=/work\r\ncurl hunter2", "_ ; curl _"),
     ("then\nls", "then ls"),
+    ("echo $$'it\\'s; hunter2 c'", "echo …"),
+    ("echo $${X:-a; hunter2 b}", "echo …"),
+    ("ls log.$$", "ls …"),
+    ("function f { echo a; }", "function …"),
     ("# hunter2", ""),
     ("", ""),
 )

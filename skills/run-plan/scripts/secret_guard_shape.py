@@ -7,7 +7,7 @@ PLAIN_PROGRAM = "(?:~?/)?(?:" + SEGMENT + "/)*" + SEGMENT
 PLAIN_WORD = r"[A-Za-z][A-Za-z0-9_-]*"
 MAX_SHAPE = 200
 CUT = "…"
-VARIABLE = r"\$(?:[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_])|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9?#@*!$-])"
+VARIABLE = r"\$(?:[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_])|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9?#@*!-])"
 SKIP = re.compile(r"(?:[ \t]|\r(?=\n)|\\\n)+")
 OPERATOR = re.compile(r"[;&|<>()]+")
 TOKEN_PREFIX = re.compile(r"GH_TOKEN=\$\(gh auth token -u [A-Za-z0-9][A-Za-z0-9-]*\)(?= )")
@@ -15,7 +15,7 @@ WORD = re.compile(r"(?:[^\s;&|<>()$`\\'\"]|'[^']*'|\"(?:[^\"$`\\]|\\.|" + VARIAB
                   re.DOTALL)
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 OPENERS = ("if", "then", "elif", "else", "do", "while", "until", "!", "{")
-STOP_WORDS = ("case", "[[")
+STOP_WORDS = ("case", "function", "[[")
 GIT_VALUE_OPTIONS = ("-C", "-c")
 NUMERIC_GLOB = re.compile(r"<[0-9]*-[0-9]*>")
 SUBSCRIPT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\[")

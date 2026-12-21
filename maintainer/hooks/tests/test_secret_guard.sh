@@ -327,6 +327,19 @@ out=$(hook "$(payload Read file_path "$F/innocent.txt")")
 ln -s "$F/plain.txt" "$F/.env.linked"
 out=$(hook "$(payload Read file_path "$F/.env.linked")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies a .env name that links to a plain file" || bad "file hook env link: '$out'"
+mkdir -p "$T/lk1" "$T/lk2"
+printf 'MARKER_CERT\n' > "$T/lk1/cert.pem"
+ln -s "$T/lk1/cert.pem" "$T/lk1/.env"
+out=$(hook "$(payload Read file_path "$T/lk1/.env")")
+[ -z "$out" ] && ok "file hook allows a .env name that links to a cert.pem" || bad "file hook env to cert link: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $T/lk1/.env")" 2>&1)
+has "$out" MARKER_CERT && ok "the shell allows a .env name that links to a cert.pem" || bad "shell env to cert link: '$out'"
+printf 'MARKER_SRV\n' > "$T/lk2/server.key"
+ln -s "$T/lk2/server.key" "$T/lk2/cert.pem"
+out=$(hook "$(payload Read file_path "$T/lk2/cert.pem")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a cert.pem name that links to a key" || bad "file hook cert to key link: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "cat $T/lk2/cert.pem")" 2>&1)
+! has "$out" MARKER_SRV && ok "the shell denies a cert.pem name that links to a key" || bad "shell cert to key link: '$out'"
 
 out=$(hook "$(payload Read file_path "$F/plain.txt")")
 [ -z "$out" ] && ok "file hook allows a plain file" || bad "file hook plain: '$out'"
