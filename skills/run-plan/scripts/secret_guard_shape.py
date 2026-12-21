@@ -17,12 +17,14 @@ ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 OPENERS = ("if", "then", "elif", "else", "do", "while", "until", "!", "{")
 STOP_WORDS = ("case", "[[")
 GIT_VALUE_OPTIONS = ("-C", "-c")
+NUMERIC_GLOB = re.compile(r"<[0-9]*-[0-9]*>")
+SUBSCRIPT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\[")
 
 
 def command_shape(command: str) -> str:
     parts = []
     index, size = 0, len(command)
-    at_command, tool, value_next, adjacent, full = True, "", False, False, False
+    at_command, tool, value_next, adjacent, full, comment = True, "", False, False, False, True
 
     def hide():
         if not parts or parts[-1] != "_":
@@ -34,19 +36,18 @@ def command_shape(command: str) -> str:
             break
         skipped = SKIP.match(command, index)
         if skipped:
-            index, adjacent = skipped.end(), False
+            if any(blank in skipped.group() for blank in " \t\r"):
+                adjacent, comment = False, True
+            index = skipped.end()
             continue
         char = command[index]
         if char == "\n":
             if not at_command or parts[-1:] == ["_"]:
                 parts.append(";")
-            index, at_command, tool, value_next, adjacent = index + 1, True, "", False, False
+            index, at_command, tool, value_next, adjacent, comment = index + 1, True, "", False, False, True
             continue
         if char == "#" and not adjacent:
-            before = command[:index]
-            while before.endswith("\\\n"):
-                before = before[:-2]
-            if before.endswith(")"):
+            if not comment:
                 parts.append(CUT)
                 break
             end = command.find("\n", index)
@@ -56,14 +57,17 @@ def command_shape(command: str) -> str:
         if operator:
             text = operator.group()
             split = text[-1] in "<>(" and command.startswith("\\\n", operator.end())
+            last_less = command.rfind("<", index, operator.end())
+            glob = last_less != -1 and NUMERIC_GLOB.match(command, last_less)
             group = "(" in text and bool(set(text) & set("<>")) and (text not in ("<(", ">(") or adjacent)
-            if ("<<" in text or "((" in text or ")(" in text or split or group
+            if ("<<" in text or "((" in text or ")(" in text or "()" in text or split or group or glob
                     or text[0] == "(" and (adjacent or not at_command or parts[-1:] == ["_"])):
                 parts.append(CUT)
                 break
             parts.append(text)
-            index, adjacent = operator.end(), False
-            at_command = text[-1] == "(" or text[-1] in ";&|" and not set(text) & set("<>")
+            separator = text[-1] in ";&|" and not set(text) & set("<>")
+            index, adjacent, comment = operator.end(), False, separator
+            at_command = text[-1] == "(" or separator
             tool, value_next = "", False
             continue
         word = at_command and TOKEN_PREFIX.match(command, index) or WORD.match(command, index)
@@ -73,6 +77,9 @@ def command_shape(command: str) -> str:
             break
         text = word.group()
         index, adjacent = word.end(), True
+        if SUBSCRIPT.match(text):
+            parts.append(CUT)
+            break
         if text in STOP_WORDS:
             parts += [text, CUT]
             break
@@ -96,7 +103,7 @@ def command_shape(command: str) -> str:
         else:
             at_command = False
             name = text.rsplit("/", 1)[-1]
-            if text == "}" or re.fullmatch(PLAIN_PROGRAM, text) and name[0] not in "-+":
+            if text == "}" or re.fullmatch(PLAIN_PROGRAM, text) and text[0] not in "-+" and name[0] not in "-+":
                 parts.append(name)
                 tool = name if name in SUBCOMMAND_TOOLS else ""
             else:

@@ -48,7 +48,23 @@ CASES = (
     ("mysql -u root \\ \r\n  -phunter2 db", "mysql _ ; _"),
     ("mysql -u root\n# c\n-phunter2 db", "mysql _ ; _"),
     ("mysql -u root;\t+hunter2 x", "mysql _ ; _"),
-    ("ls log<1-9>(foo|hunter2)", "ls _ < _ …"),
+    ("ls log<1-9>(foo|hunter2)", "ls _ …"),
+    ("mysql -u root \\ \n  -p/hunter2 db", "mysql _ ; _"),
+    ("mysql \\ \n -pabc/hunter2 x", "mysql _ ; _"),
+    ("curl \\ \n  -o/work/hunter2 x", "curl _ ; _"),
+    ("x \\ \n +x/hunter2", "x _ ; _"),
+    ("ls log<1-9>#x 'foo\nhunter2 b'", "ls _ …"),
+    ('ls <->#x "a\nhunter2 b"', "ls …"),
+    ('ls <1-9>#x "a\nhunter2 b"', "ls …"),
+    ("(ls)#x 'foo\nhunter2 b'", "( ls ) …"),
+    ("diff <(cat a)\\\n#x 'foo\nhunter2 b'", "diff <( cat _ ) …"),
+    ("declare X[1&hunter2 ]=v", "declare …"),
+    ("X[1&hunter2 ]=v a", "…"),
+    ("X[my|hunter2 k]=v", "…"),
+    ("ls; #hunter2", "ls ;"),
+    ("ls &#hunter2\npwd", "ls & pwd"),
+    ("[ -f x ] && ls", "_ && ls"),
+    ("() { echo a; }", "…"),
     ("ls >|(a|hunter2)", "ls …"),
     ("cat <>(hunter2)", "cat …"),
     ("ls a>(hunter2)", "ls _ …"),
@@ -87,6 +103,7 @@ class ShapeTest(unittest.TestCase):
 
     def test_large_input_ends_quickly(self):
         for command in ("x '" + "a" * 200000 + "'", 'x "' + "a" * 200000, "x " + "a" * 200000 + "`",
+                        "#\n" * 100000, "\\\n" * 100000 + "#", "X=1\n" * 60000,
                         "x " + "$a" * 50000, 'x "' + "$abcdef " * 5000 + '$(y)"', 'x "' + "$abcdef " * 5000):
             started = time.perf_counter()
             shape.command_shape(command)
