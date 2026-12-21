@@ -1,0 +1,2 @@
+expect: test-first
+Small bug in the shipment-tracker service: in src/eta/estimateArrival.ts at line 58, the code adds the carrier delay in minutes to a value that is in seconds, so every ETA comes out roughly sixty times too early. The fix is to multiply carrierDelayMinutes by 60 before adding it. The existing spec lives in src/eta/estimateArrival.spec.ts and only covers the zero-delay case. Please make that one-line change in the file and cover the non-zero delay so it stays fixed.
