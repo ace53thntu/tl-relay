@@ -86,12 +86,12 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 
 | Kind | Names or paths |
 |---|---|
-| Protected names, any directory | `.env`, `.env.*`, `*.key`, `*.pem`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `.npmrc` |
+| Protected names, any directory | `.env`, `.env.*`, `.env.keys`, `*.key`, `*.pem`, `*.p8`, `*.p12`, `*.jks`, `*.keystore`, `.npmrc` |
 | Protected paths under the home directory | `.ssh`, `.aws`, `.netrc`, `.docker/config.json`, `.config/gh/hosts.yml` |
 | Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
 | Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
 | Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
-| Readable committed env files | `.env` and `.env.*` files that the current commit holds and no ignore rule matches. A name that also matches a key pattern, such as `.env.pem`, stays protected. A model, an OpenCode task included, can read these files. |
+| Readable committed env files | `.env` and `.env.*` files that the current commit holds and no ignore rule matches. `.env.keys`, and a name that also matches a key pattern, such as `.env.pem`, stay protected. A model, an OpenCode task included, can read these files. |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
 | Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. The guard does not protect these keys or the CodeGraph key: a model, an OpenCode task included, can read, change and commit them. |
 
