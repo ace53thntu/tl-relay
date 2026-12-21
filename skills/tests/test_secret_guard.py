@@ -240,6 +240,25 @@ class RepoTest(unittest.TestCase):
             self.assertEqual(self.readable(), [])
         self.assertEqual({call.args[1] for call in run.call_args_list} & {"ls-tree", "check-ignore"}, set())
 
+    def test_committed_env_link_to_a_home_secret_stays_closed_behind_a_linked_home(self):
+        self.put(".aws/credentials")
+        os.symlink(".aws/credentials", os.path.join(self.root, ".env"))
+        self.commit(".env")
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        linked = os.path.join(outside.name, "home")
+        os.symlink(self.root, linked)
+        for home in (self.root, linked):
+            self.assertEqual(self.readable(home=home), [], home)
+
+    def test_ls_tree_runs_without_path_arguments(self):
+        self.put(".env.test")
+        self.commit(".env.test")
+        with mock.patch.object(sg, "_git", wraps=sg._git) as run:
+            self.assertEqual(self.readable(), [".env.test"])
+        trees = [call.args[1:] for call in run.call_args_list if call.args[1] == "ls-tree"]
+        self.assertEqual(trees, [("ls-tree", "-r", "-z", "--name-only", "HEAD")])
+
     def test_git_root(self):
         self.put("a/b/f.txt")
         self.assertEqual(sg.git_root(os.path.join(self.root, "a", "b")), self.root)

@@ -291,7 +291,7 @@ def committed_env(root: str, tracked: Sequence[str], home: str) -> Set[str]:
             paths.append(rel)
     if not paths:
         return set()
-    listed = _git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", *paths)
+    listed = _git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD")
     if listed.returncode != 0:
         return set()
     in_head = {os.fsdecode(item) for item in listed.stdout.split(b"\0") if item} & set(paths)
@@ -331,7 +331,7 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
                 if rel not in committed:
                     continue
             real = real_path(absolute)
-            if real != absolute and _is_secret(real, home):
+            if real != absolute and (_is_secret(real, home) or _is_secret(real, real_path(home))):
                 continue
             if targets is None:
                 targets = protected_link_targets(home)
