@@ -12,11 +12,6 @@ VALUE = r"""(?:[^\s;&|<>()$`\\'"\[]|\$(?=[A-Za-z_])|'[^']*'|"(?:[^"$`\\\[]|\$(?=
 ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=" + VALUE + BLANK + "+"
 CHANGE_DIRECTORY = "cd" + BLANK + "+" + VALUE + BLANK + "*&&" + BLANK + "*"
 WORD = r"[^\s;&|<>()]*"
-SEGMENT = r"[A-Za-z0-9_.+-]+"
-PLAIN_PROGRAM = "(?:~?/)?(?:" + SEGMENT + "/)*" + SEGMENT
-PLAIN_WORD = r"[A-Za-z][A-Za-z0-9_-]*"
-SUBCOMMAND_TOOLS = ("git", "gh", "npm", "pnpm", "yarn", "docker", "kubectl", "helm", "aws", "az", "terraform", "cargo",
-                    "go", "brew")
 UNPARSED = "unparsed"
 
 
@@ -59,6 +54,7 @@ def choose_shell(text):
 
 def program_name(command, permitted_prefix):
     import re
+    from secret_guard_shape import PLAIN_PROGRAM, PLAIN_WORD, SUBCOMMAND_TOOLS
 
     command = command.lstrip(" \t\n")
     prefix = permitted_prefix.match(command)
@@ -75,14 +71,23 @@ def program_name(command, permitted_prefix):
     return program
 
 
-def record(tl_home, tag, program, cwd):
+def safe_shape(command):
+    try:
+        from secret_guard_shape import command_shape
+
+        return command_shape(command)
+    except Exception:
+        return "…"
+
+
+def record(tl_home, tag, program, shape, cwd):
     import json
     from datetime import datetime
 
     directory = os.path.join(tl_home, "secret-guard")
     os.makedirs(directory, exist_ok=True)
     entry = {"time": datetime.now().astimezone().isoformat(timespec="seconds"), "tag": tag,
-             "program": program, "cwd": cwd}
+             "program": program, "shape": shape, "cwd": cwd}
     fd = os.open(os.path.join(directory, "commands.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
@@ -168,8 +173,9 @@ def run(argv):
         env["npm_config_userconfig"] = "/dev/null"
     if tag is not None:
         try:
-            program = program_name(text if command is None else command, secret_guard_commands.LEADING)
-            record(tl_home, tag, program, cwd)
+            logged_text = text if command is None else command
+            program = program_name(logged_text, secret_guard_commands.LEADING)
+            record(tl_home, tag, program, safe_shape(logged_text), cwd)
         except Exception as exc:
             warn("cannot write the log: " + exc.__class__.__name__)
     start(secret_guard.wrap(shell_command(text), profile), env)

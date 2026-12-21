@@ -130,7 +130,14 @@ logged() {
 
 want_program() {
   got=$(logged "$2")
-  [ "$got" = "$3" ] && ok "records $1" || bad "records $1: got '$got' want '$3'"
+  shape=$(jq -r .shape "$L" 2>/dev/null)
+  { [ "$got" = "$3" ] && [ "$shape" != null ] && ! has "$shape" hunter2; } && ok "records $1" || bad "records $1: got '$got' want '$3' shape '$shape'"
+}
+
+want_shape() {
+  logged "$2" >/dev/null
+  shape=$(jq -r .shape "$L" 2>/dev/null)
+  [ "$shape" = "$3" ] && ok "records the shape of $1" || bad "shape of $1: got '$shape' want '$3'"
 }
 
 NL='
@@ -183,6 +190,19 @@ want_program "the last segment of a parent path" '../tools/run.sh x' run.sh
 want_program "the last segment of a relative path" 'node_modules/.bin/jest x' jest
 want_program "the last segment of a home path" '~/bin/tool x' tool
 want_program "the last segment and the subcommand" '/usr/bin/git status' "git status"
+
+want_shape "a compound command" 'cd /work/app && git fetch origin | tail -3' 'cd _ && git fetch _ | tail _'
+want_shape "a loop after a comment" "# sync${NL}for r in a b; do git -C \$r pull; done" 'for _ ; do git _ pull ; done'
+want_shape "an assignment" 'API_TOKEN=hunter2 curl x' '_ curl _'
+
+mkdir -p "$T/broken/maintainer/hooks" "$T/broken/skills/run-plan/scripts"
+cp "$SHELL_WRAP" "$T/broken/maintainer/hooks/"
+cp "$HOOKS"/../../skills/run-plan/scripts/secret_guard*.py "$T/broken/skills/run-plan/scripts/"
+printf '\n\ndef command_shape(command):\n    raise ValueError(command)\n' >> "$T/broken/skills/run-plan/scripts/secret_guard_shape.py"
+rm -rf "$TLH/secret-guard"
+out=$(guard env TL_RELAY_GUARD_MODE=log "$T/broken/maintainer/hooks/secret-guard-shell.py" "$(text 'echo ran')" 2>&1); rc=$?
+{ [ "$out" = ran ] && [ "$rc" -eq 0 ] && [ "$(jq -r .shape "$L")" = "…" ] && [ "$(jq -r .program "$L")" = echo ]; } \
+  && ok "a shape error keeps the command and the entry" || bad "shape error: rc=$rc out='$out'"
 
 guard "$SHELL_WRAP" "$(text "{ i=0; while [ \$i -lt 5000 ]; do printf '%0100d\\n' 0; i=\$((i+1)); done; echo > $T/survived; } 2>/dev/null | head -1")" >/dev/null 2>&1
 [ ! -e "$T/survived" ] && ok "a pipe to head ends the loop" || bad "a pipe to head let the loop run on"
