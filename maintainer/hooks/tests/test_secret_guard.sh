@@ -433,6 +433,19 @@ seen=$(cat "$K/seen.txt" 2>/dev/null)
 ! has "$seen" MARKER_AWS && ok "git commit keeps the target of a tracked link closed" || bad "git commit link target: '$seen'"
 rm -rf "$K" "$H/.aws"
 
+K="$T/itarepo"
+mkdir -p "$K"
+git -C "$K" init -q
+printf 'plain\n' > "$K/a.txt"
+git -C "$K" add a.txt
+git -C "$K" -c user.name=t -c user.email=t@example.invalid commit -q -m init
+printf 'MARKER_ITA\n' > "$K/.env.local"
+guard "$SHELL_WRAP" "$(text "git -C $K add -N -f .env.local")" >/dev/null 2>&1
+guard "$SHELL_WRAP" "$(text "git -C $K add -f .env.local")" >/dev/null 2>&1
+out=$(guard "$SHELL_WRAP" "$(text "git -C $K show :.env.local")" 2>&1)
+! has "$out" MARKER_ITA && ok "git add keeps a file that git add -N listed closed" || bad "git add -N read: '$out'"
+rm -rf "$K"
+
 out=$(hook "$(payload Read file_path "$F/.env")" env TL_RELAY_GUARD_NO_TEMP=0)
 [ -z "$out" ] && ok "file hook allows a temporary file" || bad "file hook temp: '$out'"
 

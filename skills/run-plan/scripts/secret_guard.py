@@ -1,4 +1,4 @@
-import fnmatch, functools, os, re, subprocess, sys
+import fnmatch, functools, os, re, stat, subprocess, sys
 from typing import List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 REPO_GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -166,7 +166,9 @@ def npmrc_is_safe(path: str) -> bool:
 
 def _git(root: str, *args: str, stdin: Optional[bytes] = None) -> subprocess.CompletedProcess:
     env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
-    return subprocess.run(["git", "-C", root, *args], capture_output=True, env=env, input=stdin)
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    return subprocess.run(["git", "-C", root, "-c", "core.fsmonitor=false", *args], capture_output=True, env=env,
+                          input=stdin)
 
 
 def _git_toplevel(directory: str) -> Optional[str]:
@@ -276,6 +278,49 @@ def tracked_protected(root: str, home: str, settings: Settings) -> List[str]:
     globs = _not_secret_globs(root, settings)
     paths = ((rel, os.path.join(root, rel)) for rel in _tracked(root))
     return [path for rel, path in paths if _is_secret(path, home) and not _matches(rel, globs)]
+
+
+def _held_blobs(root: str) -> Optional[dict]:
+    held: dict = {}
+    staged = _git(root, "ls-files", "-s", "-z")
+    if staged.returncode != 0:
+        return None
+    for item in staged.stdout.split(b"\0"):
+        head, _, name = item.partition(b"\t")
+        fields = head.split()
+        if name and len(fields) == 3:
+            held.setdefault(name, set()).add(fields[1])
+    committed = _git(root, "ls-tree", "-r", "-z", "HEAD")
+    if committed.returncode == 0:
+        for item in committed.stdout.split(b"\0"):
+            head, _, name = item.partition(b"\t")
+            fields = head.split()
+            if name and len(fields) == 3:
+                held.setdefault(name, set()).add(fields[2])
+    return held
+
+
+def content_known(root: str, paths: Sequence[str]) -> List[str]:
+    regular = []
+    for path in paths:
+        try:
+            if "\n" not in path and stat.S_ISREG(os.lstat(path).st_mode):
+                regular.append(path)
+        except OSError:
+            pass
+    if not regular:
+        return []
+    held = _held_blobs(root)
+    if held is None:
+        return []
+    hashed = _git(root, "hash-object", "--no-filters", "--stdin-paths",
+                  stdin=b"".join(os.fsencode(path) + b"\n" for path in regular))
+    hashes = hashed.stdout.split()
+    if hashed.returncode != 0 or len(hashes) != len(regular):
+        return []
+    known = {path: digest for path, digest in zip(regular, hashes)}
+    return [path for path in paths
+            if path in known and known[path] in held.get(os.fsencode(os.path.relpath(path, root)), ())]
 
 
 def committed_env(root: str, tracked: Sequence[str], home: str) -> Set[str]:
