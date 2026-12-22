@@ -94,7 +94,6 @@ Stop and run the gate when any of these happens:
 - You trust an agent's success report.
 - You rely on a partial check.
 - You think "just this once".
-- You are tired and want the work over.
 - Your wording implies success and no verification has run. This is the catch-all.
 
 ## Excuses and answers
@@ -106,7 +105,6 @@ Stop and run the gate when any of these happens:
 | "Just this once" | The rule has no exceptions. |
 | "The linter passed" | A linter does not check compilation. Run the check that proves the claim. |
 | "The agent said success" | Check the result yourself. |
-| "I'm tired" | Tiredness does not excuse skipping the check. Run it before you claim anything. |
 | "A partial check is enough" | A partial check gives you no proof about the claim. |
 | "My words differ, so the rule does not apply" | The rule targets the intent behind a claim, whatever its wording. |
 
