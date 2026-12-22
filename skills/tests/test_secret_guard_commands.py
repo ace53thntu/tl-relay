@@ -210,6 +210,15 @@ class GrantTest(RepoCase):
         self.grant(f"git -C {self.repo} add -A")
         self.assertFalse(os.path.exists(marker))
 
+    def test_tracked_path_with_a_star_is_not_opened(self):
+        os.mkdir(os.path.join(self.repo, "*"))
+        for rel in (".env.*", "*/.env"):
+            with open(os.path.join(self.repo, rel), "w") as fh:
+                fh.write("MARKER_STAR\n")
+        git(self.repo, "add", "-A", "-f")
+        git(self.repo, "commit", "-q", "-m", "star")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked, False))
+
     def test_tracked_files_come_from_the_cd_path(self):
         self.assertEqual(self.grant(f"cd {self.repo} && git add -A"), sc.Grant(self.tracked, False))
         self.assertEqual(self.grant("git add -A", cwd=self.repo), sc.Grant(self.tracked, False))

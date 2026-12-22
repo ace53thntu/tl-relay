@@ -457,7 +457,7 @@ def _tracked_in(root: Optional[str], home: str, settings: Settings) -> Tuple[str
         return ()
     try:
         paths = secret_guard.tracked_protected(root, home, settings)
-        kept = [path for path in paths if secret_guard.real_path(path) == path]
+        kept = [path for path in paths if secret_guard.real_path(path) == path and "*" not in path]
         return tuple(secret_guard.content_known(root, kept))
     except GuardError:
         return ()
