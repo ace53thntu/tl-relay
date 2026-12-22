@@ -136,9 +136,95 @@ class GrantTest(RepoCase):
         os.symlink(outside.name, os.path.join(self.repo, "conf"))
         self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked, False))
 
-    def test_deleted_tracked_file_keeps_its_grant(self):
+    def test_deleted_tracked_file_opens_nothing(self):
         os.unlink(os.path.join(self.repo, ".env"))
-        self.assertEqual(self.grant(f"git -C {self.repo} checkout ."), sc.Grant(self.tracked, False))
+        self.assertEqual(self.grant(f"git -C {self.repo} checkout ."), sc.Grant(self.tracked[1:], False))
+
+    def test_index_entry_without_the_file_content_is_not_opened(self):
+        for name in (".env.local", ".env.cache"):
+            with open(os.path.join(self.repo, name), "w") as fh:
+                fh.write("MARKER_LOCAL\n")
+        git(self.repo, "add", "-N", "-f", ".env.local")
+        empty = sg._git(self.repo, "hash-object", "-w", "--stdin", stdin=b"").stdout.decode().strip()
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{empty},.env.cache")
+        self.assertEqual(self.grant(f"git -C {self.repo} add .env.local"), sc.Grant(self.tracked, False))
+        git(self.repo, "rm", "-q", "--cached", ".env.local")
+        git(self.repo, "commit", "-q", "-m", "cache")
+        self.assertEqual(self.grant(f"git -C {self.repo} add .env.cache"), sc.Grant(self.tracked, False))
+
+    def test_path_ending_in_carriage_return_is_not_opened(self):
+        for name, text in ((".env.x", "MARKER_PLAIN\n"), (".env.x\r", "MARKER_CR\n")):
+            with open(os.path.join(self.repo, name), "w") as fh:
+                fh.write(text)
+        git(self.repo, "add", "-f", ".env.x")
+        blob = sg._git(self.repo, "hash-object", "-w", ".env.x").stdout.decode().strip()
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},.env.x\r")
+        git(self.repo, "commit", "-q", "-m", "cr")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked + (self.repo + "/.env.x",), False))
+
+    def test_file_matching_head_opens_when_the_index_differs(self):
+        other = sg._git(self.repo, "hash-object", "-w", "--stdin", stdin=b"other\n").stdout.decode().strip()
+        git(self.repo, "update-index", "--cacheinfo", f"100644,{other},.env")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked, False))
+
+    def test_edited_tracked_file_opens_once_staged(self):
+        with open(os.path.join(self.repo, ".env.stage"), "w") as fh:
+            fh.write("MARKER_EDIT\n")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked[:1], False))
+        git(self.repo, "add", "-f", ".env.stage")
+        self.assertEqual(self.grant(f"git -C {self.repo} commit -m x"), sc.Grant(self.tracked, False))
+
+    def test_content_check_runs_no_clean_filter(self):
+        marker = os.path.join(self.repo, "filter-ran")
+        git(self.repo, "config", "filter.mark.clean", f"touch {marker}; cat")
+        with open(os.path.join(self.repo, ".gitattributes"), "w") as fh:
+            fh.write(".env* filter=mark\n")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked, False))
+        self.assertFalse(os.path.exists(marker))
+
+    def test_guard_git_calls_run_no_fsmonitor(self):
+        marker = os.path.join(self.repo, "fsmonitor-ran")
+        script = os.path.join(self.repo, "fsmonitor.sh")
+        with open(script, "w") as fh:
+            fh.write(f"#!/bin/sh\ntouch {marker}\n")
+        os.chmod(script, 0o755)
+        git(self.repo, "config", "core.fsmonitor", script)
+        self.grant(f"git -C {self.repo} add -A")
+        self.assertFalse(os.path.exists(marker))
+
+    def test_guard_git_calls_run_no_lazy_fetch(self):
+        marker = os.path.join(self.repo, "fetch-ran")
+        script = os.path.join(self.repo, "fake-ssh")
+        with open(script, "w") as fh:
+            fh.write(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+        os.chmod(script, 0o755)
+        tree = sg._git(self.repo, "rev-parse", "HEAD^{tree}").stdout.decode().strip()
+        for key, value in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"),
+                           ("remote.origin.url", "git@example.invalid:x/app.git"),
+                           ("remote.origin.promisor", "true"), ("core.sshCommand", script),
+                           ("protocol.ssh.allow", "always")):
+            git(self.repo, "config", key, value)
+        os.unlink(os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:]))
+        self.grant(f"git -C {self.repo} add -A")
+        self.assertFalse(os.path.exists(marker))
+        run = subprocess.run
+
+        def old_git(argv, **kwargs):
+            kwargs.get("env", {}).pop("GIT_NO_LAZY_FETCH", None)
+            return run(argv, **kwargs)
+
+        with mock.patch.object(sg.subprocess, "run", old_git):
+            self.grant(f"git -C {self.repo} add -A")
+        self.assertFalse(os.path.exists(marker))
+
+    def test_tracked_path_with_a_star_is_not_opened(self):
+        os.mkdir(os.path.join(self.repo, "*"))
+        for rel in (".env.*", "*/.env"):
+            with open(os.path.join(self.repo, rel), "w") as fh:
+                fh.write("MARKER_STAR\n")
+        git(self.repo, "add", "-A", "-f")
+        git(self.repo, "commit", "-q", "-m", "star")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked, False))
 
     def test_tracked_files_come_from_the_cd_path(self):
         self.assertEqual(self.grant(f"cd {self.repo} && git add -A"), sc.Grant(self.tracked, False))

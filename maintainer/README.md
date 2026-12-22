@@ -139,10 +139,10 @@ Next, set `deny`, run the install, and restart each session.
 |---|---|
 | `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every `.npmrc` file on the machine |
 | `git fetch`, `git pull`, `git push`, `git clone`, `git ls-remote` | `~/.ssh` and `~/.config/gh/hosts.yml` |
-| `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks. A tracked link, or a path behind a linked directory, opens nothing. |
+| `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks, when the file holds the content that the index or the last commit holds for it. A tracked link, a path behind a linked directory and a path that holds `*` open nothing. |
 | The `gh` subcommands that work with GitHub, such as `pr`, `issue`, `repo`, `run`, `api` and `release`, plus `gh auth status` | `~/.config/gh/hosts.yml` |
 | `rm`, `git clean` | Deletion of protected files, with no read access |
-| `git worktree remove` | Deletion of protected files, and read access to the protected files that the removed worktree tracks, links excluded |
+| `git worktree remove` | Deletion of protected files, and read access to the protected files that the removed worktree tracks, under the rules of the `git add` row |
 
 - An exception applies to one simple command. A pipe, `;`, `&&`, a redirect, a command substitution or an unquoted newline voids it. A `$`, a backtick or a backslash anywhere in the command also voids it, even inside quotes. A leading `cd <path> &&`, a trailing `2>&1` and the prefix `GH_TOKEN=$(gh auth token -u <account>)` are permitted.
 - `gh auth status` is the only `gh auth` command with an exception; `--show-token` or `-t` voids it. `gh auth login`, `switch`, `refresh`, `logout`, `setup-git` and `token` have no exception. `gh alias`, `extension`, `config`, `completion` and `copilot` have no exception.
@@ -165,7 +165,7 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | Another program's sandbox | The wrapper exits 71 inside another program's sandbox, and the command does not run. The file hook keeps working there. It also works when `DEVELOPER_DIR` names a missing directory. |
 | Missing tl-relay checkout | When the checkout is missing, for example on an unmounted volume, each shell command exits 127 and does not run. No hook runs, so Claude Code lets Read, Edit, Write, NotebookEdit and Grep open protected files. Mount the volume before starting Claude Code. `Read` deny rules under `permissions.deny` in `settings.json` do not depend on the checkout. |
 | Writes in the shell | The shell guard stops reads, deletes, renames and hard links of a protected file. It does not stop a write, so a command can overwrite or append to `.env`. `rm` and `git clean` can delete a protected file. |
-| Moved parent directory | A command can move the parent directory of a protected file into a temporary directory. The file is then readable. |
+| Moved parent directory | A command can move the parent directory of a protected file into a temporary directory. During a git command with an exception, a hook can also swap a parent directory inside the repository. The file is then readable. |
 | Content committed to git | The guard does not protect content committed to git; treat a committed secret as exposed. |
 | Local edits to a committed env file | The guard leaves the whole file readable, uncommitted values included. Keep local secrets in a file git ignores. |
 | Ignore rules | The guard reads the ignore rules in the working tree, so an edit to `.gitignore` changes what it protects. A global ignore file counts too. A commit that adds the file's name also opens it once no rule matches. |
@@ -178,7 +178,8 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | `not_secret` globs | A `*` also matches `/`; a `not_secret` glob does not follow links inside the project. |
 | Protected name linking to an ordinary file | The shell can read a protected name that links to an ordinary-named file. |
 | Protected file inside `node_modules` | A command can rename a protected file, such as `.env`, out of `node_modules` and read it. |
-| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. `git add` cannot add a new protected file, even when a tracked link points to it, unless `git add -N` lists the file first. |
+| Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. `git add` cannot add a new protected file, even when a tracked link points to it or `git add -N` lists it. |
+| Edited protected files that git tracks | Git commands cannot read a tracked protected file whose content neither the index nor the last commit holds. That covers an edited key file, a key file in a merge or rebase conflict, a key file that a line-ending rule, a clean filter or LFS changes, and a stat-dirty file in such a repository. `git add`, `git stash`, `git switch`, `git checkout`, `git merge --abort` or `git rebase --abort` then stops with `Operation not permitted` or a fatal error; finish that step outside Claude Code. A readable committed env file is not affected. Whether a git command opens a file also shows whether its content matches a blob that git holds. |
 | Chained install | In `deny` mode, the guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
 | A typo in `secret-guard.json` | The typo stops every guarded command and hook; repair the file in an editor outside Claude Code. |
 | Links in an unlistable directory | The guard cannot list the tree, so a link inside a protected home directory stays readable. |
