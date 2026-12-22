@@ -14,8 +14,6 @@ N = (f"{HOME}/.npmrc", "*/.npmrc")
 S = (f"{HOME}/.ssh/*",)
 G = (f"{HOME}/.config/gh/hosts.yml",)
 NONE = sc.Grant((), False)
-_VERSION = re.search(r"(\d+)\.(\d+)", subprocess.run(["git", "--version"], capture_output=True, text=True).stdout)
-GIT_VERSION = (int(_VERSION.group(1)), int(_VERSION.group(2))) if _VERSION else (0, 0)
 
 
 def claude_text(command):
@@ -194,7 +192,6 @@ class GrantTest(RepoCase):
         self.grant(f"git -C {self.repo} add -A")
         self.assertFalse(os.path.exists(marker))
 
-    @unittest.skipIf(GIT_VERSION < (2, 44), "older git ignores GIT_NO_LAZY_FETCH")
     def test_guard_git_calls_run_no_lazy_fetch(self):
         marker = os.path.join(self.repo, "fetch-ran")
         script = os.path.join(self.repo, "fake-ssh")
@@ -204,10 +201,20 @@ class GrantTest(RepoCase):
         tree = sg._git(self.repo, "rev-parse", "HEAD^{tree}").stdout.decode().strip()
         for key, value in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"),
                            ("remote.origin.url", "git@example.invalid:x/app.git"),
-                           ("remote.origin.promisor", "true"), ("core.sshCommand", script)):
+                           ("remote.origin.promisor", "true"), ("core.sshCommand", script),
+                           ("protocol.ssh.allow", "always")):
             git(self.repo, "config", key, value)
         os.unlink(os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:]))
         self.grant(f"git -C {self.repo} add -A")
+        self.assertFalse(os.path.exists(marker))
+        run = subprocess.run
+
+        def old_git(argv, **kwargs):
+            kwargs.get("env", {}).pop("GIT_NO_LAZY_FETCH", None)
+            return run(argv, **kwargs)
+
+        with mock.patch.object(sg.subprocess, "run", old_git):
+            self.grant(f"git -C {self.repo} add -A")
         self.assertFalse(os.path.exists(marker))
 
     def test_tracked_path_with_a_star_is_not_opened(self):

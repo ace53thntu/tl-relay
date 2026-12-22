@@ -167,8 +167,10 @@ def npmrc_is_safe(path: str) -> bool:
 def _git(root: str, *args: str, stdin: Optional[bytes] = None) -> subprocess.CompletedProcess:
     env = {key: value for key, value in os.environ.items() if key not in REPO_GIT_VARS}
     env["GIT_NO_LAZY_FETCH"] = "1"
-    return subprocess.run(["git", "-C", root, "-c", "core.fsmonitor=false", *args], capture_output=True, env=env,
-                          input=stdin)
+    # protocol.allow yields to a repository's protocol.<name>.allow; an empty GIT_ALLOW_PROTOCOL does not.
+    env["GIT_ALLOW_PROTOCOL"] = ""
+    return subprocess.run(["git", "-C", root, "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", *args],
+                          capture_output=True, env=env, input=stdin)
 
 
 def _git_toplevel(directory: str) -> Optional[str]:
