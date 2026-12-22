@@ -1,4 +1,4 @@
-import importlib.util, json, os, pathlib, re, shlex, subprocess, sys, tempfile, tracemalloc, unittest
+import importlib.util, json, os, pathlib, shlex, subprocess, sys, tempfile, tracemalloc, unittest
 from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts"
