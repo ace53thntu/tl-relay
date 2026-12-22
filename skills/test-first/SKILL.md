@@ -15,7 +15,7 @@ A claim that you kept to the intent never excuses a skipped step. Skipping any s
 No production code exists until a failing test asks for it.
 ```
 
-If code exists before its test:
+If you wrote production code in this task before its test:
 
 1. Delete it, and keep no copy to refer back to.
 2. Write the failing test without opening or adapting the deleted code.
@@ -99,7 +99,7 @@ Check three things:
 - The failure message is the one you expected.
 - A missing feature causes the failure, not a typo.
 
-A passing test covers behavior that already exists, so fix the test. An erroring test needs its error fixed. Rerun until it fails the right way.
+A passing test covers behavior that already exists. Keep production code that was in the repository before this task started. Fix the test, or report that the behavior already exists. An erroring test needs its error fixed. Rerun until it fails the right way.
 
 ### GREEN: the simplest passing code
 
@@ -280,12 +280,11 @@ Whatever the excuse, only the test-first order gives you a failure you observed.
 
 ## Red flags: stop and start over
 
-When any of these is true, delete the code and restart with TDD.
+When any of these is true, delete the production code you wrote in this task and restart with TDD.
 
 The order of events shows it:
 - Code was written before its test.
 - A test was written after the implementation.
-- A new test was green on its first run.
 - You cannot say why a test failed.
 
 You catch yourself thinking it:
