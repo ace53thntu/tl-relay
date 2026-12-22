@@ -280,7 +280,7 @@ def tracked_protected(root: str, home: str, settings: Settings) -> List[str]:
     return [path for rel, path in paths if _is_secret(path, home) and not _matches(rel, globs)]
 
 
-def _held_blobs(root: str) -> Optional[dict]:
+def _held_blobs(root: str, wanted: Set[bytes]) -> Optional[dict]:
     held: dict = {}
     staged = _git(root, "ls-files", "-s", "-z")
     if staged.returncode != 0:
@@ -288,14 +288,14 @@ def _held_blobs(root: str) -> Optional[dict]:
     for item in staged.stdout.split(b"\0"):
         head, _, name = item.partition(b"\t")
         fields = head.split()
-        if name and len(fields) == 3:
+        if name in wanted and len(fields) == 3:
             held.setdefault(name, set()).add(fields[1])
     committed = _git(root, "ls-tree", "-r", "-z", "HEAD")
     if committed.returncode == 0:
         for item in committed.stdout.split(b"\0"):
             head, _, name = item.partition(b"\t")
             fields = head.split()
-            if name and len(fields) == 3:
+            if name in wanted and len(fields) == 3:
                 held.setdefault(name, set()).add(fields[2])
     return held
 
@@ -304,13 +304,13 @@ def content_known(root: str, paths: Sequence[str]) -> List[str]:
     regular = []
     for path in paths:
         try:
-            if "\n" not in path and stat.S_ISREG(os.lstat(path).st_mode):
+            if "\n" not in path and "\r" not in path and stat.S_ISREG(os.lstat(path).st_mode):
                 regular.append(path)
         except OSError:
             pass
     if not regular:
         return []
-    held = _held_blobs(root)
+    held = _held_blobs(root, {os.fsencode(os.path.relpath(path, root)) for path in regular})
     if held is None:
         return []
     hashed = _git(root, "hash-object", "--no-filters", "--stdin-paths",

@@ -154,6 +154,21 @@ class GrantTest(RepoCase):
         git(self.repo, "commit", "-q", "-m", "cache")
         self.assertEqual(self.grant(f"git -C {self.repo} add .env.cache"), sc.Grant(self.tracked, False))
 
+    def test_path_ending_in_carriage_return_is_not_opened(self):
+        for name, text in ((".env.x", "MARKER_PLAIN\n"), (".env.x\r", "MARKER_CR\n")):
+            with open(os.path.join(self.repo, name), "w") as fh:
+                fh.write(text)
+        git(self.repo, "add", "-f", ".env.x")
+        blob = sg._git(self.repo, "hash-object", "-w", ".env.x").stdout.decode().strip()
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},.env.x\r")
+        git(self.repo, "commit", "-q", "-m", "cr")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked + (self.repo + "/.env.x",), False))
+
+    def test_file_matching_head_opens_when_the_index_differs(self):
+        other = sg._git(self.repo, "hash-object", "-w", "--stdin", stdin=b"other\n").stdout.decode().strip()
+        git(self.repo, "update-index", "--cacheinfo", f"100644,{other},.env")
+        self.assertEqual(self.grant(f"git -C {self.repo} add -A"), sc.Grant(self.tracked, False))
+
     def test_edited_tracked_file_opens_once_staged(self):
         with open(os.path.join(self.repo, ".env.stage"), "w") as fh:
             fh.write("MARKER_EDIT\n")
