@@ -11,6 +11,17 @@ Before any code changes, you establish why the defect happens. A patch that hide
 
 Skipping any single step counts as skipping the process, even when the shortcut seems to honour its purpose.
 
+## Restore service first
+
+Check two facts before stage 1:
+
+- The defect is harming users or data right now.
+- A known-good state exists, you are allowed to restore it, and restoring it loses no data. Examples: the previous release, a flag switched off, the last working config.
+
+When both hold, restore that state now. Save the failing logs first if that takes seconds. Then start stage 1 on the broken version, outside production.
+
+Restoring changes no code and claims no cause, so it is not a fix. The defect stays open until stage 4 is done. Any new code is a fix, even a guard, a default value or a longer timeout. It waits for stage 1.
+
 ## Scope
 
 Load the skill for any behaviour that surprises you. That covers broken builds, failing tests, faults between integrated components, slow paths and production incidents.
@@ -174,11 +185,7 @@ These remarks from your human partner send you back to stage 1.
 
 | Excuse | Fact |
 |--------|------|
-| "Too trivial to need a process." | On a simple bug the stages take minutes, and there is still a cause to find. |
-| "No time; this is an emergency." | Guess-and-check burns more incident minutes than a systematic search. |
 | "Quick try now, a proper look afterwards." | The first fix becomes the template for the next ones, so a bad start compounds. |
 | "Tests can come once it works." | A fix without a test regresses unnoticed. Only a test that failed first proves this fix. |
-| "Doing three fixes together is faster." | Two changes in one run: a pass cannot tell you which one fixed it, and the other may add a bug. |
 | "The reference is huge; I'll take the gist." | Skimmed patterns ship with the skipped parts broken. |
 | "I already see what's wrong." | What you see is the symptom. The cause stays unconfirmed until evidence shows it. |
-| "One more try." (after 2 or more failures) | A third failure is evidence against the design. The next move is the architecture review, not fix four. |
