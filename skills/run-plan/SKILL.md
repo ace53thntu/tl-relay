@@ -33,6 +33,14 @@ You, the controller, write the exact context it needs and nothing beyond.
 | Every task complete | The run ends normally |
 | Anything else | Keep going |
 
+Conditions 1 and 2 judge what a step does, not what it is about. A plan task meets neither when all three facts hold:
+
+- The plan the operator approved names the change.
+- The result is commits on the plan's branch, so git can revert it.
+- No step touches a live or shared system, a credential, or data that nobody can recreate.
+
+An access check in code, or the deletion of tracked files, therefore runs as planned. When a fact fails, judge the step by conditions 1 and 2.
+
 Condition 1 exempts `git -C <worktree> reset --hard <BASE>` followed by `git -C <worktree> clean -fd` on the OpenCode path, at two moments: before attempt 2 and on fallback to Sonnet. `BASE` is the task's own start commit.
 When a plan ends, run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>` before reporting: the normal finish, the cap and an operator-ended run. A task's attempt 2 and fallback run it with `--task <N>`. `final-review.md` Finish step 4 and `fix-loop.md` Rules give the exit rules for the finish and the cap. On an operator-ended run's exit 4, write `OpenCode cleanup failed: <ids>` with the ids of its `cannot delete <id>:` stderr lines, when it has any. Quote cleanup's stderr to the operator. In that run, on any other non-zero exit, quote its exit code and stderr to the operator. On exit 7, also write `OpenCode cleanup failed: <ids>` with the ids of its `cannot delete <id>:` and `kept <id>:` stderr lines, when it has any. In that run, after any exit, report the ids of every `OpenCode cleanup failed:` ledger line to the operator, each once. Leave out ids with a later `OpenCode session deleted:` line.
 Stops 1, 2, 3, 5, 6 and 7 that wait for the operator and then continue do not clean up.
@@ -350,12 +358,7 @@ The routing section governs every model choice.
 
 | Excuse | Fact |
 |---|---|
-| "Close enough on scope." | Accepting it ships a task with an unmet or unrequested change. Fix it, or stop at the cap and report. |
-| "Dispatching is slower than fixing it myself." | The fix lands unreviewed, and its edits crowd your context for every later task. Resume the implementer. |
-| "One more round and it converges." | Rounds past the cap did not converge, and each costs a full fix plus a review. Stop, report what is open, wait. |
 | "The reviewer will always come up with more." | A later round sees only its own range and reports only what is new there. A finding on untouched code becomes a ledger line; the loop stays shut. |
-| "That finding is plainly wrong, so it can go." | A finding dropped with no ledger line is a decision nobody can audit, and that is forbidden. Rule on it and record the ruling. |
-| "Small fix; skip the re-review." | Regressions arrive through fixes nobody reviewed. Close each round with a `review-change` round. |
 | "All this reviewing just costs time." | Remove it and the loop turns out changes nobody verified. Review is what halts the loop and corrects its course, outside the design-doc lane. |
 | "The ledger is bookkeeping overhead." | Skip it and compaction erases your progress; the recorded result was finished tasks sent out twice. |
 | "The idle implementer costs nothing, and it may help later." | Nothing resumes it once its task is complete: the final fix wave dispatches a fresh fixer. It stays in the operator's task panel until stopped. |
