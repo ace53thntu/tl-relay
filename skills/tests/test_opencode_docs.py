@@ -483,11 +483,11 @@ class PlanMarkingTest(unittest.TestCase):
         lane = t[t.index("## Knowledge lane"):t.index("## Plan gate")]
         self.assertIn("Pages that must change together share one task", lane)
         self.assertIn("A task that also changes code or tests takes the code lane.", lane)
-        excuses = t[t.index("## Excuses and answers"):]
-        for rule in ("Sonnet is safer", "so skip the gate.", "The rest keep their marks."):
-            self.assertIn(rule, excuses)
-        self.assertEqual(excuses.count("No `opencode` mark"), 1)
-        self.assertNotIn("The rest stay on Sonnet.", excuses)
+        exceptions = t[t.index("## Exceptions"):]
+        for rule in ("Each case below overrides the sections above.",
+                     "The plan gate reports no finding on a mark the operator chose.",
+                     "does not mention the gate, so it is no skip.", "no plan holds it"):
+            self.assertIn(rule, exceptions)
         self.assertIn("every fact sheet, in full, in the `--context-file`", lane)
         run_plan = (SKILLS / "run-plan/SKILL.md").read_text()
         self.assertIn("The task's `**Implementer:**` mark picks the implementer", run_plan)
