@@ -15,7 +15,6 @@ set -u
 
 payload=$(cat)
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
-cwd=$(printf '%s' "$payload" | jq -r '.cwd // ""' 2>/dev/null)
 
 [ -n "$cmd" ] || exit 0
 
@@ -51,25 +50,6 @@ home_re=$(printf '%s' "${HOME:-/nonexistent}" | sed 's|/*$||' | sed 's/[][\\.^$*
 [ -n "$home_re" ] || home_re='/'
 if printf '%s\n' "$cmd" | grep -qE '(cat|head|tail|less|more|bat|nl|od|xxd|strings|awk|sed|python3?|node|ruby|perl)[^;&|]*(~|\$HOME|\$\{HOME\}|'"$home_re"')/\.(zshrc|zshenv|zprofile|bashrc|bash_profile|profile|netrc|npmrc)([^A-Za-z0-9_.-]|$)'; then
   deny "File do chua credential cua may. Can biet mot muc cu the thi grep dung dong do, dung do ca file."
-fi
-
-# 5. `cd <dir> && <lenh doc file>`. Claude Code KHONG theo doi cd — ke ca khi
-#    <dir> da la absolute — nen moi path tuong doi phia sau deu khong xac dinh
-#    duoc. Co bat ky Read() deny rule nao la bo kiem tra fail-closed va DUNG LAI
-#    HOI NGUOI DUNG, o moi che do. Deny tai day kem thu muc da resolve san, de
-#    model tu viet lai thay vi cat ngang phien lam viec.
-#    Khong noi long gi: lenh viet lai van di qua du bo kiem tra deny nhu cu.
-READERS='grep|rg|cat|head|tail|sed|awk|nl|wc|diff|less|more|bat|find|ls|jq|fd|sort|comm|git[[:space:]]+(diff|log|show|grep|blame|ls-files)'
-if printf '%s\n' "$cmd" | grep -qE '^[[:space:]]*cd[[:space:]]' \
-   && printf '%s\n' "$cmd" | grep -qE "(^|[;&|]|&&|\|\||\n)[[:space:]]*($READERS)[[:space:]]"; then
-  dir=$(printf '%s\n' "$cmd" | head -1 \
-        | sed -E 's/^[[:space:]]*cd[[:space:]]+//; s/[[:space:]]*(&&|;).*//; s/2>[^[:space:]]*//g; s/[[:space:]]*$//' \
-        | tr -d "\"'")
-  case "$dir" in
-    /*) abs="$dir" ;;
-    *)  abs="$cwd/$dir" ;;
-  esac
-  deny "Claude Code khong theo doi cd, nen path tuong doi sau cd khong kiem tra duoc voi Read() deny rule va no phai dung lai hoi nguoi dung. Bo cd, dung absolute path. Thu muc do la: $abs"
 fi
 
 exit 0

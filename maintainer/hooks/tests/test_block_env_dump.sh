@@ -5,8 +5,8 @@ H="$(dirname "$0")/../block-env-dump.sh"
 assert_deny "$H" '{"tool_input":{"command":"export"},"cwd":"/tmp"}' "TOAN BO bien moi truong"
 assert_deny "$H" '{"tool_input":{"command":"printenv"},"cwd":"/tmp"}' "TOAN BO bien moi truong"
 assert_deny "$H" '{"tool_input":{"command":"export $(grep -v ^# .env | xargs)"},"cwd":"/tmp"}' "phan thay the rong"
-assert_deny "$H" '{"tool_input":{"command":"cd apps/mobile && cat config.json"},"cwd":"/tmp"}' "khong theo doi cd"
 assert_allow "$H" '{"tool_input":{"command":"echo hello"},"cwd":"/tmp"}'
+assert_allow "$H" '{"tool_input":{"command":"cd /x && npm test 2>&1 | head -5"},"cwd":"/tmp"}'
 assert_allow "$H" '{"tool_input":{"command":"grep -rn foo /absolute/path"},"cwd":"/tmp"}'
 
 home_read() { printf '{"tool_input":{"command":"%s"},"cwd":"/tmp"}' "$1" | HOME=/Users/someone sh "$H" 2>/dev/null; }
