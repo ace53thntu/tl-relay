@@ -26,6 +26,13 @@ Work in the design-doc lane of `route-subagents` skips code review. There, the r
 | After a major feature | Required | The reviewer checks the whole feature against its requirements. |
 | Before a merge to main | Required | Nothing reaches main unreviewed. |
 
+## Exceptions
+
+Each case below overrides the required rows above and the "Never" table.
+
+- **The operator says to skip the review of this change.** Go on without it, and state in the report that no review ran. A deadline, "merge it" or "looks good" does not mention the review, so it is no skip.
+- **Production is broken, the operator wants the revert in, and the revert has no hand edits.** Put it on main at once. Then dispatch its review, with the commit before the revert as the base. Report that the revert went in before its review. A new fix, or a revert with conflicts resolved by hand, waits for its review.
+
 ## Inputs
 
 Build the reviewer's context from these inputs only. Never pass the session history. Never pass the implementer's transcript.
@@ -33,9 +40,10 @@ Build the reviewer's context from these inputs only. Never pass the session hist
 | Input | Value | Source |
 |-------|-------|--------|
 | Worktree path | The checkout under review. The reviewer names it in every git command. | The session. |
-| Range | A base SHA and a head SHA. | Round 1: round 1 base. Later rounds: the previous round's HEAD. Head: this round's HEAD. |
+| Range | A base SHA and a head SHA. | Round 1: round 1 base. Later rounds: the previous round's HEAD, unless the default branch was merged in or the branch was rebased since. Head: this round's HEAD. |
 | Round 1 base | `git -C <worktree path> merge-base HEAD "$(git -C <worktree path> symbolic-ref --short refs/remotes/origin/HEAD)"`. If origin/HEAD is unset, run `git -C <worktree path> remote set-head origin --auto` once, then rerun. Under `run-plan`, per task: the commit the task started from. | Git. |
-| Later rounds | Base is the previous round's HEAD. Round 1's base travels along every round. | The round record. |
+| Later rounds | Base is the previous round's HEAD. Round 1's base travels along every round, until the next row replaces it. | The round record. |
+| Later round after the default branch was merged in, or after a rebase | Run the round 1 base command again. Its result is this round's base and the new round 1 base. The range then holds the whole branch again, without other people's merged commits. | Git. |
 | Diff file | The diff of the range, for example the output of `scripts/review-package` from `run-plan`. | `run-plan`, or a diff you write. |
 | Task brief | The task text, plus its report file when one exists. | The plan. |
 | Success criteria | What "done" is checked against. | The plan or spec. |
@@ -92,20 +100,12 @@ Severity map: Critical and Important are blocking. Minor is minor. A finding may
 | Open findings after round 3 | Stops, reports them to the operator, and waits. A rerun of a capped round 3 is still round 3. |
 | A first `/code-review` count of 10 or more, with no second count | Treats it as an item about capped findings under Cannot verify from diff. |
 
-## Rationalizations
-
-| Excuse | Fact |
-|--------|------|
-| "Why not read the diff inline?" | Coordination needs your context, and an inline review spends it on diff. Dispatch the reviewer; take back findings only. |
-| "Why not give the reviewer my session history?" | History anchors the reviewer on your reasoning, not on the work product. Hand over the diff, task, criteria and findings. |
-| "Why not run one more round to converge?" | Round 3 ends the review with findings still open. Report them to the operator. |
-
 ## Never
 
 | Don't | Do instead |
 |-------|------------|
 | Treat a small-looking change as exempt. | Run the review anyway. |
-| Skip review outside the design-doc lane of `route-subagents`. | Review every task, feature and merge outside that lane. |
+| Skip review outside the design-doc lane of `route-subagents` when no exception applies. | Review every task, feature and merge outside that lane. |
 | Ignore a Critical finding. | Get it fixed, unless it is `pre-existing`; then list it. |
 | An Important finding, not `pre-existing`, is still open as you move on. | Get it fixed first. |
 | Argue against valid technical feedback. | Accept it, then act on it by its row in the findings table. |
