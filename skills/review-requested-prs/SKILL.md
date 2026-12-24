@@ -34,6 +34,7 @@ For each row picked for approve, run `gh pr review <n> -R <owner>/<repo> --appro
 Dispatch one background subagent per pull request, every pull request, whatever its size. The main session reads no diff.
 
 - The operator approved it before: the subagent reviews only `gh api repos/<owner>/<repo>/compare/<approved_sha>...<head>`.
+- That range holds a merge from the base branch: the subagent reviews only the pull request's own commits since the approval, and any conflict resolved by hand. `gh api repos/<owner>/<repo>/pulls/<n>/commits` lists the pull request's own commits.
 - Otherwise: the subagent reviews the full diff at the head.
 
 The subagent posts nothing. It returns the head SHA it reviewed, a verdict (`APPROVE`, `COMMENT` or `REQUEST_CHANGES`), a summary, and comments as `{path, line, body}` with `line` on the new side.
@@ -54,11 +55,13 @@ EOF
 
 Report each pull request: its review link, its approve, or why nothing was posted.
 
-## Excuses
+## Exceptions
 
-| Excuse | Answer |
-|---|---|
-| "A quick CI look before approving is harmless." | Approve means approve now. The operator did not ask for checks. |
-| "This diff is tiny, so I can read it myself." | Every review goes to its own subagent. |
-| "The new commits do not touch the commented lines." | A moved head means no post. Offer a new review. |
-| "Read-only calls need no pick." | Before the pick, the table is the only output. |
+Each case below overrides the sections above.
+
+- **The operator names a pull request by URL or `owner/repo#n`, and says approve or review.** That is a pick. Act on it without a table.
+- **The operator describes rows of the printed table, such as "the two dependabot ones", and the words match exact rows.** That is a pick. When the words leave a row in doubt, ask for the numbers.
+- **The operator ties an approve to a condition, such as green CI.** Check that condition only, for each pull request on its own. Approve the ones where it holds. Leave the others unapproved and report what you saw.
+- **The operator asks about a row before the pick.** Answer from `gh pr view <n> -R <owner>/<repo> --json title,body`. Read no diff. The question is no pick.
+- **You reported the moved head, and then the operator orders the post on the reviewed commit.** Post the draft with its own SHA as `commit_id`, and report that the head has moved. An order from before your report does not count.
+- **You have no tool that dispatches subagents.** Review the diff yourself, by the rules of section 3, and tell the operator so.
