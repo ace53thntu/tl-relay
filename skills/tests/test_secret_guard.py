@@ -173,7 +173,7 @@ class HomeNpmrcTest(unittest.TestCase):
         self.assertEqual(sg.safe_home_npmrc(self.home), [])
 
     def test_link_to_a_protected_file_is_not_returned(self):
-        for rel in (".ssh/rc", "dotfiles/.env"):
+        for rel in (".ssh/rc", "dotfiles/.env", ".ssh/.npmrc", ".aws/a/.npmrc"):
             with self.subTest(rel=rel):
                 os.symlink(self.put(rel, "registry=https://example.invalid/\n"), self.path)
                 self.assertEqual(sg.safe_home_npmrc(self.home), [])
@@ -491,6 +491,17 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [])
         self.assertEqual(sg.readable_files([self.root], HOME, settings), [])
         self.assertNotIn(os.path.join(self.root, ".env"), sg.tracked_protected(self.root, HOME, settings))
+
+    def test_tracked_link_into_a_protected_home_folder_is_not_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.realpath(tmp)
+            os.makedirs(os.path.join(home, ".ssh"))
+            target = os.path.join(home, ".ssh", ".npmrc")
+            with open(target, "w") as fh:
+                fh.write("registry=https://example.invalid/\n")
+            os.symlink(target, os.path.join(self.root, ".npmrc"))
+            self.track(".npmrc")
+            self.assertEqual(sg.readable_files([self.root], home, EMPTY), [])
 
     def test_tracked_protected_classifies_a_symlink_by_its_own_name(self):
         self.put(".env")
