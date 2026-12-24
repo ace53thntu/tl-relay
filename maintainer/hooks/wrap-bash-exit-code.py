@@ -27,6 +27,8 @@ STDIN_ONLY = re.compile(
     r"|sed(?:\s+-[nEr]+)*\s+[^\s-]\S*"
     r"|awk(?:\s+-F\s*\S+)*\s+[^\s-]\S*"
     r"|jq(?:\s+-[rcesSnMj]+)*\s+[^\s-]\S*")
+SENSITIVE = re.compile(r"(?<![\w)\]])\.(?:env|npmrc|netrc|ssh|aws|docker|zshrc|zshenv|zprofile|bashrc|bash_profile|profile)\b"
+                       r"|\bhosts\.yml\b|\.(?:pem|key|p8|p12|jks|keystore)\b")
 QUIET = re.compile(r"\s*(?:2>&1|[12]?>\s*/dev/null)")
 QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\\.", re.S)
 OPERATOR = re.compile(r"&&|\|\||\|&|[;|\n]|(?<!>)&(?!>)")
@@ -98,7 +100,12 @@ def main():
     cmd = tool_input.get("command")
     if not isinstance(cmd, str) or not cmd.strip() or MARK in cmd:
         return
+    bypass = payload.get("permission_mode") == "bypassPermissions"
     rewritten, reason = check_cd(cmd, payload.get("cwd") or "")
+    # Bypass mode khong dung lai hoi khi gap cd, nhung vong lap, glob va find -exec van doc
+    # duoc file ma Read() deny rule cam.
+    if bypass and not SENSITIVE.search(cmd):
+        reason = None
     out = {"hookEventName": "PreToolUse"}
     if reason:
         out.update(permissionDecision="deny", permissionDecisionReason=reason)
@@ -106,7 +113,7 @@ def main():
         if rewritten:
             cmd = rewritten
             out["additionalContext"] = "Hook da doi `cd <dir> && git` thanh `git -C <dir>`; thu muc lam viec khong doi."
-        if payload.get("permission_mode") == "bypassPermissions":
+        if bypass:
             cmd = TRAP + cmd
         if cmd == tool_input["command"]:
             return
