@@ -10,6 +10,9 @@ c=$(printf '%s' "$o" | jq -r '.hookSpecificOutput.updatedInput.command // ""' 2>
 { printf '%s' "$c" | grep -qF 'ls /nonexistent-tl-relay' && printf '%s' "$c" | grep -qF "trap '__cc_rc="; } \
   && ok "wraps a command in the exit trap" || bad "no wrapped command in updatedInput"
 
+[ "$(printf '%s\n' "$c" | sed 1d)" = 'ls /nonexistent-tl-relay' ] \
+  && ok "puts only the trap line before the command, so Read() deny rules still see it" || bad "extra text around the command: '$c'"
+
 out=$(/bin/sh -c "$c" 2>/dev/null); rc=$?
 { [ -n "$c" ] && [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF '[exit code '; } \
   && ok "a failing wrapped command exits 0 and prints its code" || bad "wrapped command rc=$rc out='$out'"
@@ -73,6 +76,15 @@ cd_denied 'cd /x && git log -1 && cat a.txt'
 cd_denied 'cd /x && git log -1 && npm test'
 cd_denied 'cd $D && git log -1'
 cd_denied 'cd - && git log -1'
+
+cd_bypass() { _decision "$(cd_hook "$1" bypassPermissions)"; }
+for c in 'cd /x && cat a.txt' 'cd /x && grep -rn foo .' 'cd /x && for f in *.ts; do cat $f; done' 'cd /x && grep process.env a.ts'; do
+  [ "$(cd_bypass "$c")" != "deny" ] && ok "bypass mode passes: $c" || bad "bypass mode denied: $c"
+done
+for c in 'cd /x && cat .env.local' 'cd /x && cat .env*' 'cd /x && for f in .env; do cat $f; done' 'cd /x && find . -name .env -exec cat {} +' \
+  'cd ~/.ssh && cat id_x' 'cd ~ && cat .npmrc' 'cd ~/.config/gh && cat hosts.yml' 'cd /x && cat certs/server.pem'; do
+  [ "$(cd_bypass "$c")" = "deny" ] && ok "bypass mode denies: $c" || bad "bypass mode passed: $c"
+done
 
 o=$(cd_hook 'cd /x && git log -1')
 printf '%s' "$o" | jq -r '.hookSpecificOutput.additionalContext // ""' | grep -qF 'git -C' \
