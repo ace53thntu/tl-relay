@@ -47,23 +47,18 @@ Deployment charts, CI workflows, env templates, lockfiles, changelogs and naming
 
 For each such question, dispatch a Scout without asking first.
 
-## Excuses and answers
+## Exceptions
 
-| Excuse | Answer |
-|---|---|
-| "The operator said just grep it." | The operator asked for speed. One index query is faster and finds callers grep misses. |
-| "It is a small literal lookup." | Size grants no exception. grep misses dynamic dispatch and callers in other repositories. |
-| "There is no time." | One query returns source and callers together, in less time than grep plus reads. |
-| "The repository has no `.codegraph/`." | Check the parent directories. A workspace index covers its repositories. |
-| "Indexing other repositories drew no objection." | Silence grants nothing. Each index needs the operator's word. |
-| "It is probably one grep, so run it here." | Without an index, every code read goes to a Scout, one grep included. |
-| "The index is right here, so look it up for the plan yourself." | Plan reads go to Scouts. The index is what they query. |
-| "The operator wants fast answers tomorrow." | That asks for speed, not for an index. The `command -v codegraph` check decides any offer. |
+Each case below overrides the rules above.
+
+- **You are about to edit a file whose path you know.** Read that file and its test yourself. Every search for another location still follows those rules.
+- **You have no tool that dispatches subagents.** Do the lookup yourself, with the index first when there is one. Never report a block for this.
+- **The operator or the tool says the index misses recent commits.** Search the whole current source with grep, and answer from those hits. Never rebuild the index. Your own guess that it may be stale does not count.
 
 ## Warning signs
 
 - Your first call is grep, find or Read, and you have not checked for an index.
-- You are about to grep or Read code yourself, and no index exists.
+- You are about to grep or Read code yourself, no index exists, and no exception applies.
 - You are writing a plan and about to run a lookup yourself.
 - You are about to run `codegraph init` or any other indexing command.
 - A subagent prompt asks it to grep for a function name.
