@@ -2,7 +2,9 @@
 # PreToolUse/Bash: boc lenh de shell luon thoat 0 va in "[exit code N]" khi lenh loi.
 # Lenh loi di qua PostToolUseFailure: su kien do thay output o truong `error` nhung
 # khong sua duoc, nen redact-secrets-output.py chi che duoc output cua lenh thoat 0.
-# `exit N` ben trong lenh do trap EXIT bat; lenh tu dat trap EXIT rieng thi van lot.
+# Lenh tu dat trap EXIT rieng thi van lot.
+# Chi them dong trap: boc lenh trong { } hay them lenh phia sau lam Claude Code bo qua
+# Read() deny rule voi cat, grep, sed (do tren 2.1.358).
 # Chi boc o bypass mode: lenh da boc khong qua duoc kiem tra permission o cac mode khac.
 #
 # Hook nay cung xu ly `cd <dir>` di kem lenh doc file, vi Claude Code khong dam bao ban
@@ -105,7 +107,7 @@ def main():
             cmd = rewritten
             out["additionalContext"] = "Hook da doi `cd <dir> && git` thanh `git -C <dir>`; thu muc lam viec khong doi."
         if payload.get("permission_mode") == "bypassPermissions":
-            cmd = TRAP + "{ %s\n}; %s [ \"$__cc_rc\" -eq 0 ] || printf '\\n[exit code %%s]\\n' \"$__cc_rc\"" % (cmd, MARK)
+            cmd = TRAP + cmd
         if cmd == tool_input["command"]:
             return
         out["updatedInput"] = dict(tool_input, command=cmd)

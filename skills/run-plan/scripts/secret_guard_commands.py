@@ -6,8 +6,7 @@ import secret_guard
 from secret_guard import GuardError, Settings
 
 WRAP_PREFIX = ("trap '__cc_rc=$?; [ \"$__cc_rc\" -eq 0 ] || printf \"\\n[exit code %s]\\n\" \"$__cc_rc\"; "
-               "exit 0' EXIT\n{ ")
-WRAP_SUFFIX = "\n}; __cc_rc=$?; [ \"$__cc_rc\" -eq 0 ] || printf '\\n[exit code %s]\\n' \"$__cc_rc\""
+               "exit 0' EXIT\n")
 EVAL_TAILS = (["<", "/dev/null", "&&", "pwd", "-P", ">|"], ["&&", "pwd", "-P", ">|"])
 EVAL_PATH = re.compile(r"\A/[A-Za-z0-9._/+@=, -]+\Z")
 LEADING = re.compile(r"\A(cd [^\s;&|<>()$`\\'\"]+ && )?(GH_TOKEN=\$\(gh auth token -u [A-Za-z0-9][A-Za-z0-9-]*\) )?")
@@ -126,9 +125,7 @@ RULES.update({("gh", name): Rule(gh=True) for name in GH_COMMANDS})
 
 
 def _unwrap(command: str) -> str:
-    if command.startswith(WRAP_PREFIX) and command.endswith(WRAP_SUFFIX):
-        return command[len(WRAP_PREFIX):-len(WRAP_SUFFIX)]
-    return command
+    return command[len(WRAP_PREFIX):] if command.startswith(WRAP_PREFIX) else command
 
 
 def extract_command(text: str) -> Optional[str]:
