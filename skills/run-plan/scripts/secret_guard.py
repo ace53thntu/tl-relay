@@ -386,7 +386,8 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
                 if rel not in committed:
                     continue
             real = real_path(absolute)
-            if real != absolute and (_is_secret(real, home) or _is_secret(real, real_path(home))):
+            if real != absolute and (_is_secret(real, home) or _is_secret(real, real_path(home))
+                                     or is_protected(os.path.join(os.path.dirname(real), "x"), real_path(home))):
                 continue
             if targets is None:
                 targets = protected_link_targets(home)
@@ -396,6 +397,20 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
                 seen.add(real)
                 found.append(real)
     return found
+
+
+def safe_home_npmrc(home: str) -> List[str]:
+    path = os.path.join(home, ".npmrc")
+    real = real_path(path)
+    if not os.path.isfile(real) or not npmrc_is_safe(real):
+        return []
+    if os.path.islink(path):
+        canonical = real_path(home)
+        if _is_secret(real, canonical) or is_protected(os.path.join(os.path.dirname(real), "x"), canonical):
+            return []
+        if any(_is_inside(real, target) for target in protected_link_targets(home)):
+            return []
+    return [real]
 
 
 def supported() -> bool:

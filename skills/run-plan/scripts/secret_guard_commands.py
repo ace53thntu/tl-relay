@@ -16,6 +16,7 @@ NOT_PLAIN = "\r`$\\"
 BRACES = re.compile(r"\{(?=.*(?:,|\.\.))", re.DOTALL)
 GLOB = re.compile(r"[*?\[]")
 MULTIPLE = re.compile(BRACES.pattern + "|" + GLOB.pattern, re.DOTALL)
+ASSIGNED_PATH = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*=(/[^$`]*)\Z", re.DOTALL)
 ASSIGNED_TILDE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\+?=(?:.*:)?~", re.DOTALL)
 CONTINUATION = "\\\n"
 MAX_PATH = 4096
@@ -299,6 +300,8 @@ def target_roots(command: str, cwd: str) -> List[str]:
         values = [_leading_path(value, home) for flag, value in zip(tokens, tokens[1:]) if flag.text in DIRECTORY_FLAGS]
         candidates += [_absolute(value, base) for value in values if value]
         candidates += [path for path in (_leading_path(token, home) for token in tokens) if path.startswith("/")]
+        assigned = (ASSIGNED_PATH.match(token.text) for token in tokens if token.kind == "word")
+        candidates += [match.group(1) for match in assigned if match]
     roots: List[str] = []
     seen = set()
     for path in candidates:

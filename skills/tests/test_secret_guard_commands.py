@@ -707,6 +707,24 @@ class RootsFixTest(RepoCase):
             self.assertEqual(sc.target_roots(f"cp {b}/{source} {a}/", self.repo), [self.repo, b, a], source)
         self.assertEqual(sc.target_roots(f"cd {b}/{{x,y}} && ls", self.repo), [self.repo, b])
 
+    def test_assigned_absolute_paths_are_roots(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        a = self.make_repo(tmp.name, "a")
+        b = self.make_repo(tmp.name, "b")
+        for command in (f"W={a}; cd $W && pnpm test", f'W="{a}"; cd "$W" && ls', f"export W={a}/src; ls",
+                        f"W={a}\ncd $W\npnpm test"):
+            self.assertEqual(sc.target_roots(command, self.repo), [self.repo, a], command)
+        self.assertEqual(sc.target_roots(f"W={b}; ls {a}/f", self.repo), [self.repo, a, b])
+
+    def test_assigned_values_with_an_expansion_are_not_roots(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        a = self.make_repo(tmp.name, "a")
+        for command in (f"W={a}/$X; ls", f'W="{a}/${{X}}"; ls', f'PATH="{a}/bin:$PATH"; ls',
+                        f"R={os.path.basename(a)}; ls", "W=$R/a; ls"):
+            self.assertEqual(sc.target_roots(command, self.repo), [self.repo], command)
+
     def test_comment_words_are_not_paths(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

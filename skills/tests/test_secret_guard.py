@@ -137,6 +137,61 @@ class NpmrcTest(unittest.TestCase):
         self.assertFalse(sg.npmrc_is_safe(self.write('key="-----' + 'BEGIN PRIVATE KEY-----\\nMARKER"\n')))
 
 
+class HomeNpmrcTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.realpath(tmp.name)
+        self.path = os.path.join(self.home, ".npmrc")
+
+    def put(self, rel, text):
+        path = os.path.join(self.home, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    def test_placeholder_file_is_returned(self):
+        self.put(".npmrc", npmrc_line("_auth" + "Token", PLACEHOLDER))
+        self.assertEqual(sg.safe_home_npmrc(self.home), [self.path])
+
+    def test_missing_or_literal_file_is_not_returned(self):
+        self.assertEqual(sg.safe_home_npmrc(self.home), [])
+        self.put(".npmrc", npmrc_line("_auth" + "Token", "abc123"))
+        self.assertEqual(sg.safe_home_npmrc(self.home), [])
+
+    def test_fifo_is_not_read(self):
+        os.mkfifo(self.path)
+        with mock.patch.object(sg, "npmrc_is_safe", side_effect=AssertionError("fifo opened")):
+            self.assertEqual(sg.safe_home_npmrc(self.home), [])
+
+    def test_link_returns_a_safe_ordinary_target_only(self):
+        target = self.put("dotfiles/npmrc", "registry=https://example.invalid/\n")
+        os.symlink(target, self.path)
+        self.assertEqual(sg.safe_home_npmrc(self.home), [target])
+        self.put("dotfiles/npmrc", npmrc_line("_auth" + "Token", "abc123"))
+        self.assertEqual(sg.safe_home_npmrc(self.home), [])
+
+    def test_link_to_a_protected_file_is_not_returned(self):
+        for rel in (".ssh/rc", "dotfiles/.env", ".ssh/.npmrc", ".aws/a/.npmrc", ".ssh/config/.npmrc"):
+            with self.subTest(rel=rel):
+                os.symlink(self.put(rel, "registry=https://example.invalid/\n"), self.path)
+                self.assertEqual(sg.safe_home_npmrc(self.home), [])
+                os.unlink(self.path)
+
+    def test_link_into_a_folder_with_a_protected_name_is_returned(self):
+        target = self.put(".env.d/npmrc", "registry=https://example.invalid/\n")
+        os.symlink(target, self.path)
+        self.assertEqual(sg.safe_home_npmrc(self.home), [target])
+
+    def test_link_to_the_target_of_a_protected_link_is_not_returned(self):
+        target = self.put("plain", "registry=https://example.invalid/\n")
+        os.makedirs(os.path.join(self.home, ".ssh"))
+        os.symlink(target, os.path.join(self.home, ".ssh", "rc"))
+        os.symlink(target, self.path)
+        self.assertEqual(sg.safe_home_npmrc(self.home), [])
+
+
 class RepoTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -441,6 +496,24 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(sg.readable_files([self.root], HOME, EMPTY), [])
         self.assertEqual(sg.readable_files([self.root], HOME, settings), [])
         self.assertNotIn(os.path.join(self.root, ".env"), sg.tracked_protected(self.root, HOME, settings))
+
+    def test_committed_env_link_into_a_folder_with_a_protected_name_is_readable(self):
+        self.put(".env.d/dev")
+        os.symlink(".env.d/dev", os.path.join(self.root, ".env"))
+        self.track(".env", ".env.d/dev")
+        git(self.root, "commit", "-q", "-m", "env")
+        self.assertIn(os.path.join(self.root, ".env.d", "dev"), sg.readable_files([self.root], HOME, EMPTY))
+
+    def test_tracked_link_into_a_protected_home_folder_is_not_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.realpath(tmp)
+            os.makedirs(os.path.join(home, ".ssh"))
+            target = os.path.join(home, ".ssh", ".npmrc")
+            with open(target, "w") as fh:
+                fh.write("registry=https://example.invalid/\n")
+            os.symlink(target, os.path.join(self.root, ".npmrc"))
+            self.track(".npmrc")
+            self.assertEqual(sg.readable_files([self.root], home, EMPTY), [])
 
     def test_tracked_protected_classifies_a_symlink_by_its_own_name(self):
         self.put(".env")
