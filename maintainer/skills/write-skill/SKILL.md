@@ -39,9 +39,9 @@ Each case below overrides the steps above and the companion files. The gates sti
 
 - **The edit changes no rule: a typo, a dead link, a renamed path.** Fix it at once, with no baseline and no pair. An edit that changes what an agent must do is no typo, whatever the request calls it.
 - **The operator orders a return to text that was merged before.** Restore that text exactly, with no new baseline. Any wording on top of it needs its baseline.
-- **The operator says to skip the baseline.** Write the text, and state in the report and the PR that no baseline ran. "It is obvious" or "be quick" does not mention the baseline, so it is no skip.
+- **The operator says to skip the baseline.** Write the text. The wording sample and the with-skill pass go too, because both compare with a baseline. State in the report and the PR that nothing was measured. "It is obvious" or "be quick" does not mention the baseline, so it is no skip.
 - **The `name` and the `description` stay as they are, and the skill has prompt files.** Skip step 5, and run `score` without `--heldout`.
-- **Gate 1 fails only on timeouts, and it ran beside other heavy commands.** Run the whole of gate 1 once more, alone. A pass counts, and the PR names both runs. After a second failure, or with any other error among the failures, the gate failure rule applies.
+- **Gate 1 fails only on time, and it ran beside other heavy commands.** A timeout is a failure on time, and so is an assertion on elapsed time. Run the whole of gate 1 once more, alone. A pass counts, and the PR names both runs. After a second failure, or with any other error among the failures, the gate failure rule applies.
 - **The operator drops an excuse table after runs without it complied.** Remove it. Those runs are the evidence.
 
 Restart the step if you wrote skill text before a subagent ran, or read held-out prompts while tuning.

@@ -56,7 +56,8 @@ Name one class per scenario in the ledger, with the guidance form chosen for it.
 
 ## Sampling the wording
 
-Do this for every skill, before the draft.
+Do this before the draft of a new skill, and before an edit that adds or rewords a rule.
+An edit that only swaps a value inside a rule, such as a number or a name, needs no sample. Its before/after pair shows whether the new value holds.
 
 1. Write each candidate wording as a variant.
 2. Run five or more single-shot fresh subagents per variant.
@@ -93,6 +94,6 @@ A with-skill run that fails an assertion fails step 3, whatever it cites.
 ## Changing an existing skill
 
 1. Take the snapshot and run its baseline before you touch the rule.
-2. Change only that rule.
+2. Change only that rule. Sample its wording first when "Sampling the wording" asks for it.
 3. Rerun the skill's own prompts with the `tune` command in [trigger-prompts.md](trigger-prompts.md). `tune` refuses a skill with no prompt files, so the blind author writes them first. Pair one scenario for the changed rule: the snapshot run before, the changed skill after.
 4. Rerun the neighbours' prompts with the `tune` command when the description changed. Skip a neighbour with no prompt files and report it to the operator or caller.
