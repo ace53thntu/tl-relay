@@ -16,6 +16,8 @@ The main session plans and adjudicates. Subagents type, and every dispatch names
 | Plan gate | `model: opus`, `effort: high` | Reads the plan before the first implementer |
 | OpenCode implementer | `.tl-relay/config.yaml` `implementers.opencode.model` | Default in a listed repo: one `**Implementer:** opencode` task per `opencode_implement.py` run |
 | Sonnet implementer | `model: sonnet`, `effort: medium` | One task marked `sonnet` or without a mark per subagent, or one batch of plain-`sonnet` or unmarked tasks per `batching.md` in `run-plan` |
+| Opus implementer | `model: opus`, `effort: medium` | One task that the escalation rules or the operator move to Opus |
+| Investigator | `model: opus`, `effort: high` | Finds a cause, changes nothing, and returns the cause with `path:line` evidence. A question about where code is or what it holds goes to a Scout |
 | Code reviewer | `model: opus`, `effort: high`, per `review-change` | Reviews the diff; `review-change` owns rounds and findings |
 
 ## Model parameter
@@ -75,13 +77,17 @@ The gate checks every `**Implementer:**` mark both ways, against "Implementer li
 ## Implementer readiness and escalation
 
 - A task is ready only when it names the files to touch, the change in each, and the command that proves it. A task short of that goes back to the planner.
-- Escalate one task to `model: opus` when its change turns on business logic across repositories, or when Sonnet has failed it twice.
+- Escalate one task to an Opus implementer when its change turns on business logic across repositories, or when Sonnet has failed it twice.
+- A Sonnet run that the environment stopped, such as a full disk or a registry outage, is no failure of the task. Repair the environment and dispatch Sonnet again. A fault that the task's own change caused counts. `run-plan` counts OpenCode attempts.
 - Escalate that task, never the whole plan.
 - An OpenCode task gets at most two OpenCode attempts. Then `fallback to sonnet` runs with the full Sonnet cap, never Opus directly.
 
 ## Stuck debugging
 
-A debugging thread that loops twice without progress stops iterating in its own context. The planner gets the failing output, both sides of the suspected mismatch, and what was ruled out.
+A debugging thread that loops twice without progress stops iterating in its own context. The next reader gets the failing output, both sides of the suspected mismatch, and what was ruled out:
+
+- A stuck subagent hands them to the main session.
+- A stuck main session hands them to a fresh Investigator, and tries no further fix until it returns.
 
 ## Exceptions
 
