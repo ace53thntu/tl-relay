@@ -670,6 +670,17 @@ mv "$T/home-npmrc.keep" "$H/.npmrc"
 out=$(guard "$SHELL_WRAP" "$home_read" 2>&1)
 { ! has "$out" MARKER_NPM && has "$out" UC=/dev/null; } && ok "keeps a home npmrc with a literal token closed in a compound command" || bad "literal home npmrc: '$out'"
 
+for name in safe literal; do
+  mkdir -p "$T/var-$name"
+  git -C "$T/var-$name" init -q
+done
+printf 'registry=https://example.invalid/MARKER_SAFE\n' > "$T/var-safe/.npmrc"
+printf '%s\n' "//example.invalid/:_auth""Token=MARKER_NPM" > "$T/var-literal/.npmrc"
+out=$(guard "$SHELL_WRAP" "$(text "W=$T/var-safe; cd \$W && cat .npmrc")" 2>&1)
+has "$out" MARKER_SAFE && ok "opens a safe npmrc in a repository named by a variable" || bad "variable repository: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text "W=$T/var-literal; cd \$W && cat .npmrc; echo ran")" 2>&1)
+{ ! has "$out" MARKER_NPM && has "$out" ran; } && ok "keeps a literal-token npmrc closed in a repository named by a variable" || bad "variable literal repository: '$out'"
+
 mkdir -p "$T/shadow"
 printf 'import sys\nsys.exit(1)\n' > "$T/shadow/json.py"
 out=$(hook "$(payload Read file_path "$F/.env")" env PYTHONPATH="$T/shadow")

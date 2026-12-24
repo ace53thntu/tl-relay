@@ -90,7 +90,7 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 | Protected paths under the home directory | `.ssh`, `.aws`, `.netrc`, `.docker/config.json`, `.config/gh/hosts.yml` |
 | Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
 | Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
-| Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
+| Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable. The guard finds the repository from the working directory, a leading `cd`, a directory flag such as `git -C`, an absolute path, or an absolute path assigned to a variable, as in `W=/work/app; cd $W` |
 | Readable home `.npmrc` | `~/.npmrc` with no literal credential, in Claude Code only. A link to a protected file stays closed, and the OpenCode runner keeps the file closed. |
 | Readable committed env files | `.env` and `.env.*` files that the current commit holds and no ignore rule matches. `.env.keys`, and a name that also matches a key pattern, such as `.env.pem`, stay protected. A model, an OpenCode task included, can read these files. |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
