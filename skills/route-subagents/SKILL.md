@@ -83,19 +83,13 @@ The gate checks every `**Implementer:**` mark both ways, against "Implementer li
 
 A debugging thread that loops twice without progress stops iterating in its own context. The planner gets the failing output, both sides of the suspected mismatch, and what was ruled out.
 
-## Excuses and answers
+## Exceptions
 
-| Excuse | Answer |
-|---|---|
-| "Docs are cheap, so Sonnet can write them." | No test catches a design-doc defect. The writer is Opus. |
-| "Run code review on each page to be safe." | The design-doc lane runs no code review. The plan gate still runs. |
-| "The plan is short, so skip the gate." | The gate runs before the first implementer on every plan. |
-| "Sonnet is struggling, so move everything to Opus." | Escalate the task that failed twice. The rest keep their marks. |
-| "Pin a model version for consistency." | The parameter takes a tier only. |
-| "Keep it moving, dispatch the vague task." | A task without files, change and command goes back to the planner. |
-| "The scout can say which claims are true." | The scout returns evidence. The synthesizer gives every verdict. |
-| "No `opencode` mark, so OpenCode is out." | In a listed repo, the gate adds the missing mark. Without one, `run-plan` dispatches Sonnet. |
-| "Sonnet is safer, and the mark is always allowed." | In a listed repo, `sonnet` needs a reason from the table. Review, two attempts and the fallback carry the risk. |
-| "A call site sits in another module, so Sonnet." | A call site joins the task's `Modify:` entries. It never picks the model. |
-| "Knowledge pages are docs, so the design-doc lane applies." | That lane lists design documents. A page built from code takes the knowledge lane. |
-| "One more fix in this context will work." | Two loops end the thread. Hand the planner the whole picture. |
+Each case below overrides the sections above.
+
+- **The operator names the model for a task.** Use that model for that task only. The plan gate reports no finding on a mark the operator chose. "This one is hard" or "keep it cheap" names no model.
+- **The operator says to skip the plan gate.** Start without it, and report that no gate ran. "I approve the plan" or "start now" does not mention the gate, so it is no skip.
+- **The operator asks for a review of a design document.** Dispatch a fresh reviewer on `model: opus`, `effort: high`. The design-doc lane leaves out only a review that nobody asked for.
+- **The operator asks for an edit of a few words or one value, no plan holds it, and you know the exact new text.** Make the edit yourself, on a knowledge page too. For a value, you have read its source in the code. No lane and no gate applies.
+- **You have no tool that dispatches subagents.** Do each role yourself, in order, and report that no subagent ran.
+- **New evidence shows the cause after two failed fixes.** A log line or a trace that names the faulty line is progress. Make that fix in this context. A new idea without such evidence is no progress.
