@@ -91,6 +91,7 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 | Readable names | `.env.example`, `.env.sample`, `.env.template`, `.env.*.example`, `.env.*.sample`, `.env.*.template`, `cert.pem`, `cacert.pem`, `*bundle.pem`, `debug*.keystore` |
 | Readable paths under the home directory | `.ssh/config`, `.ssh/known_hosts`, `.ssh/*.pub`, `.codegraph/daemon.key` |
 | Readable repository `.npmrc` | One with no literal credential, such as one naming an environment variable |
+| Readable home `.npmrc` | `~/.npmrc` with no literal credential, in Claude Code only. A link to a protected file stays closed, and the OpenCode runner keeps the file closed. |
 | Readable committed env files | `.env` and `.env.*` files that the current commit holds and no ignore rule matches. `.env.keys`, and a name that also matches a key pattern, such as `.env.pem`, stay protected. A model, an OpenCode task included, can read these files. |
 | Readable package files | `*.pem` and `*.key` inside `node_modules` and the package manager stores |
 | Readable session keys | `sessions/<digits>.<64 hex characters>.key` in any directory, the name Claude Code gives its own session keys. The guard does not protect these keys or the CodeGraph key: a model, an OpenCode task included, can read, change and commit them. |
@@ -180,7 +181,8 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | Protected file inside `node_modules` | A command can rename a protected file, such as `.env`, out of `node_modules` and read it. |
 | Git commands and new protected files | Protected files that arrive during `git rebase`, `git switch` or `git pull` stay closed, so the command can stop half-way. `git add` cannot add a new protected file, even when a tracked link points to it or `git add -N` lists it. |
 | Edited protected files that git tracks | Git commands cannot read a tracked protected file whose content neither the index nor the last commit holds. That covers an edited key file, a key file in a merge or rebase conflict, a key file that a line-ending rule, a clean filter or LFS changes, and a stat-dirty file in such a repository. `git add`, `git stash`, `git switch`, `git checkout`, `git merge --abort` or `git rebase --abort` then stops with `Operation not permitted` or a fatal error; finish that step outside Claude Code. A readable committed env file is not affected. Whether a git command opens a file also shows whether its content matches a blob that git holds. |
-| Chained install | In `deny` mode, the guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
+| Chained install | In `deny` mode, when `~/.npmrc` holds a literal credential, the guard withholds the home npm config from `pnpm install && pnpm build`, so the command loses its registry lines. |
+| Credential written after the check | The guard judges an `.npmrc` when a command starts. A command that is already running, or a hard link made earlier, can read a credential that a login writes to that file later. |
 | A typo in `secret-guard.json` | The typo stops every guarded command and hook; repair the file in an editor outside Claude Code. |
 | Links in an unlistable directory | The guard cannot list the tree, so a link inside a protected home directory stays readable. |
 | Links to the home directory or above | A link to the home directory or an ancestor stays readable. |
@@ -189,7 +191,7 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | Guard override keys | `CLAUDE_CODE_SHELL_PREFIX`, `TL_RELAY_GUARD_MODE`, `TMPDIR`, `TL_RELAY_HOME` and `HOME` in that `env` weaken the guard. |
 | Settings file | In `deny` mode a guarded session cannot write `<home>/secret-guard.json` directly. Renaming its parent directory still gets around this. A new row applies at once, so review changes to that file. |
 | Other writable guard files | A guarded session can still write the guard scripts, the profile's `settings.json` and `tl-relay.yaml`. |
-| yarn 1 below the home directory | yarn 1 reads `.npmrc` in each parent directory, so it fails below the home directory when `~/.npmrc` exists. In Claude, add an operator row. For OpenCode, put the worktree outside the home directory. |
+| yarn 1 below the home directory | yarn 1 reads `.npmrc` in each parent directory, so it fails below the home directory when `~/.npmrc` stays closed. In Claude, remove the literal credential or add an operator row. For OpenCode, put the worktree outside the home directory. |
 | Programs that git starts | Git hooks and `core.sshCommand` inherit the git exception. |
 | Other logins | Commit signing with an SSH key file, `gh pr checkout` over SSH and `~/.netrc` logins need an operator row or an agent. |
 | `sudo` | `sudo` does not start in the sandbox. |

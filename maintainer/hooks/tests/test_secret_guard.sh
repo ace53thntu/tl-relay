@@ -654,6 +654,22 @@ ln -sf "$T/dot/npmrc" "$T/dl/.env"
 out=$(hook "$(payload Read file_path "$T/dl/.env")")
 [ "$(decision "$out")" = deny ] && ok "file hook still denies a .env that links to a safe npmrc" || bad "env link to npmrc: '$out'"
 
+mv "$H/.npmrc" "$T/home-npmrc.keep"
+printf '%s\n' "//example.invalid/:_auth""Token=\${NPM_TOKEN}" > "$H/.npmrc"
+home_read=$(text "echo x; cat $H/.npmrc; echo \"UC=\${npm_config_userconfig-unset}\"")
+out=$(guard "$SHELL_WRAP" "$home_read" 2>&1)
+{ has "$out" '${NPM_TOKEN}' && has "$out" UC=unset; } && ok "opens a home npmrc with a placeholder and keeps the npm user config" || bad "safe home npmrc: '$out'"
+out=$(guard env npm_config_userconfig=/dev/null "$SHELL_WRAP" "$home_read" 2>&1)
+has "$out" UC=unset && ok "a safe home npmrc drops the user config of an outer guard" || bad "outer user config: '$out'"
+printf 'registry=https://example.invalid/MARKER_LINK\n' > "$H/.ssh/npmrc"
+ln -sf "$H/.ssh/npmrc" "$H/.npmrc"
+out=$(guard "$SHELL_WRAP" "$home_read" 2>&1)
+{ ! has "$out" MARKER_LINK && has "$out" UC=/dev/null; } && ok "keeps a home npmrc closed when it links into .ssh" || bad "home npmrc link: '$out'"
+rm -f "$H/.npmrc" "$H/.ssh/npmrc"
+mv "$T/home-npmrc.keep" "$H/.npmrc"
+out=$(guard "$SHELL_WRAP" "$home_read" 2>&1)
+{ ! has "$out" MARKER_NPM && has "$out" UC=/dev/null; } && ok "keeps a home npmrc with a literal token closed in a compound command" || bad "literal home npmrc: '$out'"
+
 mkdir -p "$T/shadow"
 printf 'import sys\nsys.exit(1)\n' > "$T/shadow/json.py"
 out=$(hook "$(payload Read file_path "$F/.env")" env PYTHONPATH="$T/shadow")

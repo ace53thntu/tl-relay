@@ -148,12 +148,13 @@ def run(argv):
     if not text.startswith("source ") and secret_guard_commands.is_file_hook(text):
         start(shell_command(text), dict(os.environ))
     command = secret_guard_commands.extract_command(text)
-    readable = []
+    home_npmrc = secret_guard.safe_home_npmrc(home)
+    readable = list(home_npmrc)
     opened = ()
     delete = False
     if command is not None:
         roots = secret_guard_commands.target_roots(command, cwd)
-        readable = secret_guard.readable_files(roots, home, settings)
+        readable += secret_guard.readable_files(roots, home, settings)
         granted = secret_guard_commands.grant(command, cwd, home, settings)
         opened, delete = granted.opened, granted.delete
     temp = [] if os.environ.get("TL_RELAY_GUARD_NO_TEMP") == "1" else secret_guard.temp_roots(os.environ)
@@ -165,7 +166,7 @@ def run(argv):
     if developer_dir is not None:
         env["DEVELOPER_DIR"] = developer_dir
     names = ("npm_config_userconfig", "NPM_CONFIG_USERCONFIG")
-    if opens_home_npmrc(opened, home):
+    if home_npmrc or opens_home_npmrc(opened, home):
         for name in names:
             if env.get(name) == "/dev/null":
                 del env[name]

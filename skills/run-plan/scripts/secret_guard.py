@@ -398,6 +398,19 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
     return found
 
 
+def safe_home_npmrc(home: str) -> List[str]:
+    path = os.path.join(home, ".npmrc")
+    real = real_path(path)
+    if not os.path.isfile(real) or not npmrc_is_safe(real):
+        return []
+    if os.path.islink(path):
+        if _is_secret(real, real_path(home)):
+            return []
+        if any(_is_inside(real, target) for target in protected_link_targets(home)):
+            return []
+    return [real]
+
+
 def supported() -> bool:
     return sys.platform == "darwin" and os.path.exists(SANDBOX_EXEC)
 
