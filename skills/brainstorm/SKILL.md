@@ -220,6 +220,8 @@ None of that starts before the person approves the design doc. A small change ne
 Approval leads to exactly one place: invoke `write-plan`. No other skill comes next.
 
 Exceptions:
+- Settled request. The person named the exact change, and your reading found no choice left open and nothing else it affects. Make the change without a design doc, an approval or a plan, then report it.
+- Plan waived. The person approved the design doc and told you to build without a plan. Build it directly. Their words waive the plan, never the approval of the doc.
 - Opt-out. When they decline the questions, this skill ends, and the gate ends with it.
 - Spike. An agreed spike may be built, marked throwaway throughout. Wanting to keep its output is a fresh request, and that request must pass this gate.
 </HARD-GATE>
@@ -229,8 +231,4 @@ Exceptions:
 | If you think | Do instead |
 |---|---|
 | "I'll give them a menu of things they might want." | Ask them to describe it. A menu steers the answer, and you learn which of your guesses they tolerate, not what they want. |
-| "I'll just pick reasonable defaults for the gaps." | Fill them, and announce each one. They can only reject a default they know about. |
-| "My questions are answered; time for the doc." | Approaches come before the doc: in a separate message, or inside the first message's short design when nothing was open. Otherwise the doc records a choice nobody made. |
 | "I should explain how this process works first." | Ask the question. The process shows itself, and an explanation costs them a read before anything moves. |
-| "They said 'sounds good', so it's approved." | Their nod covers only what you showed them. A doc they have not seen written down carries no approval. |
-| "This spike runs fine; I'll extend it into the real thing." | Treat keeping it as a new request and take it back through the gate. Skipping that ships throwaway code. |
