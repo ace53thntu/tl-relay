@@ -725,6 +725,17 @@ rm -f "$H/.npmrc" "$H/.ssh/npmrc"
 mv "$T/home-npmrc.keep" "$H/.npmrc"
 out=$(guard "$SHELL_WRAP" "$home_read" 2>&1)
 { ! has "$out" MARKER_NPM && has "$out" UC=/dev/null; } && ok "keeps a home npmrc with a literal token closed in a compound command" || bad "literal home npmrc: '$out'"
+mkdir "$H/.docker"
+docker_read=$(text "cat $H/.docker/config.json; echo ran")
+printf '{"auths": {"example.invalid": {}}, "currentContext": "MARKER_CONTEXT"}\n' > "$H/.docker/config.json"
+out=$(guard "$SHELL_WRAP" "$docker_read" 2>&1)
+has "$out" MARKER_CONTEXT && ok "opens a home Docker config without a credential" || bad "safe Docker config: '$out'"
+out=$(hook "$(payload Read file_path "$H/.docker/config.json")")
+[ "$(decision "$out")" = deny ] && ok "file hook keeps a safe Docker config closed" || bad "file hook Docker config: '$out'"
+printf '{"auths": {"example.invalid": {"%s": "MARKER_DOCKER"}}}\n' auth > "$H/.docker/config.json"
+out=$(guard "$SHELL_WRAP" "$docker_read" 2>&1)
+{ ! has "$out" MARKER_DOCKER && has "$out" ran; } && ok "keeps a home Docker config with a credential closed" || bad "literal Docker config: '$out'"
+rm -r "$H/.docker"
 
 for name in safe literal; do
   mkdir -p "$T/var-$name"

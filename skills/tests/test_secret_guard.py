@@ -192,6 +192,59 @@ class HomeNpmrcTest(unittest.TestCase):
         self.assertEqual(sg.safe_home_npmrc(self.home), [])
 
 
+class HomeDockerConfigTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.realpath(tmp.name)
+        self.folder = os.path.join(self.home, ".docker")
+        self.path = os.path.join(self.folder, "config.json")
+
+    def found(self, text):
+        os.makedirs(self.folder, exist_ok=True)
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return sg.safe_home_docker_config(self.home)
+
+    def test_config_without_a_credential_is_returned(self):
+        for text in ("{}", '{"auths": {"https://example.invalid/v1/": {}}, "credsStore": "desktop", "currentContext": "c"}',
+                     '{"credHelpers": {"example.invalid": "helper"}, "HttpHeaders": {}, "auths": null}',
+                     '{"proxies": {"default": {"httpProxy": "http://example.invalid:3128", "noProxy": "a.invalid"}}}'):
+            self.assertEqual(self.found(text), [self.path], text)
+
+    def test_config_with_a_credential_is_not_returned(self):
+        for text in ('{"auths": {"example.invalid": {"%s": "abc123"}}}' % "auth", '{"AUTHS": {"example.invalid": {"x": 1}}, "auths": {}}',
+                     '{"auths": {"a": {"%s": "abc123"}, "a": {}}}' % "identityToken", '{"auths": ["abc123"]}',
+                     '{"plugins": {"p": {"Pa\u017f\u017fword": "abc123"}}}', '{"httpheaders": {"X-Example": "abc123"}}',
+                     '{"proxies": {"default": {"httpProxy": "http://user:abc123@example.invalid"}}}',
+                     '{"proxies": {"default": {"HTTPProxy": "user:abc123@example.invalid:3128"}}}',
+                     '{"proxies": {"default": {"allProxy": "http://user:abc/123@example.invalid"}}}',
+                     '{"auths": {"https://user:abc123@example.invalid": {}}}',
+                     '{"plugins": {"p": {"k": ["http://user:abc123@example.invalid"]}}}',
+                     '{"x": {"%s": "abc123"}}' % "auth", '{"x": {"%s": "abc123"}}' % "registryToken",
+                     '{"plugins": {"p": {"k": "-----' + 'BEGIN PRIVATE KEY-----"}}}'):
+            self.assertEqual(self.found(text), [], text)
+
+    def test_config_that_cannot_be_judged_is_not_returned(self):
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
+        for text in ("", "[]", '{"auths": {', "\ufeff{}", '{} {"auths": {}}', '{"a":' * 100000):
+            self.assertEqual(self.found(text), [], text[:20])
+        os.unlink(self.path)
+        os.mkfifo(self.path)
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
+
+    def test_linked_config_is_not_returned(self):
+        self.found("{}")
+        other = os.path.join(self.home, "other")
+        os.rename(self.folder, other)
+        os.symlink(other, self.folder)
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
+        os.unlink(self.folder)
+        os.mkdir(self.folder)
+        os.symlink(os.path.join(other, "config.json"), self.path)
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
+
+
 class RepoTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
