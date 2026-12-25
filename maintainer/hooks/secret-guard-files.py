@@ -96,7 +96,9 @@ def run():
             raise secret_guard.GuardError("no file path in the tool input")
         spelled = home.rstrip("/") + shown[1:] if shown == "~" or shown.startswith("~/") else shown
         path = os.path.normpath(os.path.join(cwd, spelled))
-        if tool != "Read" and tl_home and names_settings(secret_guard, path, tl_home):
+        if any(name.strip().startswith(secret_guard.ALIAS_ROOTS) for name in (spelled, secret_guard.real_path(path))):
+            reason = path + ": an alias path can hide a protected file, use the ordinary path"
+        elif tool != "Read" and tl_home and names_settings(secret_guard, path, tl_home):
             reason = path + ": the operator edits the secret guard settings outside Claude Code"
         else:
             reason = refusal(secret_guard, path, home, settings)

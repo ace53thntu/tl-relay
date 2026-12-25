@@ -322,6 +322,22 @@ done
 
 out=$(hook "$(payload Read file_path "$F/.ENV")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies an upper-case spelling" || bad "file hook upper-case: '$out'"
+mkdir -p "$H/.ssh/a/b"
+printf 'MARKER_ENV\n' > "$H/.ssh/alias_id"
+REAL_ID="$(cd "$H/.ssh" && pwd -P)/alias_id"
+for alias in "$(stat -f '/.vol/%d/%i' "$F/.env")" "$(stat -f '/.vol/%d/%i' "$REAL_ID")" "/.nofollow$REAL_ID" "/.resolve/1$REAL_ID" \
+  "$(stat -f '/.vol/%d/%i' "$H/.ssh/a/b")/../../../.ssh/alias_id"; do
+  root=$(printf '%s' "$alias" | cut -d/ -f2)
+  [ "$(cat "$alias")" = MARKER_ENV ] && ok "$root opens the test file" || bad "$root does not open $alias"
+  for pair in "Read file_path" "Edit file_path"; do
+    set -- $pair
+    out=$(hook "$(payload "$1" "$2" "$alias")")
+    [ "$(decision "$out")" = deny ] && ok "file hook denies $1 through $root" || bad "file hook $1 through $root: '$out'"
+  done
+done
+out=$(hook "$(payload Read file_path "//.nofollow$REAL_ID")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies an alias root behind two slashes" || bad "file hook two slashes: '$out'"
+rm -r "$H/.ssh"
 out=$(hook "$(payload Read file_path "$F/innocent.txt")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies a symlink to a key" || bad "file hook symlink: '$out'"
 ln -s "$F/plain.txt" "$F/.env.linked"
