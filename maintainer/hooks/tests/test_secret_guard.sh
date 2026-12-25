@@ -367,6 +367,10 @@ out=$(hook "$(payload Read file_path " spaced.txt")")
 [ -z "$out" ] && ok "file hook allows a plain file with a leading space" || bad "file hook spaced plain file: '$out'"
 out=$(hook "$(payload Read file_path "$FEFF$REAL_ID")" env LC_ALL=en_US.ISO8859-1)
 [ "$(decision "$out")" = deny ] && ok "file hook reads the payload as UTF-8 in a Latin-1 locale" || bad "file hook Latin-1 locale: '$out'"
+out=$(hook "$(printf '\357\273\277')$(payload Read file_path "$F/plain.txt")")
+[ "$(decision "$out")" = deny ] && ok "file hook denies a payload with a byte-order mark" || bad "file hook byte-order mark: '$out'"
+out=$(payload Read file_path "$F/plain.txt" | iconv -f UTF-8 -t UTF-16 | guard /usr/bin/python3 -I "$FILES" 2>&1)
+[ "$(decision "$out")" = deny ] && ok "file hook denies a UTF-16 payload" || bad "file hook UTF-16 payload: '$out'"
 out=$(hook "$(payload Read file_path " $REAL_ID")" env TL_RELAY_GUARD_MODE=log)
 { [ -z "$out" ] && [ "$(wc -l < "$TLH/secret-guard/files.jsonl")" -eq 1 ] \
   && [ "$(jq -r .path "$TLH/secret-guard/files.jsonl")" = " $REAL_ID" ]; } \
