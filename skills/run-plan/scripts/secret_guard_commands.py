@@ -388,12 +388,17 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
             yield piece, ""
 
 
+def _below_alias_root(path: str) -> bool:
+    return ("/" + path.lstrip("/")).startswith(secret_guard.ALIAS_ROOTS)
+
+
 def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
     files = [spelling + ("/" if path.endswith("/*") else "")
              for path in opened if path.startswith(home + "/")
              for spelling in _lowered_spellings(path.rstrip("*"))]
     if not files:
         return False
+    files += secret_guard.ALIAS_ROOTS
     for token in args:
         for path, rest in _path_parts(token):
             if ".." in rest:
@@ -404,6 +409,8 @@ def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opene
             if path.startswith("~/"):
                 named.append(home + path[1:])
             for full in named:
+                if _below_alias_root(full):
+                    return True
                 if rest:
                     directory, name = os.path.split(full)
                     head = os.path.join(secret_guard.real_path(directory), name).casefold()

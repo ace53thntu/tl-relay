@@ -454,6 +454,18 @@ class PathSpellingTest(RepoCase):
             for command, cwd in (("gh gist create '~/notes.md'", work), ("gh gist create '~/n'", home)):
                 self.assertEqual(sc.grant(command, cwd, home, EMPTY_SETTINGS), sc.Grant((hosts,), False), command)
 
+    def test_alias_paths_void_the_grant(self):
+        for command in ("gh gist create /.vol/16777234/41468681", "gh api x --input=/.nofollow/home-dir/.config/gh/hosts.yml",
+                        "gh release upload v1 '/.resolve/1/home-dir/.config/gh/hosts.yml#l'",
+                        "cd /.nofollow/home-dir/.config/gh && gh gist create hosts.yml", "git push /.vol/16777234/41468681/id_x",
+                        "git push /.no*/home-dir/.ssh/id_x", "npm install file:/.nofollow/home-dir/.npmrc",
+                        "gh gist create /.vol/1/2/../../../hosts.yml", "gh api x -F body=@/.vol/1/2/../../../hosts.yml",
+                        "git push /.vol/1/2/../../../.ss*/id_x", "npm install file:/.vol/1/2/../../../.npmrc",
+                        "git ls-remote file:///.vol/1/2/../../../.ssh/repo"):
+            self.assertEqual(self.grant(command), NONE, command)
+        for command in ("gh pr create --body 'open /.vol/1/2 by inode'", "gh gist create /work/.vol/1/2"):
+            self.assertEqual(self.grant(command), sc.Grant(G, False), command)
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):

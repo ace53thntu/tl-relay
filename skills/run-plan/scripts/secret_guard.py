@@ -20,6 +20,7 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 SBPL_CHUNK = 200
 DENIAL_TEXT = b"Operation not permitted"
 DATA_VOLUME = "/system/volumes/data"
+ALIAS_ROOTS = ("/.vol/", "/.nofollow/", "/.resolve/")
 GUARDED_OPS = "file-read-data file-write-unlink file-link"
 UNSANDBOXED_PROGRAMS = ("/bin/ps", "/usr/bin/top", "/usr/bin/log", "/usr/bin/sandbox-exec")
 UNSANDBOXED_NAMES = ("Google Chrome", "Google Chrome for Testing", "Chromium", "chrome-headless-shell")
