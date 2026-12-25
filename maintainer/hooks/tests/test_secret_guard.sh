@@ -341,6 +341,10 @@ REL_VOL="$(stat -f '.vol/%d/%i' "$H/.ssh/a/b")/../.."
 FEFF=$(printf '\357\273\277')
 ln -s "$H/.ssh/alias_id" "$F/ alias_link"
 printf 'plain\n' > "$F/ spaced.txt"
+UNIT=$(printf '\037')
+ln -s "$H/.ssh/alias_id" "$F/${UNIT}unit_link"
+mkdir -p "$H/x/y/z"
+ln -s ../../../.ssh/alias_id "$H/x/y/z/up_link"
 while IFS='|' read -r label spelled from; do
   out=$(hook "$(payload Read file_path "$spelled" "$from")")
   [ "$(decision "$out")" = deny ] && ok "file hook denies $label" || bad "file hook $label: '$out'"
@@ -351,6 +355,9 @@ U+FEFF before an alias path|$FEFF/.nofollow$REAL_ID|$F
 a space before a protected home file| $REAL_ID|$F
 U+FEFF before a protected home file|$FEFF$REAL_ID|$F
 a space before a tilde path| ~/.ssh/alias_id|$F
+a space before a link that starts with U+001F| ${UNIT}unit_link|$F
+U+001F before a protected home file|$UNIT$REAL_ID|$F
+an alias path that needs normalizing|/./.vol/$(stat -f '%d/%i' "$H/x/y/z")/up_link|$F
 a link with a leading space| alias_link|$F
 EOF
 out=$(hook "$(payload Read file_path " spaced.txt")")
@@ -360,6 +367,7 @@ out=$(hook "$(payload Read file_path " $REAL_ID")" env TL_RELAY_GUARD_MODE=log)
   && [ "$(jq -r .path "$TLH/secret-guard/files.jsonl")" = " $REAL_ID" ]; } \
   && ok "file hook logs the path as given once" || bad "file hook log spelling: '$out'"
 rm -f "$F/ alias_link" "$F/ spaced.txt" "$TLH/secret-guard/files.jsonl"
+rm -r "$F/${UNIT}unit_link" "$H/x"
 rm -r "$H/.ssh"
 out=$(hook "$(payload Read file_path "$F/innocent.txt")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies a symlink to a key" || bad "file hook symlink: '$out'"

@@ -1,9 +1,11 @@
-import os, re, sys
+import os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "skills", "run-plan", "scripts"))
 
 GREP_REASON = "Grep can read protected files and the sandbox does not cover it; use grep in the shell"
-BLANK_ENDS = re.compile("\\A[\\s\ufeff]+|[\\s\ufeff]+\\Z")
+JAVASCRIPT_BLANKS = ("\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+                     "\u2028\u2029\u202f\u205f\u3000\ufeff")
+CONTROL_BLANKS = "\x1c\x1d\x1e\x1f\x85"
 
 
 def deny(reason):
@@ -63,7 +65,7 @@ def judge(guard, tool, spelling, cwd, home, tl_home, settings):
     spelled = home.rstrip("/") + spelling[1:] if spelling == "~" or spelling.startswith("~/") else spelling
     joined = os.path.join(cwd, spelled)
     path = os.path.normpath(joined)
-    if any(("/" + name.lstrip("/")).startswith(guard.ALIAS_ROOTS) for name in (joined, guard.real_path(path))):
+    if any(("/" + name.lstrip("/")).startswith(guard.ALIAS_ROOTS) for name in (joined, path, guard.real_path(path))):
         return path + ": an alias path can hide a protected file, use the ordinary path"
     if tool != "Read" and tl_home and names_settings(guard, path, tl_home):
         return path + ": the operator edits the secret guard settings outside Claude Code"
@@ -106,7 +108,8 @@ def run():
         shown = given.get("file_path") or given.get("notebook_path") or ""
         if not isinstance(shown, str) or not shown:
             raise secret_guard.GuardError("no file path in the tool input")
-        for spelling in dict.fromkeys((shown, BLANK_ENDS.sub("", shown))):
+        readings = (shown, shown.strip(JAVASCRIPT_BLANKS), shown.strip(JAVASCRIPT_BLANKS + CONTROL_BLANKS))
+        for spelling in dict.fromkeys(readings):
             reason = judge(secret_guard, tool, spelling, cwd, home, tl_home, settings)
             if reason is not None:
                 break
