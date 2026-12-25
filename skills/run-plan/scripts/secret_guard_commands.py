@@ -439,6 +439,16 @@ def _gh_forwards_exec(key: Tuple[str, ...], args: Sequence[Tok]) -> bool:
                for arg in args[texts.index("--"):])
 
 
+def _moves(path: str, base: str) -> bool:
+    full = os.path.join(base, path)
+    return _below_alias_root(full) or secret_guard.real_path(full) != secret_guard.real_path(os.path.normpath(full))
+
+
+def _shell_folder(cwd: str) -> str:
+    logical = os.environ.get("PWD", cwd)
+    return logical if secret_guard.real_path(logical) == secret_guard.real_path(cwd) else cwd
+
+
 def _git_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]]:
     workdir = base
     index = 1
@@ -447,7 +457,7 @@ def _git_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]]
         if index + 1 >= len(tokens):
             return None
         value = tokens[index + 1]
-        if option == "-C" and _plain_path(value):
+        if option == "-C" and _plain_path(value) and not _moves(value, workdir):
             workdir = _absolute(value, workdir)
         elif option == "-c" and (value in ALLOWED_GIT_HELPERS or value.startswith(ALLOWED_GIT_CONFIG)):
             pass
@@ -466,7 +476,8 @@ def _tool_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]
     index = 1
     workdir = base
     while index < len(tokens) and tokens[index].startswith("-"):
-        if tokens[index] not in paths or index + 1 >= len(tokens) or not _plain_path(tokens[index + 1]):
+        if (tokens[index] not in paths or index + 1 >= len(tokens) or not _plain_path(tokens[index + 1])
+                or _moves(tokens[index + 1], workdir)):
             return None
         workdir = _absolute(tokens[index + 1], workdir)
         index += 2
@@ -554,7 +565,8 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
     words, cd_path, prefixed = parsed
     tokens = [word.text for word in words]
     base = _absolute(cd_path, cwd) if cd_path else cwd
-    split = _tool_prefix(tokens, base)
+    moved = cd_path and any(_moves(cd_path, folder) for folder in (cwd, _shell_folder(cwd)))
+    split = None if moved else _tool_prefix(tokens, base)
     opened: List[str] = []
     delete = False
     if split is not None:
@@ -571,7 +583,9 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
                 home_paths.append(home + "/.ssh/*")
             if rule.gh:
                 home_paths.append(home + "/.config/gh/hosts.yml")
-            safe = not _names_home_path(args, (base, workdir), home, home_paths) and not _gh_expands(key, args)
+            top = secret_guard.git_root(workdir) if key[0] == "git" else None
+            bases = (base, workdir, top or workdir)
+            safe = not _names_home_path(args, bases, home, home_paths) and not _gh_expands(key, args)
             if _gh_forwards_exec(key, args):
                 safe = False
             if tokens[0] == "git" and not rule.delete and _scan(

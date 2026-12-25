@@ -466,6 +466,33 @@ class PathSpellingTest(RepoCase):
         for command in ("gh pr create --body 'open /.vol/1/2 by inode'", "gh gist create /work/.vol/1/2"):
             self.assertEqual(self.grant(command), sc.Grant(G, False), command)
 
+    def test_folder_that_leads_elsewhere_voids_the_grant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(os.path.realpath(tmp), "home")
+            hosts = home + "/.config/gh/hosts.yml"
+            work = home + "/work"
+            for path in (home + "/.config/gh", home + "/.config/other", home + "/.ssh", work + "/sub"):
+                os.makedirs(path)
+            pathlib.Path(hosts).write_text("MARKER_ENV\n")
+            os.symlink(home + "/.config/other", work + "/l")
+            git(work, "init", "-q")
+            checkout = os.path.join(os.path.realpath(tmp), "checkout")
+            os.makedirs(checkout)
+            os.symlink(checkout, home + "/proj")
+            os.symlink(home + "/.config", os.path.join(os.path.dirname(checkout), "l"))
+            with mock.patch.dict(os.environ, {"PWD": home + "/proj"}):
+                for command in ("cd ../.config/gh && gh gist create hosts.yml", "cd ../l/../.config/gh && gh gist create hosts.yml"):
+                    self.assertEqual(sc.grant(command, checkout, home, EMPTY_SETTINGS), NONE, command)
+            command = "git ls-remote ../.ssh/repo"
+            self.assertEqual(sc.grant(command, work + "/sub", home, EMPTY_SETTINGS), NONE, command)
+            for command in ("cd l/../gh && gh gist create hosts.yml", "git -C l/../gh push origin",
+                            "cd /.vol/1/2/../../.. && gh gist create hosts.yml", "git -C /.vol/1/2 push origin",
+                            "git -C /.vol/1/2/../../../.ssh push origin", "npm --prefix l/../x install"):
+                self.assertEqual(sc.grant(command, work, home, EMPTY_SETTINGS), NONE, command)
+            for command in ("cd l && gh pr list", "cd sub/.. && gh pr list", "cd ../work && gh pr list"):
+                self.assertEqual(sc.grant(command, work, home, EMPTY_SETTINGS), sc.Grant((hosts,), False), command)
+            self.assertNotEqual(sc.grant("git -C sub/.. push origin", work, home, EMPTY_SETTINGS), NONE)
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
