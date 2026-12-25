@@ -1,0 +1,2 @@
+expect: verify-app
+I changed how the library catalogue service handles overdue renewals, so POST /loans/:id/renew should now return 409 when another member has a hold on the book. So far I've only got unit tests with a mocked repository. Before I open the PR, can you see whether it really behaves that way when somebody calls it?

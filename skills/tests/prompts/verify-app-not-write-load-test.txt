@@ -1,0 +1,2 @@
+expect: write-load-test
+The ticket availability route works fine when I call it by hand on the running service. What I don't know is whether it survives 800 requests per second when a big concert goes on sale. Work out the ramp-up, how long to hold it, and the latency and error limits that would make us call off the release.

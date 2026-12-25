@@ -1,0 +1,2 @@
+expect: verify-app
+Use verify-app on the refund endpoint I changed in the payments service. Start the service, send it a few real requests including a partial refund, and tell me what came back.

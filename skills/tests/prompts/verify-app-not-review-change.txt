@@ -1,0 +1,2 @@
+expect: review-change
+The new endpoint for pausing a gym membership is finished on my branch, and I've already tried it against the running service. Before it gets merged, go over the diff against the acceptance criteria in docs/pause-membership.md and tell me what I missed or got wrong.

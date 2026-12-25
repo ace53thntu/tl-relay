@@ -1,0 +1,2 @@
+expect: verify-done
+I think the date parsing fix in the invoice app is finished, and I'm about to tell the team that the unit suite and the type check both pass. Make sure that's actually true before I say it and commit.
