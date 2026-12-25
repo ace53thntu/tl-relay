@@ -25,6 +25,7 @@ Finish this section before you start anything. When you can dispatch a subagent,
 2. Read the response. Then read everything the change wrote: the whole row, message or file, and the log lines.
 3. Go through `inputs.md` row by row, and note what the change did with each key.
 4. Judge each key by the purpose of the change, as its title, ticket or design states it. A list or a rule in the code is the implementation, not the purpose. A gap between the two is a defect.
+5. Send the same requests to the app without the change: its flag off, or the parent commit. The results must differ, or the check proves nothing. Without this run, the verdict is never `Verified`.
 
 When you find no caller, say so under `Not covered`.
 
