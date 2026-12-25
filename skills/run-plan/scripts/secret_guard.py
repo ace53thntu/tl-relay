@@ -452,10 +452,15 @@ def supported() -> bool:
 
 
 def temp_roots(env: Mapping[str, str]) -> List[str]:
-    candidates = ["/tmp", "/var/folders"]
+    roots = [real_path("/tmp"), real_path("/var/folders")]
     if env.get("TMPDIR"):
-        candidates.append(env["TMPDIR"])
-    return list(dict.fromkeys(real_path(path) for path in candidates))
+        path = without_data_volume("/" + os.path.abspath(env["TMPDIR"]).lstrip("/"))
+        for link in ("/tmp", "/var"):
+            if path.startswith(link + "/"):
+                path = real_path(link) + path[len(link):]
+        if real_path(env["TMPDIR"]) == path:
+            roots.append(path)
+    return list(dict.fromkeys(roots))
 
 
 def _sbpl_string(text: str) -> str:

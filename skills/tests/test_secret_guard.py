@@ -203,6 +203,33 @@ class HomeNpmrcTest(unittest.TestCase):
         self.assertEqual(sg.safe_home_npmrc(self.home), [])
 
 
+class TempRootsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = os.path.realpath(tmp.name)
+        self.system = sg.temp_roots({})
+
+    def test_folder_is_a_root(self):
+        folder = os.path.join(self.dir, "t")
+        for given in (folder, folder + "/", folder + "//", "/" + folder):
+            self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system + [folder], given)
+        os.mkdir(folder)
+        self.assertEqual(sg.temp_roots({"TMPDIR": folder}), self.system + [folder])
+
+    def test_folder_below_a_system_link_is_a_root(self):
+        for given in ("/tmp/tl-relay-missing", "/var/tl-relay-missing"):
+            self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system + [os.path.realpath(given)])
+
+    def test_link_is_not_a_root(self):
+        link = os.path.join(self.dir, "t")
+        for target in (os.path.join(self.dir, "home/.ssh"), self.dir, "/"):
+            os.symlink(target, link)
+            for given in (link, link + "/", link + "/below", link + "/../below"):
+                self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system, (given, target))
+            os.unlink(link)
+
+
 class HomeDockerConfigTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
