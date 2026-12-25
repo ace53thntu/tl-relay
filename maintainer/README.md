@@ -139,7 +139,7 @@ Next, set `deny`, run the install, and restart each session.
 
 | Command | Opens |
 |---|---|
-| `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every `.npmrc` file on the machine |
+| `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every file named `.npmrc` on the machine. When an `.npmrc` is a link to a protected file with another name, that file stays closed. `npm` then runs without its settings and shows no error, `pnpm` prints a warning, and `yarn` 1 stops with `EPERM`. Move the file to an ordinary folder and keep the name `.npmrc`, because the guard does not protect a file named `npmrc`. An operator row that ends in `/.npmrc` follows the same rule. |
 | `git fetch`, `git pull`, `git push`, `git clone`, `git ls-remote` | `~/.ssh` and `~/.config/gh/hosts.yml` |
 | `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks, when the file holds the content that the index or the last commit holds for it. A tracked link, a path behind a linked directory and a path that holds `*` open nothing. |
 | The `gh` subcommands that work with GitHub, such as `pr`, `issue`, `repo`, `run`, `api` and `release`, plus `gh auth status` | `~/.config/gh/hosts.yml` |
@@ -174,7 +174,7 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | Ignore rules | The guard reads the ignore rules in the working tree, so an edit to `.gitignore` changes what it protects. A global ignore file counts too. A commit that adds the file's name also opens it once no rule matches. |
 | Hard links that already exist | The guard cannot stop reads through a hard link that already exists under an ordinary name. |
 | Other spellings of a path | The exceptions compare names. A composed accent written another way, `%2e` or `/~/` in a `file:` URL and `~user` in a git argument can still name a protected file. |
-| Files under the temporary directory | The guard leaves files under `/tmp`, `/var/folders` and `TMPDIR` readable. |
+| Files under the temporary directory | The guard leaves files under `/tmp`, `/var/folders` and `TMPDIR` readable. It ignores a `TMPDIR` that is a link or sits below one, so protected files there stay closed; set `TMPDIR` to the real path. The system links `/tmp` and `/var` are accepted. |
 | Package install scripts | A package install script inherits the install exception, so it can read every `.npmrc` file on the machine. |
 | Environment variables | The guard does not protect environment variables; any command can read the values the shell exports. |
 | Platforms other than macOS | The guard needs macOS. On Linux, `install` accepts `log` and `deny`. The wrapper then exits 2 for every shell command and every hook, so the session is unusable in both modes. Set `remove` and install from a terminal. |

@@ -203,6 +203,37 @@ class HomeNpmrcTest(unittest.TestCase):
         self.assertEqual(sg.safe_home_npmrc(self.home), [])
 
 
+class TempRootsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = os.path.realpath(tmp.name)
+        self.system = sg.temp_roots({})
+
+    def test_folder_is_a_root(self):
+        folder = os.path.join(self.dir, "t")
+        for given in (folder, folder + "/", folder + "//", "/" + folder):
+            self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system + [folder], given)
+        os.mkdir(folder)
+        self.assertEqual(sg.temp_roots({"TMPDIR": folder}), self.system + [folder])
+
+    def test_folder_below_a_system_link_is_a_root(self):
+        for given in ("/tmp/tl-relay-missing", "/var/tl-relay-missing"):
+            self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system + [os.path.realpath(given)])
+
+    def test_data_volume_folder_is_a_root(self):
+        for given in (DATA + "/tl-relay-missing", DATA + self.dir):
+            self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system + [sg.real_path(given)], given)
+
+    def test_link_is_not_a_root(self):
+        link = os.path.join(self.dir, "t")
+        for target in (os.path.join(self.dir, "home/.ssh"), self.dir, "/"):
+            os.symlink(target, link)
+            for given in (link, link + "/", link + "/below", link + "/../below"):
+                self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system, (given, target))
+            os.unlink(link)
+
+
 class HomeDockerConfigTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1299,6 +1330,26 @@ class ProfileTest(unittest.TestCase):
         os.symlink(self.path("home/.ssh/id"), link)
         for path in (link, self.path("home/.ssh/id")):
             self.assertNotIn("MARKER_SSH", self.run_in("/bin/cat", path, readable=[link]).stdout, path)
+
+    def test_opened_npmrc_link_opens_no_other_name(self):
+        self.link(self.put("home/vault", "MARKER_VAULT"), "home/.ssh/work")
+        for relative in ("home/.npmrc", "home/.ssh/.npmrc"):
+            for target in ("home/.ssh/id", "home/vault", "server.key"):
+                link = self.link(self.path(target), relative)
+                for opened in ([link], [link + "/"], [link + "/."], [self.path("home/.NPMRC")], ["*/.npmrc"]):
+                    self.assertNoMarker(self.run_in("/bin/cat", link, opened=opened), "MARKER_SSH", "MARKER_VAULT", "MARKER_KEY")
+                os.unlink(link)
+
+    def test_opened_npmrc_link_to_another_npmrc_opens(self):
+        link = self.link(self.put("home/dotfiles/.npmrc", "MARKER_DOTFILES"), "home/.npmrc")
+        for opened in ([link], ["*/.npmrc"]):
+            self.assertIn("MARKER_DOTFILES", self.run_in("/bin/cat", link, opened=opened).stdout)
+        below = self.link(self.path("home/dotfiles/.npmrc"), "home/.ssh/.npmrc")
+        self.assertIn("MARKER_DOTFILES", self.run_in("/bin/cat", below, opened=[self.path("home/.s*/.npmrc")]).stdout)
+
+    def test_temp_folder_that_became_a_link_opens_no_target(self):
+        link = self.link(self.path("home/.ssh"), "t")
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/id"), temp=[link]), "MARKER_SSH")
 
 
 if __name__ == "__main__":
