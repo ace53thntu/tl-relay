@@ -370,6 +370,19 @@ class GhSingleQuoteTest(RepoCase):
         self.assertEqual(self.grant("pnpm test '$v'", settings), NONE)
 
 
+class GhFileArgumentTest(RepoCase):
+    P = HOME + "/.config/gh"
+
+    def test_codespace_and_skill_have_no_built_in_grant(self):
+        for command in ("gh codespace cp -r ~/.config/gh remote:b", "cd ~/.config && gh codespace cp -r gh remote:b",
+                        "gh codespace ssh -- -o ProxyCommand=x", "gh codespace cp -- -F x a remote:b",
+                        "gh codespace list", "gh skill install ~/.config --from-local --all",
+                        "cd ~/.config/gh && gh skill add . --from-local", "gh skill publish ~/.config", "gh skill list"):
+            self.assertEqual(self.grant(command), NONE, command)
+        row = sg.Settings(((("gh", "codespace", "list"), (self.P + "/hosts.yml",)),), {})
+        self.assertEqual(self.grant("gh codespace list", row), sc.Grant(G, False))
+
+
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
         path = os.path.join(parent, name)
@@ -411,9 +424,9 @@ class TargetRootsTest(RepoCase):
         self.assertEqual(self.grant(command, cwd=self.repo), NONE)
 
 
-GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "codespace", "discussion", "event", "gist",
+GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "discussion", "event", "gist",
                "gpg-key", "issue", "label", "licenses", "org", "pr", "preview", "project", "release", "repo",
-               "ruleset", "run", "search", "secret", "skill", "ssh-key", "status", "variable", "workflow")
+               "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow")
 
 
 class FixRoundTest(RepoCase):
@@ -460,7 +473,8 @@ class FixRoundTest(RepoCase):
     def test_gh_builtin_commands(self):
         for name in GH_COMMANDS:
             self.assertEqual(self.grant(f"gh {name} x"), sc.Grant(G, False), name)
-        for name in ("alias", "co", "completion", "config", "copilot", "extension", "auth", "version", "help"):
+        for name in ("alias", "co", "completion", "config", "copilot", "extension", "auth", "version", "help",
+                     "codespace", "skill"):
             self.assertEqual(self.grant(f"gh {name} x"), NONE, name)
         for command in ("gh auth login", "gh auth token", "gh auth logout", "gh auth refresh", "gh auth switch"):
             self.assertEqual(self.grant(command), NONE, command)

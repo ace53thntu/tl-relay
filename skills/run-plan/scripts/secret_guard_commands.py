@@ -98,10 +98,10 @@ EMPTY = Grant((), False)
 FILE_HOOK = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
                                           "maintainer", "hooks", "secret-guard-files.py"))
 FILE_HOOK_GRANT = Grant(("*/.npmrc",), False)
-GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "codespace", "discussion", "event", "gist",
+GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "discussion", "event", "gist",
                "gpg-key", "issue", "label", "licenses", "org", "pr", "preview", "project", "release", "repo",
-               "ruleset", "run", "search", "secret", "skill", "ssh-key", "status", "variable", "workflow")
-GH_PATTERN_COMMANDS = ("codespace", "gist", "release")
+               "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow")
+GH_PATTERN_COMMANDS = ("gist", "release")
 RULES: Dict[Tuple[str, ...], Rule] = {
     ("pnpm", "install"): Rule(npm=True),
     ("pnpm", "add"): Rule(npm=True),
