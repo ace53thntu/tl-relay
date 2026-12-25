@@ -1229,6 +1229,12 @@ class ProfileTest(unittest.TestCase):
             with self.assertRaisesRegex(sg.GuardError, "sandbox let a protected file be read"):
                 sg.self_check(self.home, tl_home)
 
+    def test_readable_path_that_became_a_link_opens_no_target(self):
+        link = self.path("home/.npmrc")
+        os.symlink(self.path("home/.ssh/id"), link)
+        for path in (link, self.path("home/.ssh/id")):
+            self.assertNotIn("MARKER_SSH", self.run_in("/bin/cat", path, readable=[link]).stdout, path)
+
 
 if __name__ == "__main__":
     unittest.main()

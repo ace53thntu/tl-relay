@@ -598,7 +598,7 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
     exempt += [_below_target(target, rest, True) for relative, _, target in links if not os.path.isfile(target)
                for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
     exempt += [_filter("subpath", real_path(path)) for path in temp]
-    exempt += [_filter("literal", real_path(path)) for path in readable]
+    exempt += [_filter("literal", path) for path in readable]
     exempt += [item for glob in opened for item in _opened_filters(glob, real_home, links)]
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
     if delete:
