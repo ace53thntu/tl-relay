@@ -13,6 +13,8 @@ LEADING = re.compile(r"\A(cd [^\s;&|<>()$`\\'\"]+ && )?(GH_TOKEN=\$\(gh auth tok
 OPERATOR_CHARS = "();<>|&"
 BLANKS = " \t\n"
 NOT_PLAIN = "\r`$\\"
+LITERAL_IN_SINGLE_QUOTES = "$\\"
+QUOTED = re.compile(r""""[^"]*"|'[^']*'""")
 BRACES = re.compile(r"\{(?=.*(?:,|\.\.))", re.DOTALL)
 GLOB = re.compile(r"[*?\[]")
 MULTIPLE = re.compile(BRACES.pattern + "|" + GLOB.pattern, re.DOTALL)
@@ -383,13 +385,19 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
             yield piece, ""
 
 
+def _unescaped(token: Tok) -> Tok:
+    kept = [index for index, char in enumerate(token.text) if char != "\\"]
+    return token._replace(text="".join(token.text[index] for index in kept),
+                          unquoted="".join(token.unquoted[index] for index in kept))
+
+
 def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
     files = [spelling + ("/" if path.endswith("/*") else "")
              for path in opened if path.startswith(home + "/")
              for spelling in _lowered_spellings(path.rstrip("*"))]
     if not files:
         return False
-    for token in args:
+    for token in [*args, *(_unescaped(arg) for arg in args if "\\" in arg.text)]:
         for path, rest in _path_parts(token):
             if ".." in rest:
                 return True
@@ -471,6 +479,11 @@ def _worktree_files(target: str, workdir: str, home: str, settings: Settings) ->
     return _tracked_in(root, home, settings)
 
 
+def _without_literals(command: str) -> str:
+    drop = str.maketrans("", "", LITERAL_IN_SINGLE_QUOTES)
+    return QUOTED.sub(lambda match: match[0].translate(drop) if match[0][0] == "'" else match[0], command)
+
+
 def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str], bool]]:
     command = command.strip(BLANKS)
     leading = LEADING.match(command)
@@ -478,7 +491,7 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
     command = (leading.group(1) or "") + command[leading.end():]
     if command.endswith(" 2>&1"):
         command = command[:-5]
-    if not command or any(char in command for char in NOT_PLAIN):
+    if not command or any(char in _without_literals(command) for char in NOT_PLAIN):
         return None
     tokens = _lex(command)
     if not tokens:
@@ -493,7 +506,7 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
         cd_path = path[0].text
         tokens = tokens[3:]
     words = _expand(tokens, home)
-    if not words:
+    if not words or words[0].text != "gh" and any(char in command for char in LITERAL_IN_SINGLE_QUOTES):
         return None
     return words, cd_path, prefixed
 

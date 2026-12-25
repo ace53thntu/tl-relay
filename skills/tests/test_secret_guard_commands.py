@@ -320,6 +320,45 @@ class RefusedTest(RepoCase):
             self.assertEqual(self.grant(command), NONE, repr(command))
 
 
+class GhSingleQuoteTest(RepoCase):
+    JQ = "--jq '.[]|\"\\(.name) \\(.id)\"'"
+
+    def test_single_quoted_dollar_and_backslash_keep_the_gh_grant(self):
+        for command in ("gh pr list --json name,id " + self.JQ,
+                        "GH_TOKEN=$(gh auth token -u example) gh run list " + self.JQ,
+                        "cd /work/app && gh api repos/x/app " + self.JQ + " 2>&1",
+                        "cd '/work/$v' && gh pr list",
+                        "gh api x --jq '.a as $v | $v'",
+                        "gh api graphql -f query='query($n:Int!){a(n:$n){b}}'",
+                        "gh pr list --search \"it's\" --jq '$v' --json \"a\""):
+            self.assertEqual(self.grant(command), sc.Grant(G, False), command)
+
+    def test_dollar_and_backslash_outside_single_quotes_void_the_gh_grant(self):
+        for command in ('gh api x --jq "$X"', "gh api x --jq \"'$(cat .env)'\"", "gh api x --jq '.a'$X",
+                        "gh api x --jq \\'$X\\'", "gh api x --jq $'a'", "gh api x --jq '$v' \"\\\"\"",
+                        "gh api x '$v' $(cat .env)", "gh api x --jq '$v", "gh api x # '\ncat $X '"):
+            self.assertEqual(self.grant(command), NONE, command)
+
+    def test_single_quotes_leave_the_other_gh_rules_in_force(self):
+        hosts = HOME + "/.config/gh/hosts.yml"
+        for tail in (" && ls", " | cat", " > log", "; ls", "\nls", " --input " + hosts, " `id`"):
+            self.assertEqual(self.grant("gh api x " + self.JQ + tail), NONE, tail)
+        for command in ("gh auth token " + self.JQ, "gh alias set x '$v'",
+                        "gh auth status --show-token " + self.JQ,
+                        f"gh gist create '{HOME}/.config/gh/host\\s.yml'",
+                        f"gh release upload v1 '{HOME}/.con\\fig/gh/hosts.yml'",
+                        f"gh gist create '{HOME}/.config/gh/host\\s'*",
+                        f"cd {HOME}/.config/gh && gh gist create 'host\\s.yml'"):
+            self.assertEqual(self.grant(command), NONE, command)
+
+    def test_single_quotes_change_no_other_program(self):
+        for command in ("pnpm install '$v'", "npm ci '\\v'", "git push origin '$v'", "rm -f '$v'",
+                        f"git -C {self.repo} commit -m 'a $v'", "cd '/work/$v' && pnpm install"):
+            self.assertEqual(self.grant(command), NONE, command)
+        settings = sg.Settings(((("pnpm", "test"), ("*/.env.test",)),), {})
+        self.assertEqual(self.grant("pnpm test '$v'", settings), NONE)
+
+
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
         path = os.path.join(parent, name)
@@ -640,8 +679,11 @@ class NewlineTest(RepoCase):
             self.assertEqual(self.grant(command, settings), NONE, repr(command))
 
     def test_other_refused_characters_stay_refused_inside_quotes(self):
-        for char in ("\r", "$", "`", "\\"):
+        for char in ("\r", "`"):
             self.assertEqual(self.grant("gh pr create --body 'one\n" + char + "two'"), NONE, repr(char))
+        for char in ("\r", "$", "`", "\\"):
+            self.assertEqual(self.grant('gh pr create --body "one\n' + char + 'two"'), NONE, repr(char))
+            self.assertEqual(self.grant("git push origin 'one\n" + char + "two'"), NONE, repr(char))
 
     def test_quoted_newline_does_not_hide_a_home_path(self):
         self.assertEqual(self.grant(f"gh api x -F 'a\nb=@{HOME}/.config/gh/hosts.yml'"), NONE)
@@ -756,7 +798,8 @@ class ShellAgreementTest(unittest.TestCase):
     SAMPLES = ['git commit -am"Fix it"', "git commit -m '- fix list'", 'gh pr create --body ""', "a 'b c'\"d e\"f",
                "x '' y", 'a""b', "\"a b\"'c d'", 'git -c user.name="A B" commit', "say \"it's\"", "a#b c",
                "'~' x", "k=v 'a b'=c", "a\txb", "a\xa0b", "'a;b' \"c&&d\" e", 'a "b \\" c"',
-               "a \\\n b", "a\\\nb c", '"a\\\nb" c', "a\\\n#b", "'a\\\nb'", "a \\\n'' b"]
+               "a \\\n b", "a\\\nb c", '"a\\\nb" c', "a\\\n#b", "'a\\\nb'", "a \\\n'' b",
+               "--jq '.[]|\"\\(.name) $v\"'", "\"it's\" '$v' \"a'b\""]
 
     def words(self, shell, text):
         script = "show() { for w; do printf '<%s>' \"$w\"; done; }; show " + text
