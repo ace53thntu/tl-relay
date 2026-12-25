@@ -382,6 +382,25 @@ class GhFileArgumentTest(RepoCase):
         row = sg.Settings(((("gh", "codespace", "list"), (self.P + "/hosts.yml",)),), {})
         self.assertEqual(self.grant("gh codespace list", row), sc.Grant(G, False))
 
+    def test_wildcards_that_can_expand_void_the_gh_grant(self):
+        for command in (f"gh gist create '{self.P}/host?.yml'", f'gh gist create "{self.P}/host[s].yml"',
+                        f"gh gist new '{self.P}/host*'", f"gh release upload v1 '{self.P}/host*'",
+                        f"gh release create v1 '{self.P}/host*'", f"gh release new v1 '{self.P}/host*'",
+                        f"gh release -R o/r upload v1 '{self.P}/host*'", f"gh gist create '{self.P}/host\\s.yml'",
+                        f"gh release upload v1 {self.P}/hosts.yml#lab*", "gh gist create '/work/lin*'",
+                        "gh gist create /work/lin*", "gh api x --input /work/lin*", "gh issue create -F /work/lin*",
+                        "gh release up* v1 x", "gh release upload v1 dist/*", "gh release upload v1 *.tgz",
+                        "gh release create v1 --notes 'Fixes [bug]'"):
+            self.assertEqual(self.grant(command), NONE, command)
+
+    def test_wildcards_that_stay_text_keep_the_gh_grant(self):
+        for command in ("gh release list --json name --jq '.[]|\"\\(.name)...\"'",
+                        "gh release view v1 --json assets --jq '.assets[].name'", "gh gist list --filter 'a*'",
+                        "gh api 'repos/x/app?per_page=1'", "gh pr create --body '* one ... two'",
+                        "gh release upload v1 dist/app.tgz", "gh gist create notes.md --desc 'a, b'"):
+            self.assertEqual(self.grant(command), sc.Grant(G, False), command)
+            self.assertEqual(self.grant(command, cwd=HOME), sc.Grant(G, False), command)
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
@@ -600,7 +619,6 @@ class SecondFixRoundTest(RepoCase):
             self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), NONE, tail)
         self.assertEqual(self.grant("rm -rf *"), sc.Grant((), True))
         self.assertEqual(self.grant("git clean -fd *"), sc.Grant((), True))
-        self.assertEqual(self.grant("gh release upload v1 *.tgz"), sc.Grant(G, False))
         self.assertEqual(self.grant("gh auth status '-?'"), sc.Grant(G, False))
         for tail in ("add src/*.ts", "add src/*/../a", "add -- *", "commit -m '-* x'"):
             self.assertEqual(self.grant(f"git -C {self.repo} {tail}"), sc.Grant(self.tracked, False), tail)
@@ -628,7 +646,7 @@ class SecondFixRoundTest(RepoCase):
 
     def test_argument_outside_the_opened_home_paths_keeps_the_grant(self):
         for command in ("gh ssh-key add ~/.ssh/id_example.pub", "gh gist create ~/notes.md", "gh gist create hosts.yml",
-                        "gh release upload v1 dist/*", "gh api 'repos/x/app?per_page=1'",
+                        "gh api 'repos/x/app?per_page=1'",
                         "gh pr create --body 'see ~/.config/gh/hosts.yml'"):
             self.assertEqual(self.grant(command), sc.Grant(G, False), command)
         self.assertEqual(self.grant("git clone git@example.invalid:x/app.git ~/app"), sc.Grant(S + G, False))

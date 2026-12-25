@@ -91,7 +91,6 @@ class Rule(NamedTuple):
     tracked: bool = False
     delete: bool = False
     target: bool = False
-    patterns: bool = False
 
 
 EMPTY = Grant((), False)
@@ -101,7 +100,7 @@ FILE_HOOK_GRANT = Grant(("*/.npmrc",), False)
 GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "discussion", "event", "gist",
                "gpg-key", "issue", "label", "licenses", "org", "pr", "preview", "project", "release", "repo",
                "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow")
-GH_PATTERN_COMMANDS = ("gist", "release")
+GH_FILE_SUBCOMMANDS = ("create", "new", "upload")
 RULES: Dict[Tuple[str, ...], Rule] = {
     ("pnpm", "install"): Rule(npm=True),
     ("pnpm", "add"): Rule(npm=True),
@@ -126,7 +125,7 @@ RULES: Dict[Tuple[str, ...], Rule] = {
     ("rm",): Rule(delete=True),
     ("gh", "auth", "status"): Rule(gh=True),
 }
-RULES.update({("gh", name): Rule(gh=True, patterns=name in GH_PATTERN_COMMANDS) for name in GH_COMMANDS})
+RULES.update({("gh", name): Rule(gh=True) for name in GH_COMMANDS})
 
 
 def _unwrap(command: str) -> str:
@@ -387,19 +386,13 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
             yield piece, ""
 
 
-def _unescaped(token: Tok) -> Tok:
-    text = token.text.replace("\\", "")
-    return token._replace(text=text, unquoted=text)
-
-
-def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str],
-                     patterns: bool) -> bool:
+def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
     files = [spelling + ("/" if path.endswith("/*") else "")
              for path in opened if path.startswith(home + "/")
              for spelling in _lowered_spellings(path.rstrip("*"))]
     if not files:
         return False
-    for token in [*args, *(_unescaped(arg) for arg in args if patterns and "\\" in arg.text)]:
+    for token in args:
         for path, rest in _path_parts(token):
             if ".." in rest:
                 return True
@@ -417,6 +410,15 @@ def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opene
                          for found in _lowered_spellings(full) for item in files):
                     return True
     return False
+
+
+def _gh_expands(key: Tuple[str, ...], args: Sequence[Tok]) -> bool:
+    if key[0] != "gh":
+        return False
+    if any(GLOB.search(arg.unquoted) for arg in args):
+        return True
+    return (key[1] in ("gist", "release") and any(arg.text in GH_FILE_SUBCOMMANDS for arg in args)
+            and any("\\" in arg.text or GLOB.search(arg.text) for arg in args))
 
 
 def _git_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]]:
@@ -551,7 +553,7 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
                 home_paths.append(home + "/.ssh/*")
             if rule.gh:
                 home_paths.append(home + "/.config/gh/hosts.yml")
-            safe = not _names_home_path(args, (base, workdir), home, home_paths, rule.patterns)
+            safe = not _names_home_path(args, (base, workdir), home, home_paths) and not _gh_expands(key, args)
             if tokens[0] == "git" and not rule.delete and _scan(
                     args, name, EXEC_LONG + EXEC_LONG_ONLY.get(key[1], ()), EXEC_SHORT.get(key[1], "")):
                 safe = False
