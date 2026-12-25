@@ -413,6 +413,21 @@ class GhFileArgumentTest(RepoCase):
                         "gh gist clone x d -- --depth 1"):
             self.assertEqual(self.grant(command), sc.Grant(G, False), command)
 
+    def test_label_does_not_hide_a_link_to_a_protected_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(os.path.realpath(tmp), "home")
+            hosts = home + "/.config/gh/hosts.yml"
+            os.makedirs(os.path.dirname(hosts))
+            pathlib.Path(hosts).write_text("MARKER_ENV\n")
+            for name in ("a,b", "a#b", 'a"b', "a,b.png"):
+                os.symlink(hosts, os.path.join(home, name))
+            for command in ("gh release upload v1 'a,b#lab'", "gh issue artifact create 1 'a#b#lab'",
+                            "gh release upload v1 'a\"b#lab'", "gh issue comment 1 -b x --attach 'a,b.png#lab'",
+                            "gh issue comment 1 -b x --attach='a,b.png#lab'"):
+                self.assertEqual(sc.grant(command, home, home, EMPTY_SETTINGS), NONE, command)
+            self.assertEqual(sc.grant("gh release upload v1 'c,d#lab'", home, home, EMPTY_SETTINGS),
+                             sc.Grant((hosts,), False))
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):

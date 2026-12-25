@@ -381,8 +381,10 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
         whole = text[start:start + MAX_PATH + 1]
         if len(whole) <= MAX_PATH:
             yield whole, ""
-        piece = re.split('[#,"]', whole, maxsplit=1)[0]
-        if piece != whole:
+        pieces = {re.split('[#,"]', whole, maxsplit=1)[0]}
+        if start in (0, text.find("=") + 1):
+            pieces.update(whole[:index] for index, char in enumerate(whole) if char == "#")
+        for piece in pieces - {whole}:
             yield piece, ""
 
 
