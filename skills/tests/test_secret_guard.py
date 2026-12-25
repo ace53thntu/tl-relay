@@ -1388,13 +1388,24 @@ class ProfileTest(unittest.TestCase):
         link = self.link(self.path("home/.aws/credentials"), "home/.ssh/x")
         linked = self.link(self.path("home"), "linked-home")
         other = self.link(self.path("home"), "other-home")
-        for home in (self.home, linked, "/" + linked, linked + "/."):
+        for home in (self.home, linked, "/" + linked, linked + "/.", self.path("missing/../home")):
             for opened in (home + "/.ssh/*", "/" + home + "/.ssh/*", other + "/.ssh/*", self.path("home/.ssh/*"),
                            self.path("home/.SSH/x"), self.path("home//.ssh/x"), self.path("home/.aws/../.ssh/*"),
+                           self.path("home/missing/../.ssh/*"), self.path("home/.ssh/../.ssh/x"),
                            DATA + self.path("home/.ssh/x")):
                 profile = sg.build_profile(home, opened=[opened])
                 result = subprocess.run(sg.wrap(["/bin/cat", link], profile), capture_output=True, text=True)
                 self.assertNoMarker(result, "MARKER_AWS")
+
+    def test_opened_home_file_is_known_with_dots_in_its_path(self):
+        link = self.link(self.path("home/.ssh/id"), "home/.config/gh/hosts.yml")
+        for row in ("home/.config/gh/../gh/hosts.yml", "home/.config/./gh//hosts.yml", "home/.config/x/../gh/hosts.yml"):
+            self.assertNoMarker(self.run_in("/bin/cat", link, opened=[self.path(row)]), "MARKER_SSH")
+
+    def test_opened_row_that_only_passes_a_home_folder_keeps_its_file_open(self):
+        path = self.put("home/proj/server.pem", "MARKER_PROJ")
+        for row in ("home/proj/server.pem", "home/.ssh/../proj/server.pem"):
+            self.assertIn("MARKER_PROJ", self.run_in("/bin/cat", path, opened=[self.path(row)]).stdout, row)
 
     def test_opened_home_folder_is_known_in_another_unicode_form(self):
         self.home = os.path.join(self.dir, "jos\u00e9")

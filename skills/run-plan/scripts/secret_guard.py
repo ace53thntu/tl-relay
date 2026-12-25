@@ -590,7 +590,7 @@ def _opened_filters(glob: str, real_home: str, links: Sequence[Tuple[str, str, s
 
 def _same_folder(path: str, other: str) -> bool:
     try:
-        return os.path.samefile(path, other)
+        return os.path.samefile(real_path(path), other or "/")
     except OSError:
         return False
 
@@ -598,7 +598,7 @@ def _same_folder(path: str, other: str) -> bool:
 def _home_entry(glob: str, real_home: str) -> Optional[str]:
     parts = glob.split("/")
     for count in range(len(parts) - 1, 0, -1):
-        rest = "/".join(part for part in parts[count:] if part not in ("", ".")).casefold() + "/"
+        rest = os.path.normpath("/".join(parts[count:]).lstrip("/")).casefold() + "/"
         entry = next((entry for entry in PROTECTED_HOME_PATHS if rest.startswith(entry + "/")), None)
         if entry is not None and _same_folder("/".join(parts[:count]) + "/", real_home):
             return entry
