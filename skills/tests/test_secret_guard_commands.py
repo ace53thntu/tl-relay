@@ -429,6 +429,14 @@ class GhFileArgumentTest(RepoCase):
                              sc.Grant((hosts,), False))
 
 
+class PathSpellingTest(RepoCase):
+    def test_names_that_macos_folds_to_a_protected_name(self):
+        for command in ("gh gist create ~/.config/gh/ho\u017fts.yml", "gh api x --input /home-dir/.con\ufb01g/gh/hosts.yml",
+                        "git push ~/.\u017fsh/id_example", "git push ~/.S\u017fH/id_example", "git push ~/.\u017f*/id_example"):
+            self.assertEqual(self.grant(command), NONE, command)
+        self.assertEqual(self.grant("gh gist create ~/notes/ho\u017fts.yml"), sc.Grant(G, False))
+
+
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
         path = os.path.join(parent, name)

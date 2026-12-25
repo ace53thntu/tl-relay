@@ -360,7 +360,7 @@ def _previews(args: Sequence[Tok], name: str) -> bool:
 
 
 def _lowered_spellings(path: str) -> List[str]:
-    return [spelling.lower() for spelling in secret_guard.spellings(path)]
+    return [spelling.casefold() for spelling in secret_guard.spellings(path)]
 
 
 def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
@@ -405,7 +405,7 @@ def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opene
                 full = os.path.join(base, path)
                 if rest:
                     directory, name = os.path.split(full)
-                    head = os.path.join(secret_guard.real_path(directory), name).lower()
+                    head = os.path.join(secret_guard.real_path(directory), name).casefold()
                     if any(item.startswith(head) or item.endswith("/") and head.startswith(item) for item in files):
                         return True
                 elif any(found == item or item.endswith("/") and found.startswith(item)
