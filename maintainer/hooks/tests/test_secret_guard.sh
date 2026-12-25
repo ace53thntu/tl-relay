@@ -359,9 +359,14 @@ a space before a link that starts with U+001F| ${UNIT}unit_link|$F
 U+001F before a protected home file|$UNIT$REAL_ID|$F
 an alias path that needs normalizing|/./.vol/$(stat -f '%d/%i' "$H/x/y/z")/up_link|$F
 a link with a leading space| alias_link|$F
+a space after a protected file|$F/.env |$F
+U+FEFF after a protected file|$F/.env$FEFF|$F
+U+001F after a protected file|$F/.env$UNIT|$F
 EOF
 out=$(hook "$(payload Read file_path " spaced.txt")")
 [ -z "$out" ] && ok "file hook allows a plain file with a leading space" || bad "file hook spaced plain file: '$out'"
+out=$(hook "$(payload Read file_path "$FEFF$REAL_ID")" env LC_ALL=en_US.ISO8859-1)
+[ "$(decision "$out")" = deny ] && ok "file hook reads the payload as UTF-8 in a Latin-1 locale" || bad "file hook Latin-1 locale: '$out'"
 out=$(hook "$(payload Read file_path " $REAL_ID")" env TL_RELAY_GUARD_MODE=log)
 { [ -z "$out" ] && [ "$(wc -l < "$TLH/secret-guard/files.jsonl")" -eq 1 ] \
   && [ "$(jq -r .path "$TLH/secret-guard/files.jsonl")" = " $REAL_ID" ]; } \

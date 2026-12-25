@@ -88,7 +88,7 @@ def run():
     import json
     import secret_guard
 
-    payload = json.load(sys.stdin)
+    payload = json.load(sys.stdin.buffer)
     tool = payload.get("tool_name", "")
     given = payload.get("tool_input") or {}
     mode = os.environ.get("TL_RELAY_GUARD_MODE", "deny")

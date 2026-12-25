@@ -531,7 +531,7 @@ class PathSpellingTest(RepoCase):
             self.assertEqual(sc.grant(command, HOME + "/work", HOME, EMPTY_SETTINGS), sc.Grant(G, False), command)
 
     def test_exported_git_folder_voids_the_git_grant(self):
-        for name in ("GIT_DIR", "GIT_WORK_TREE"):
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
             with mock.patch.dict(os.environ, {name: "/elsewhere"}):
                 for command in ("git ls-remote ../.ssh/repo", "git push origin"):
                     self.assertEqual(sc.grant(command, "/work", HOME, EMPTY_SETTINGS), NONE, (name, command))

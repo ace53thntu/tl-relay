@@ -594,7 +594,7 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
             safe = not _names_home_path(args, bases, home, home_paths) and not _gh_expands(key, args)
             if _gh_forwards_exec(key, args):
                 safe = False
-            if key[0] == "git" and ("GIT_DIR" in os.environ or "GIT_WORK_TREE" in os.environ):
+            if key[0] == "git" and any(name in os.environ for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")):
                 safe = False
             if tokens[0] == "git" and not rule.delete and _scan(
                     args, name, EXEC_LONG + EXEC_LONG_ONLY.get(key[1], ()), EXEC_SHORT.get(key[1], "")):
