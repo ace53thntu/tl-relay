@@ -721,6 +721,8 @@ printf 'registry=https://example.invalid/MARKER_LINK\n' > "$H/.ssh/npmrc"
 ln -sf "$H/.ssh/npmrc" "$H/.npmrc"
 out=$(guard "$SHELL_WRAP" "$home_read" 2>&1)
 { ! has "$out" MARKER_LINK && has "$out" UC=/dev/null; } && ok "keeps a home npmrc closed when it links into .ssh" || bad "home npmrc link: '$out'"
+out=$(guard "$SHELL_WRAP" "$(text 'pnpm install')" 2>&1)
+{ ! has "$out" MARKER_LINK && has "$out" UC=; } && ok "an install opens no other file that the home npmrc links to" || bad "install through a home npmrc link: '$out'"
 rm -f "$H/.npmrc" "$H/.ssh/npmrc"
 mv "$T/home-npmrc.keep" "$H/.npmrc"
 out=$(guard "$SHELL_WRAP" "$home_read" 2>&1)

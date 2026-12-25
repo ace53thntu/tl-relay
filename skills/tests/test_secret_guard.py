@@ -1300,6 +1300,22 @@ class ProfileTest(unittest.TestCase):
         for path in (link, self.path("home/.ssh/id")):
             self.assertNotIn("MARKER_SSH", self.run_in("/bin/cat", path, readable=[link]).stdout, path)
 
+    def test_opened_npmrc_link_opens_no_other_name(self):
+        self.link(self.put("home/vault", "MARKER_VAULT"), "home/.ssh/work")
+        for relative in ("home/.npmrc", "home/.ssh/.npmrc"):
+            for target in ("home/.ssh/id", "home/vault", "server.key"):
+                link = self.link(self.path(target), relative)
+                for opened in ([link], [self.path("home/.NPMRC")], ["*/.npmrc"]):
+                    self.assertNoMarker(self.run_in("/bin/cat", link, opened=opened), "MARKER_SSH", "MARKER_VAULT", "MARKER_KEY")
+                os.unlink(link)
+
+    def test_opened_npmrc_link_to_another_npmrc_opens(self):
+        link = self.link(self.put("home/dotfiles/.npmrc", "MARKER_DOTFILES"), "home/.npmrc")
+        for opened in ([link], ["*/.npmrc"]):
+            self.assertIn("MARKER_DOTFILES", self.run_in("/bin/cat", link, opened=opened).stdout)
+        below = self.link(self.path("home/dotfiles/.npmrc"), "home/.ssh/.npmrc")
+        self.assertIn("MARKER_DOTFILES", self.run_in("/bin/cat", below, opened=[self.path("home/.s*/.npmrc")]).stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

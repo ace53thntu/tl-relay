@@ -139,7 +139,7 @@ Next, set `deny`, run the install, and restart each session.
 
 | Command | Opens |
 |---|---|
-| `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every `.npmrc` file on the machine |
+| `pnpm install`, `pnpm add`, `yarn install`, `npm ci`, `npm install` | Every file named `.npmrc` on the machine. When an `.npmrc` is a link to a protected file with another name, that file stays closed. `npm` and `pnpm` then run without its settings and show no error, so move the file out of the protected folder. An operator row that ends in `/.npmrc` follows the same rule. |
 | `git fetch`, `git pull`, `git push`, `git clone`, `git ls-remote` | `~/.ssh` and `~/.config/gh/hosts.yml` |
 | `git add`, `git commit`, `git switch`, `git checkout`, `git stash`, `git merge`, `git rebase`, `git pull`, `git worktree add` | Protected files that the repository tracks, when the file holds the content that the index or the last commit holds for it. A tracked link, a path behind a linked directory and a path that holds `*` open nothing. |
 | The `gh` subcommands that work with GitHub, such as `pr`, `issue`, `repo`, `run`, `api` and `release`, plus `gh auth status` | `~/.config/gh/hosts.yml` |
