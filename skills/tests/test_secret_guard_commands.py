@@ -395,7 +395,7 @@ class GhFileArgumentTest(RepoCase):
                         f"gh release upload v1 {self.P}/hosts.yml#lab*", "gh gist create '/work/lin*'",
                         "gh gist create /work/lin*", "gh api x --input /work/lin*", "gh issue create -F /work/lin*",
                         "gh release up* v1 x", "gh release upload v1 dist/*", "gh release upload v1 *.tgz",
-                        "gh release create v1 --notes 'Fixes [bug]'"):
+                        "gh release create v1 --notes 'Fixes [bug]'", "gh api repos/x/app?per_page=1"):
             self.assertEqual(self.grant(command), NONE, command)
 
     def test_wildcards_that_stay_text_keep_the_gh_grant(self):
