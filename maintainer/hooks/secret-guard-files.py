@@ -1,8 +1,9 @@
-import os, sys
+import os, re, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "skills", "run-plan", "scripts"))
 
 GREP_REASON = "Grep can read protected files and the sandbox does not cover it; use grep in the shell"
+BLANK_ENDS = re.compile("\\A[\\s\ufeff]+|[\\s\ufeff]+\\Z")
 
 
 def deny(reason):
@@ -58,6 +59,17 @@ def refusal(guard, path, home, settings):
     return path + ": protected file, the file tools cannot open it"
 
 
+def judge(guard, tool, spelling, cwd, home, tl_home, settings):
+    spelled = home.rstrip("/") + spelling[1:] if spelling == "~" or spelling.startswith("~/") else spelling
+    joined = os.path.join(cwd, spelled)
+    path = os.path.normpath(joined)
+    if any(("/" + name.lstrip("/")).startswith(guard.ALIAS_ROOTS) for name in (joined, guard.real_path(path))):
+        return path + ": an alias path can hide a protected file, use the ordinary path"
+    if tool != "Read" and tl_home and names_settings(guard, path, tl_home):
+        return path + ": the operator edits the secret guard settings outside Claude Code"
+    return refusal(guard, path, home, settings)
+
+
 def record(tl_home, tool, path):
     import json
     from datetime import datetime
@@ -94,12 +106,10 @@ def run():
         shown = given.get("file_path") or given.get("notebook_path") or ""
         if not isinstance(shown, str) or not shown:
             raise secret_guard.GuardError("no file path in the tool input")
-        spelled = home.rstrip("/") + shown[1:] if shown == "~" or shown.startswith("~/") else shown
-        path = os.path.normpath(os.path.join(cwd, spelled))
-        if tool != "Read" and tl_home and names_settings(secret_guard, path, tl_home):
-            reason = path + ": the operator edits the secret guard settings outside Claude Code"
-        else:
-            reason = refusal(secret_guard, path, home, settings)
+        for spelling in dict.fromkeys((shown, BLANK_ENDS.sub("", shown))):
+            reason = judge(secret_guard, tool, spelling, cwd, home, tl_home, settings)
+            if reason is not None:
+                break
     if reason is None:
         return
     if mode == "log":

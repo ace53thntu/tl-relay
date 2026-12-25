@@ -360,7 +360,7 @@ def _previews(args: Sequence[Tok], name: str) -> bool:
 
 
 def _lowered_spellings(path: str) -> List[str]:
-    return [spelling.lower() for spelling in secret_guard.spellings(path)]
+    return [spelling.casefold() for spelling in secret_guard.spellings(path)]
 
 
 def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
@@ -388,24 +388,33 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
             yield piece, ""
 
 
+def _below_alias_root(path: str) -> bool:
+    return ("/" + path.lstrip("/")).startswith(secret_guard.ALIAS_ROOTS)
+
+
 def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
-    files = [spelling + ("/" if path.endswith("/*") else "")
+    files = [entry
              for path in opened if path.startswith(home + "/")
-             for spelling in _lowered_spellings(path.rstrip("*"))]
+             for spelling in _lowered_spellings(path.rstrip("*"))
+             for entry in ((spelling, spelling + "/") if path.endswith("/*") else (spelling,))]
     if not files:
         return False
+    files += secret_guard.ALIAS_ROOTS
     for token in args:
         for path, rest in _path_parts(token):
             if ".." in rest:
                 return True
             if not path and not rest or len(path) > MAX_PATH:
                 continue
-            path = home + path[1:] if path.startswith("~/") else path
-            for base in bases:
-                full = os.path.join(base, path)
+            named = [os.path.join(base, path) for base in bases]
+            if path.startswith("~/"):
+                named.append(home + path[1:])
+            for full in named:
+                if _below_alias_root(full):
+                    return True
                 if rest:
                     directory, name = os.path.split(full)
-                    head = os.path.join(secret_guard.real_path(directory), name).lower()
+                    head = os.path.join(secret_guard.real_path(directory), name).casefold()
                     if any(item.startswith(head) or item.endswith("/") and head.startswith(item) for item in files):
                         return True
                 elif any(found == item or item.endswith("/") and found.startswith(item)
@@ -431,6 +440,21 @@ def _gh_forwards_exec(key: Tuple[str, ...], args: Sequence[Tok]) -> bool:
                for arg in args[texts.index("--"):])
 
 
+def _moves(path: str, base: str) -> bool:
+    full = os.path.join(base, path)
+    plain = os.path.normpath(full)
+    return (_below_alias_root(full) or _below_alias_root(plain)
+            or secret_guard.real_path(full) != secret_guard.real_path(plain))
+
+
+def _shell_folder(cwd: str) -> str:
+    logical = os.environ.get("PWD", cwd)
+    try:
+        return logical if os.path.samefile(logical, cwd) else cwd
+    except OSError:
+        return cwd
+
+
 def _git_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]]:
     workdir = base
     index = 1
@@ -439,7 +463,7 @@ def _git_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]]
         if index + 1 >= len(tokens):
             return None
         value = tokens[index + 1]
-        if option == "-C" and _plain_path(value):
+        if option == "-C" and _plain_path(value) and not _moves(value, workdir):
             workdir = _absolute(value, workdir)
         elif option == "-c" and (value in ALLOWED_GIT_HELPERS or value.startswith(ALLOWED_GIT_CONFIG)):
             pass
@@ -458,7 +482,8 @@ def _tool_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]
     index = 1
     workdir = base
     while index < len(tokens) and tokens[index].startswith("-"):
-        if tokens[index] not in paths or index + 1 >= len(tokens) or not _plain_path(tokens[index + 1]):
+        if (tokens[index] not in paths or index + 1 >= len(tokens) or not _plain_path(tokens[index + 1])
+                or _moves(tokens[index + 1], workdir)):
             return None
         workdir = _absolute(tokens[index + 1], workdir)
         index += 2
@@ -546,7 +571,8 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
     words, cd_path, prefixed = parsed
     tokens = [word.text for word in words]
     base = _absolute(cd_path, cwd) if cd_path else cwd
-    split = _tool_prefix(tokens, base)
+    moved = cd_path and any(_moves(cd_path, folder) for folder in (cwd, _shell_folder(cwd)))
+    split = None if moved else _tool_prefix(tokens, base)
     opened: List[str] = []
     delete = False
     if split is not None:
@@ -563,7 +589,11 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
                 home_paths.append(home + "/.ssh/*")
             if rule.gh:
                 home_paths.append(home + "/.config/gh/hosts.yml")
-            safe = not _names_home_path(args, (base, workdir), home, home_paths) and not _gh_expands(key, args)
+            top = secret_guard.git_root(workdir) if key[0] == "git" else None
+            bases = [base, workdir, top or workdir]
+            if key[0] == "git" and "GIT_WORK_TREE" in os.environ:
+                bases.append(_absolute(os.environ["GIT_WORK_TREE"], workdir))
+            safe = not _names_home_path(args, bases, home, home_paths) and not _gh_expands(key, args)
             if _gh_forwards_exec(key, args):
                 safe = False
             if tokens[0] == "git" and not rule.delete and _scan(

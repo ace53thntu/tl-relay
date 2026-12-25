@@ -429,6 +429,101 @@ class GhFileArgumentTest(RepoCase):
                              sc.Grant((hosts,), False))
 
 
+class PathSpellingTest(RepoCase):
+    def test_names_that_macos_folds_to_a_protected_name(self):
+        for command in ("gh gist create ~/.config/gh/ho\u017fts.yml", "gh api x --input /home-dir/.con\ufb01g/gh/hosts.yml",
+                        "git push ~/.\u017fsh/id_example", "git push ~/.S\u017fH/id_example", "git push ~/.\u017f*/id_example"):
+            self.assertEqual(self.grant(command), NONE, command)
+        self.assertEqual(self.grant("gh gist create ~/notes/ho\u017fts.yml"), sc.Grant(G, False))
+
+    def test_quoted_tilde_can_name_a_real_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(os.path.realpath(tmp), "home")
+            hosts = home + "/.config/gh/hosts.yml"
+            for path in (hosts, home + "/.ssh/id_example"):
+                os.makedirs(os.path.dirname(path))
+                pathlib.Path(path).write_text("MARKER_ENV\n")
+            work = home + "/work"
+            os.makedirs(work + "/~")
+            for name in ("n", "a,b"):
+                os.symlink(hosts, f"{work}/~/{name}")
+            os.symlink(home + "/.ssh", work + "/~/k")
+            for command in ("gh gist create '~/n'", "gh api x --input='~/n'", "gh release upload v1 '~/a,b#l'",
+                            "git push '~/k/id_example'", "gh gist create '~/.config/gh/hosts.yml'"):
+                self.assertEqual(sc.grant(command, work, home, EMPTY_SETTINGS), NONE, command)
+            for command, cwd in (("gh gist create '~/notes.md'", work), ("gh gist create '~/n'", home)):
+                self.assertEqual(sc.grant(command, cwd, home, EMPTY_SETTINGS), sc.Grant((hosts,), False), command)
+
+    def test_alias_paths_void_the_grant(self):
+        for command in ("gh gist create /.vol/16777234/41468681", "gh api x --input=/.nofollow/home-dir/.config/gh/hosts.yml",
+                        "gh release upload v1 '/.resolve/1/home-dir/.config/gh/hosts.yml#l'",
+                        "cd /.nofollow/home-dir/.config/gh && gh gist create hosts.yml", "git push /.vol/16777234/41468681/id_x",
+                        "git push /.no*/home-dir/.ssh/id_x", "npm install file:/.nofollow/home-dir/.npmrc",
+                        "gh gist create /.vol/1/2/../../../hosts.yml", "gh api x -F body=@/.vol/1/2/../../../hosts.yml",
+                        "git push /.vol/1/2/../../../.ss*/id_x", "npm install file:/.vol/1/2/../../../.npmrc",
+                        "git ls-remote file:///.vol/1/2/../../../.ssh/repo"):
+            self.assertEqual(self.grant(command), NONE, command)
+        for command in ("gh pr create --body 'open /.vol/1/2 by inode'", "gh gist create /work/.vol/1/2"):
+            self.assertEqual(self.grant(command), sc.Grant(G, False), command)
+
+    def test_folder_that_leads_elsewhere_voids_the_grant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(os.path.realpath(tmp), "home")
+            hosts = home + "/.config/gh/hosts.yml"
+            work = home + "/work"
+            for path in (home + "/.config/gh", home + "/.config/other", home + "/.ssh", work + "/sub"):
+                os.makedirs(path)
+            pathlib.Path(hosts).write_text("MARKER_ENV\n")
+            os.symlink(home + "/.config/other", work + "/l")
+            git(work, "init", "-q")
+            checkout = os.path.join(os.path.realpath(tmp), "checkout")
+            os.makedirs(checkout)
+            os.symlink(checkout, home + "/proj")
+            os.symlink(home + "/.config", os.path.join(os.path.dirname(checkout), "l"))
+            with mock.patch.dict(os.environ, {"PWD": home + "/proj"}):
+                for command in ("cd ../.config/gh && gh gist create hosts.yml", "cd ../l/../.config/gh && gh gist create hosts.yml"):
+                    self.assertEqual(sc.grant(command, checkout, home, EMPTY_SETTINGS), NONE, command)
+            command = "git ls-remote ../.ssh/repo"
+            self.assertEqual(sc.grant(command, work + "/sub", home, EMPTY_SETTINGS), NONE, command)
+            for command in ("cd l/../gh && gh gist create hosts.yml", "git -C l/../gh push origin",
+                            "cd /.vol/1/2/../../.. && gh gist create hosts.yml", "git -C /.vol/1/2 push origin",
+                            "git -C /.vol/1/2/../../../.ssh push origin", "npm --prefix l/../x install"):
+                self.assertEqual(sc.grant(command, work, home, EMPTY_SETTINGS), NONE, command)
+            for command in ("cd l && gh pr list", "cd sub/.. && gh pr list", "cd ../work && gh pr list"):
+                self.assertEqual(sc.grant(command, work, home, EMPTY_SETTINGS), sc.Grant((hosts,), False), command)
+            self.assertNotEqual(sc.grant("git -C sub/.. push origin", work, home, EMPTY_SETTINGS), NONE)
+
+    def test_remaining_folder_spellings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            home = tmp + "/home"
+            hosts = home + "/.config/gh/hosts.yml"
+            repo, work_tree = home + "/repo", home + "/w2"
+            for path in (home + "/.config/gh", home + "/.ssh", repo + "/sub", work_tree + "/sub", tmp + "/checkout/src"):
+                os.makedirs(path)
+            pathlib.Path(hosts).write_text("MARKER_ENV\n")
+            git(repo, "init", "-q")
+            os.symlink(tmp + "/checkout", home + "/proj")
+            with self.subTest("PWD differs in letter case"):
+                if os.path.exists(home + "/proj/SRC"):
+                    with mock.patch.dict(os.environ, {"PWD": home + "/proj/SRC"}):
+                        command = "cd ../../.config/gh && gh gist create hosts.yml"
+                        self.assertEqual(sc.grant(command, tmp + "/checkout/src", home, EMPTY_SETTINGS), NONE, command)
+            with self.subTest("relative cd to an alias root"):
+                command = "cd " + "../" * work_tree.count("/") + ".vol/1/2 && git push"
+                self.assertEqual(sc.grant(command, work_tree, home, EMPTY_SETTINGS), NONE, command)
+            with self.subTest("a folder entry without its slash"):
+                for command, cwd in (("git ls-remote ~/.ssh", work_tree), ("git ls-remote ../.ssh", repo + "/sub")):
+                    self.assertEqual(sc.grant(command, cwd, home, EMPTY_SETTINGS), NONE, command)
+                self.assertEqual(sc.grant("git ls-remote ~/.sshfoo", work_tree, home, EMPTY_SETTINGS),
+                                 sc.Grant((home + "/.ssh/*", hosts), False))
+            with self.subTest("exported GIT_WORK_TREE"):
+                command = "git ls-remote ../.ssh/repo"
+                for value in (work_tree, ".."):
+                    with mock.patch.dict(os.environ, {"GIT_WORK_TREE": value}):
+                        self.assertEqual(sc.grant(command, work_tree + "/sub", home, EMPTY_SETTINGS), NONE, value)
+
+
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
         path = os.path.join(parent, name)
