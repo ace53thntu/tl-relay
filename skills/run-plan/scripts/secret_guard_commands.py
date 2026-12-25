@@ -393,9 +393,10 @@ def _below_alias_root(path: str) -> bool:
 
 
 def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
-    files = [spelling + ("/" if path.endswith("/*") else "")
+    files = [entry
              for path in opened if path.startswith(home + "/")
-             for spelling in _lowered_spellings(path.rstrip("*"))]
+             for spelling in _lowered_spellings(path.rstrip("*"))
+             for entry in ((spelling, spelling + "/") if path.endswith("/*") else (spelling,))]
     if not files:
         return False
     files += secret_guard.ALIAS_ROOTS
@@ -441,12 +442,17 @@ def _gh_forwards_exec(key: Tuple[str, ...], args: Sequence[Tok]) -> bool:
 
 def _moves(path: str, base: str) -> bool:
     full = os.path.join(base, path)
-    return _below_alias_root(full) or secret_guard.real_path(full) != secret_guard.real_path(os.path.normpath(full))
+    plain = os.path.normpath(full)
+    return (_below_alias_root(full) or _below_alias_root(plain)
+            or secret_guard.real_path(full) != secret_guard.real_path(plain))
 
 
 def _shell_folder(cwd: str) -> str:
     logical = os.environ.get("PWD", cwd)
-    return logical if secret_guard.real_path(logical) == secret_guard.real_path(cwd) else cwd
+    try:
+        return logical if os.path.samefile(logical, cwd) else cwd
+    except OSError:
+        return cwd
 
 
 def _git_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]]:
@@ -584,7 +590,9 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
             if rule.gh:
                 home_paths.append(home + "/.config/gh/hosts.yml")
             top = secret_guard.git_root(workdir) if key[0] == "git" else None
-            bases = (base, workdir, top or workdir)
+            bases = [base, workdir, top or workdir]
+            if key[0] == "git" and "GIT_WORK_TREE" in os.environ:
+                bases.append(_absolute(os.environ["GIT_WORK_TREE"], workdir))
             safe = not _names_home_path(args, bases, home, home_paths) and not _gh_expands(key, args)
             if _gh_forwards_exec(key, args):
                 safe = False

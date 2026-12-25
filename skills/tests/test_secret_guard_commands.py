@@ -493,6 +493,36 @@ class PathSpellingTest(RepoCase):
                 self.assertEqual(sc.grant(command, work, home, EMPTY_SETTINGS), sc.Grant((hosts,), False), command)
             self.assertNotEqual(sc.grant("git -C sub/.. push origin", work, home, EMPTY_SETTINGS), NONE)
 
+    def test_remaining_folder_spellings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            home = tmp + "/home"
+            hosts = home + "/.config/gh/hosts.yml"
+            repo, work_tree = home + "/repo", home + "/w2"
+            for path in (home + "/.config/gh", home + "/.ssh", repo + "/sub", work_tree + "/sub", tmp + "/checkout/src"):
+                os.makedirs(path)
+            pathlib.Path(hosts).write_text("MARKER_ENV\n")
+            git(repo, "init", "-q")
+            os.symlink(tmp + "/checkout", home + "/proj")
+            with self.subTest("PWD differs in letter case"):
+                if os.path.exists(home + "/proj/SRC"):
+                    with mock.patch.dict(os.environ, {"PWD": home + "/proj/SRC"}):
+                        command = "cd ../../.config/gh && gh gist create hosts.yml"
+                        self.assertEqual(sc.grant(command, tmp + "/checkout/src", home, EMPTY_SETTINGS), NONE, command)
+            with self.subTest("relative cd to an alias root"):
+                command = "cd " + "../" * work_tree.count("/") + ".vol/1/2 && git push"
+                self.assertEqual(sc.grant(command, work_tree, home, EMPTY_SETTINGS), NONE, command)
+            with self.subTest("a folder entry without its slash"):
+                for command, cwd in (("git ls-remote ~/.ssh", work_tree), ("git ls-remote ../.ssh", repo + "/sub")):
+                    self.assertEqual(sc.grant(command, cwd, home, EMPTY_SETTINGS), NONE, command)
+                self.assertEqual(sc.grant("git ls-remote ~/.sshfoo", work_tree, home, EMPTY_SETTINGS),
+                                 sc.Grant((home + "/.ssh/*", hosts), False))
+            with self.subTest("exported GIT_WORK_TREE"):
+                command = "git ls-remote ../.ssh/repo"
+                for value in (work_tree, ".."):
+                    with mock.patch.dict(os.environ, {"GIT_WORK_TREE": value}):
+                        self.assertEqual(sc.grant(command, work_tree + "/sub", home, EMPTY_SETTINGS), NONE, value)
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
