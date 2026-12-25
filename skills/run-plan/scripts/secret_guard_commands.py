@@ -540,7 +540,7 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
         if len(tokens) < 4 or tokens[2].kind != "op" or tokens[2].text != "&&":
             return None
         path = _expand(tokens[1:2], home)
-        if not path or not _plain_path(path[0].text):
+        if not path or not _plain_path(path[0].text) or path[0].text.startswith("+"):
             return None
         cd_path = path[0].text
         tokens = tokens[3:]

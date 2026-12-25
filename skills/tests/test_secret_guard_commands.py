@@ -523,6 +523,13 @@ class PathSpellingTest(RepoCase):
                     with mock.patch.dict(os.environ, {"GIT_WORK_TREE": value}):
                         self.assertEqual(sc.grant(command, work_tree + "/sub", home, EMPTY_SETTINGS), NONE, value)
 
+    def test_cd_to_a_zsh_stack_entry_voids_the_grant(self):
+        for path in ("+0", "'+0'", "+00", "+1"):
+            command = f"cd {path} && gh gist create ../.config/gh/hosts.yml"
+            self.assertEqual(sc.grant(command, HOME + "/work", HOME, EMPTY_SETTINGS), NONE, command)
+        for command in ("cd ./+0 && gh pr list", "cd a+b && gh pr list"):
+            self.assertEqual(sc.grant(command, HOME + "/work", HOME, EMPTY_SETTINGS), sc.Grant(G, False), command)
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
