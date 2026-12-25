@@ -149,7 +149,7 @@ Next, set `deny`, run the install, and restart each session.
 - `gh auth status` is the only `gh auth` command with an exception; `--show-token` or `-t` voids it. `gh auth login`, `switch`, `refresh`, `logout`, `setup-git` and `token` have no exception. `gh alias`, `extension`, `config`, `completion` and `copilot` have no exception. `gh codespace` and `gh skill` have none either, because both copy whole directories and `gh codespace` passes flags to `ssh` and `scp`; add an operator row for a subcommand you use, such as `gh codespace list`.
 - A flag before the subcommand voids the exception, as in `gh -R <repo> pr list`; `pnpm -r install`, `npm --silent ci` and `git --no-pager fetch` get no exception. The directory flags are permitted: `git -C`, `yarn -C`, `pnpm -C`, `--dir` and `--prefix`, and `npm --dir` and `--prefix`. They work for built-in exceptions only, and only as separate words: `--dir=<path>` before the subcommand voids the exception. An operator row must match the command from its first word, so `pnpm -C <path> test:integration` does not match a `pnpm test:integration` row. The row can hold the flag and the path, as in `pnpm -C /work/app test:integration`.
 - `-p`, `--patch`, `-v`, `--verbose`, `-i`, `--interactive`, `-e` and `--edit` void only the exception for tracked files.
-- Flags that run a program or set config void the whole git exception: `--exec`, `--upload-pack`, `--receive-pack` and `--config`.
+- Flags that run a program or set config void the whole git exception: `--exec`, `--upload-pack`, `--receive-pack` and `--config`. The same flags, and `--template`, void the `gh` exception when they stand after `--` in `gh repo clone`, `gh repo fork` or `gh gist clone`.
 - `git rebase -x`, `git ls-remote -u` and `git clone -c`, `-u` or `--template` also void the whole exception. `git -c` also voids it, except for `user.name`, `user.email`, an empty `credential.helper` and `credential.helper=!gh auth git-credential`.
 - `yarn add`, bare `yarn`, `npm i` and `pnpm i` have no exception. The operator adds a row for them.
 - Built-in and operator exceptions cover the Claude shell only, not the file tools. The OpenCode runner uses `not_secret` and ignores `exceptions`; its package installs run without the home npm config.
@@ -193,7 +193,7 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | Settings file | In `deny` mode a guarded session cannot write `<home>/secret-guard.json` directly. Renaming its parent directory still gets around this. A new row applies at once, so review changes to that file. |
 | Other writable guard files | A guarded session can still write the guard scripts, the profile's `settings.json` and `tl-relay.yaml`. |
 | yarn 1 below the home directory | yarn 1 reads `.npmrc` in each parent directory, so it fails below the home directory when `~/.npmrc` stays closed. In Claude, remove the literal credential or add an operator row. For OpenCode, put the worktree outside the home directory. |
-| Programs that git starts | Git hooks and `core.sshCommand` inherit the git exception. |
+| Programs that git starts | Git hooks and `core.sshCommand` inherit the git exception, and the `gh` exception when `gh` runs git. |
 | Other logins | Commit signing with an SSH key file, `gh pr checkout` over SSH and `~/.netrc` logins need an operator row or an agent. |
 | `sudo` | `sudo` does not start in the sandbox. |
 | OpenCode login database | OpenCode can read its own login database. |

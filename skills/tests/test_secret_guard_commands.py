@@ -401,6 +401,18 @@ class GhFileArgumentTest(RepoCase):
             self.assertEqual(self.grant(command), sc.Grant(G, False), command)
             self.assertEqual(self.grant(command, cwd=HOME), sc.Grant(G, False), command)
 
+    def test_forwarded_git_flags_that_run_a_program_void_the_gh_grant(self):
+        for command in ("gh repo clone o/r -- -c core.sshCommand=x", "gh repo clone o/r dir -- --depth 1 --config=x",
+                        "gh repo clone -- o/r --upload-pack x", "gh repo fork o/r --clone -- -u x",
+                        "gh repo clone o/r -- --template=/work/t", "gh repo clone o/r -- -qc x",
+                        "gh repo clone o/r -- -b -- -c x", "gh repo clone -u -- o/r -- -c x",
+                        "gh gist clone x -- -c core.sshCommand=x", "gh gist clone x d -- --template=/work/t"):
+            self.assertEqual(self.grant(command), NONE, command)
+        for command in ("gh repo clone o/r", "gh repo clone o/r dir -- --depth 1 --branch main",
+                        "gh repo clone o/r -- -bfix-cve", "gh repo clone -u up o/r", "gh repo create app --private -c",
+                        "gh gist clone x d -- --depth 1"):
+            self.assertEqual(self.grant(command), sc.Grant(G, False), command)
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):

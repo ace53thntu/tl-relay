@@ -421,6 +421,14 @@ def _gh_expands(key: Tuple[str, ...], args: Sequence[Tok]) -> bool:
             and any("\\" in arg.text or GLOB.search(arg.text) for arg in args))
 
 
+def _gh_forwards_exec(key: Tuple[str, ...], args: Sequence[Tok]) -> bool:
+    texts = [arg.text for arg in args]
+    if key not in (("gh", "gist"), ("gh", "repo")) or "--" not in texts:
+        return False
+    return any(_scan([arg], "git clone", EXEC_LONG + EXEC_LONG_ONLY["clone"], EXEC_SHORT["clone"])
+               for arg in args[texts.index("--"):])
+
+
 def _git_prefix(tokens: List[str], base: str) -> Optional[Tuple[List[str], str]]:
     workdir = base
     index = 1
@@ -554,6 +562,8 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
             if rule.gh:
                 home_paths.append(home + "/.config/gh/hosts.yml")
             safe = not _names_home_path(args, (base, workdir), home, home_paths) and not _gh_expands(key, args)
+            if _gh_forwards_exec(key, args):
+                safe = False
             if tokens[0] == "git" and not rule.delete and _scan(
                     args, name, EXEC_LONG + EXEC_LONG_ONLY.get(key[1], ()), EXEC_SHORT.get(key[1], "")):
                 safe = False
