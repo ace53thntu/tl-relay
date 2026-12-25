@@ -172,6 +172,17 @@ class HomeNpmrcTest(unittest.TestCase):
         self.put("dotfiles/npmrc", npmrc_line("_auth" + "Token", "abc123"))
         self.assertEqual(sg.safe_home_npmrc(self.home), [])
 
+    def test_link_swapped_for_a_file_during_the_check_is_not_returned(self):
+        os.symlink(self.put(".aws/credentials", "registry=https://example.invalid/\n"), self.path)
+
+        def swapped(path):
+            os.unlink(self.path)
+            self.put(".npmrc", "registry=https://example.invalid/\n")
+            return True
+
+        with mock.patch.object(sg, "npmrc_is_safe", side_effect=swapped):
+            self.assertEqual(sg.safe_home_npmrc(self.home), [])
+
     def test_link_to_a_protected_file_is_not_returned(self):
         for rel in (".ssh/rc", "dotfiles/.env", ".ssh/.npmrc", ".aws/a/.npmrc", ".ssh/config/.npmrc"):
             with self.subTest(rel=rel):
@@ -190,6 +201,60 @@ class HomeNpmrcTest(unittest.TestCase):
         os.symlink(target, os.path.join(self.home, ".ssh", "rc"))
         os.symlink(target, self.path)
         self.assertEqual(sg.safe_home_npmrc(self.home), [])
+
+
+class HomeDockerConfigTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.realpath(tmp.name)
+        self.folder = os.path.join(self.home, ".docker")
+        self.path = os.path.join(self.folder, "config.json")
+
+    def found(self, text):
+        os.makedirs(self.folder, exist_ok=True)
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return sg.safe_home_docker_config(self.home)
+
+    def test_config_without_a_credential_is_returned(self):
+        for text in ("{}", '{"auths": {"https://example.invalid/v1/": {}}, "credsStore": "desktop", "currentContext": "c"}',
+                     '{"credHelpers": {"example.invalid": "helper"}, "HttpHeaders": {}, "auths": null}',
+                     '{"proxies": {"default": {"httpProxy": "http://example.invalid:3128", "noProxy": "a.invalid"}}}'):
+            self.assertEqual(self.found(text), [self.path], text)
+
+    def test_config_with_a_credential_is_not_returned(self):
+        for text in ('{"auths": {"example.invalid": {"%s": "abc123"}}}' % "auth", '{"AUTHS": {"example.invalid": {"x": 1}}, "auths": {}}',
+                     '{"auths": {"a": {"%s": "abc123"}, "a": {}}}' % "identityToken", '{"auths": ["abc123"]}',
+                     '{"plugins": {"p": {"Pa\u017f\u017fword": "abc123"}}}', '{"httpheaders": {"X-Example": "abc123"}}',
+                     '{"proxies": {"default": {"httpProxy": "http://user:abc123@example.invalid"}}}',
+                     '{"proxies": {"default": {"HTTPProxy": "user:abc123@example.invalid:3128"}}}',
+                     '{"proxies": {"default": {"allProxy": "http://user:abc/123@example.invalid"}}}',
+                     '{"auths": {"https://user:abc123@example.invalid": {}}}',
+                     '{"plugins": {"p": {"k": ["http://user:abc123@example.invalid"]}}}',
+                     '{"auths": {"user:abc123@example.invalid": {}}}',
+                     '{"x": {"%s": "abc123"}}' % "auth", '{"x": {"%s": "abc123"}}' % "registryToken",
+                     '{"plugins": {"p": {"k": "-----' + 'BEGIN PRIVATE KEY-----"}}}'):
+            self.assertEqual(self.found(text), [], text)
+
+    def test_config_that_cannot_be_judged_is_not_returned(self):
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
+        for text in ("", "[]", '{"auths": {', "\ufeff{}", '{} {"auths": {}}', '{"a":' * 100000):
+            self.assertEqual(self.found(text), [], text[:20])
+        os.unlink(self.path)
+        os.mkfifo(self.path)
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
+
+    def test_linked_config_is_not_returned(self):
+        self.found("{}")
+        other = os.path.join(self.home, "other")
+        os.rename(self.folder, other)
+        os.symlink(other, self.folder)
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
+        os.unlink(self.folder)
+        os.mkdir(self.folder)
+        os.symlink(os.path.join(other, "config.json"), self.path)
+        self.assertEqual(sg.safe_home_docker_config(self.home), [])
 
 
 class RepoTest(unittest.TestCase):
@@ -1228,6 +1293,12 @@ class ProfileTest(unittest.TestCase):
         with mock.patch.object(sg, "build_profile", return_value="(version 1)(allow default)"):
             with self.assertRaisesRegex(sg.GuardError, "sandbox let a protected file be read"):
                 sg.self_check(self.home, tl_home)
+
+    def test_readable_path_that_became_a_link_opens_no_target(self):
+        link = self.path("home/.npmrc")
+        os.symlink(self.path("home/.ssh/id"), link)
+        for path in (link, self.path("home/.ssh/id")):
+            self.assertNotIn("MARKER_SSH", self.run_in("/bin/cat", path, readable=[link]).stdout, path)
 
 
 if __name__ == "__main__":

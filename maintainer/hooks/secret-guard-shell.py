@@ -149,7 +149,7 @@ def run(argv):
         start(shell_command(text), dict(os.environ))
     command = secret_guard_commands.extract_command(text)
     home_npmrc = secret_guard.safe_home_npmrc(home)
-    readable = list(home_npmrc)
+    readable = home_npmrc + secret_guard.safe_home_docker_config(home)
     opened = ()
     delete = False
     if command is not None:

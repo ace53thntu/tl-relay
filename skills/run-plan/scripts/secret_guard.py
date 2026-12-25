@@ -15,6 +15,8 @@ PACKAGE_DIR_NAMES = ("*.pem", "*.key")
 SESSION_KEY = "^.*/sessions/[0-9]+[.]" + "[0-9a-f]" * 64 + "[.]key$"
 NPMRC_SECRET_KEY = re.compile(r"(?<![A-Za-z0-9])_(?:auth|authToken|password)[\"']?\s*=\s*(.*?)\s*$", re.IGNORECASE)
 NPMRC_URL_USER = re.compile(r"//([^/\s]*)@")
+DOCKER_SECRET_KEYS = ("auth", "password", "identitytoken", "registrytoken", "httpheaders")
+DOCKER_PROXY_KEYS = ("httpproxy", "httpsproxy", "ftpproxy", "allproxy")
 PRIVATE_KEY_MARK = "-----BEGIN"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 SBPL_CHUNK = 200
@@ -163,6 +165,30 @@ def npmrc_is_safe(path: str) -> bool:
             if not all(NPMRC_PLACEHOLDER.match(piece) for piece in user.split(":")):
                 return False
     return True
+
+
+def docker_config_is_safe(path: str) -> bool:
+    import json
+
+    def checked(pairs):
+        for key, value in pairs:
+            name = key.casefold()
+            if name in DOCKER_SECRET_KEYS and value:
+                raise ValueError("credential")
+            if name == "auths" and value and (not isinstance(value, dict) or any(value.values()) or any("@" in k for k in value)):
+                raise ValueError("credential")
+            if name in DOCKER_PROXY_KEYS and "@" in str(value):
+                raise ValueError("credential")
+        text = json.dumps(pairs, ensure_ascii=False)
+        if PRIVATE_KEY_MARK in text or NPMRC_URL_USER.search(text):
+            raise ValueError("credential")
+        return dict(pairs)
+
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return isinstance(json.load(fh, object_pairs_hook=checked), dict)
+    except (OSError, ValueError, RecursionError):
+        return False
 
 
 def _git(root: str, *args: str, stdin: Optional[bytes] = None) -> subprocess.CompletedProcess:
@@ -403,15 +429,22 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
 def safe_home_npmrc(home: str) -> List[str]:
     path = os.path.join(home, ".npmrc")
     real = real_path(path)
+    canonical = real_path(home)
     if not os.path.isfile(real) or not npmrc_is_safe(real):
         return []
-    if os.path.islink(path):
-        canonical = real_path(home)
+    if real != os.path.join(canonical, ".npmrc"):
         if _is_secret(real, canonical) or is_protected(os.path.join(os.path.dirname(real), "x"), canonical):
             return []
         if any(_is_inside(real, target) for target in protected_link_targets(home)):
             return []
     return [real]
+
+
+def safe_home_docker_config(home: str) -> List[str]:
+    path = os.path.join(real_path(home), ".docker", "config.json")
+    if real_path(path) != path or not os.path.isfile(path) or not docker_config_is_safe(path):
+        return []
+    return [path]
 
 
 def supported() -> bool:
@@ -598,7 +631,7 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
     exempt += [_below_target(target, rest, True) for relative, _, target in links if not os.path.isfile(target)
                for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
     exempt += [_filter("subpath", real_path(path)) for path in temp]
-    exempt += [_filter("literal", real_path(path)) for path in readable]
+    exempt += [_filter("literal", path) for path in readable]
     exempt += [item for glob in opened for item in _opened_filters(glob, real_home, links)]
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
     if delete:
