@@ -386,9 +386,8 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
 
 
 def _unescaped(token: Tok) -> Tok:
-    kept = [index for index, char in enumerate(token.text) if char != "\\"]
-    return token._replace(text="".join(token.text[index] for index in kept),
-                          unquoted="".join(token.unquoted[index] for index in kept))
+    text = token.text.replace("\\", "")
+    return token._replace(text=text, unquoted=text)
 
 
 def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:

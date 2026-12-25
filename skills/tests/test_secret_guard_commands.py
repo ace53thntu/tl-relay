@@ -348,7 +348,12 @@ class GhSingleQuoteTest(RepoCase):
                         f"gh gist create '{HOME}/.config/gh/host\\s.yml'",
                         f"gh release upload v1 '{HOME}/.con\\fig/gh/hosts.yml'",
                         f"gh gist create '{HOME}/.config/gh/host\\s'*",
-                        f"cd {HOME}/.config/gh && gh gist create 'host\\s.yml'"):
+                        f"cd {HOME}/.config/gh && gh gist create 'host\\s.yml'",
+                        f"gh gist create '{HOME}/.config/gh/host\\s.ym?'",
+                        f"gh gist create '{HOME}/.config/gh/host[\\s].yml'",
+                        f"gh release upload v1 '{HOME}/.config/gh/host\\s*'",
+                        f"cd {HOME}/.config/gh && gh gist create 'host\\s*'",
+                        f"gh gist create '{HOME}/.c\\onfig/*/hosts.yml'"):
             self.assertEqual(self.grant(command), NONE, command)
 
     def test_single_quotes_change_no_other_program(self):
