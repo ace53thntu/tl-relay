@@ -91,6 +91,7 @@ class Rule(NamedTuple):
     tracked: bool = False
     delete: bool = False
     target: bool = False
+    patterns: bool = False
 
 
 EMPTY = Grant((), False)
@@ -100,6 +101,7 @@ FILE_HOOK_GRANT = Grant(("*/.npmrc",), False)
 GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "codespace", "discussion", "event", "gist",
                "gpg-key", "issue", "label", "licenses", "org", "pr", "preview", "project", "release", "repo",
                "ruleset", "run", "search", "secret", "skill", "ssh-key", "status", "variable", "workflow")
+GH_PATTERN_COMMANDS = ("codespace", "gist", "release")
 RULES: Dict[Tuple[str, ...], Rule] = {
     ("pnpm", "install"): Rule(npm=True),
     ("pnpm", "add"): Rule(npm=True),
@@ -124,7 +126,7 @@ RULES: Dict[Tuple[str, ...], Rule] = {
     ("rm",): Rule(delete=True),
     ("gh", "auth", "status"): Rule(gh=True),
 }
-RULES.update({("gh", name): Rule(gh=True) for name in GH_COMMANDS})
+RULES.update({("gh", name): Rule(gh=True, patterns=name in GH_PATTERN_COMMANDS) for name in GH_COMMANDS})
 
 
 def _unwrap(command: str) -> str:
@@ -390,13 +392,14 @@ def _unescaped(token: Tok) -> Tok:
     return token._replace(text=text, unquoted=text)
 
 
-def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
+def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str],
+                     patterns: bool) -> bool:
     files = [spelling + ("/" if path.endswith("/*") else "")
              for path in opened if path.startswith(home + "/")
              for spelling in _lowered_spellings(path.rstrip("*"))]
     if not files:
         return False
-    for token in [*args, *(_unescaped(arg) for arg in args if "\\" in arg.text)]:
+    for token in [*args, *(_unescaped(arg) for arg in args if patterns and "\\" in arg.text)]:
         for path, rest in _path_parts(token):
             if ".." in rest:
                 return True
@@ -548,7 +551,7 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
                 home_paths.append(home + "/.ssh/*")
             if rule.gh:
                 home_paths.append(home + "/.config/gh/hosts.yml")
-            safe = not _names_home_path(args, (base, workdir), home, home_paths)
+            safe = not _names_home_path(args, (base, workdir), home, home_paths, rule.patterns)
             if tokens[0] == "git" and not rule.delete and _scan(
                     args, name, EXEC_LONG + EXEC_LONG_ONLY.get(key[1], ()), EXEC_SHORT.get(key[1], "")):
                 safe = False
