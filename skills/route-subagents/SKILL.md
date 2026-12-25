@@ -87,7 +87,7 @@ The gate checks every `**Implementer:**` mark both ways, against "Implementer li
 A debugging thread that loops twice without progress stops iterating in its own context. The next reader gets the failing output, both sides of the suspected mismatch, and what was ruled out:
 
 - A stuck subagent hands them to the main session.
-- A stuck main session hands them to a fresh Investigator, and tries no further fix until it returns.
+- A stuck main session hands them to a fresh Investigator, and tries no further fix until it returns. It keeps an idea that has no evidence out of the prompt, and compares that idea with the returned cause. An observation goes in, even an unexplained one.
 
 ## Exceptions
 
