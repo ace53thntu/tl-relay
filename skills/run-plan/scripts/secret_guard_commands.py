@@ -400,9 +400,10 @@ def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opene
                 return True
             if not path and not rest or len(path) > MAX_PATH:
                 continue
-            path = home + path[1:] if path.startswith("~/") else path
-            for base in bases:
-                full = os.path.join(base, path)
+            named = [os.path.join(base, path) for base in bases]
+            if path.startswith("~/"):
+                named.append(home + path[1:])
+            for full in named:
                 if rest:
                     directory, name = os.path.split(full)
                     head = os.path.join(secret_guard.real_path(directory), name).casefold()

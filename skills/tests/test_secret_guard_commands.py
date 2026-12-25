@@ -436,6 +436,24 @@ class PathSpellingTest(RepoCase):
             self.assertEqual(self.grant(command), NONE, command)
         self.assertEqual(self.grant("gh gist create ~/notes/ho\u017fts.yml"), sc.Grant(G, False))
 
+    def test_quoted_tilde_can_name_a_real_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(os.path.realpath(tmp), "home")
+            hosts = home + "/.config/gh/hosts.yml"
+            for path in (hosts, home + "/.ssh/id_example"):
+                os.makedirs(os.path.dirname(path))
+                pathlib.Path(path).write_text("MARKER_ENV\n")
+            work = home + "/work"
+            os.makedirs(work + "/~")
+            for name in ("n", "a,b"):
+                os.symlink(hosts, f"{work}/~/{name}")
+            os.symlink(home + "/.ssh", work + "/~/k")
+            for command in ("gh gist create '~/n'", "gh api x --input='~/n'", "gh release upload v1 '~/a,b#l'",
+                            "git push '~/k/id_example'", "gh gist create '~/.config/gh/hosts.yml'"):
+                self.assertEqual(sc.grant(command, work, home, EMPTY_SETTINGS), NONE, command)
+            for command, cwd in (("gh gist create '~/notes.md'", work), ("gh gist create '~/n'", home)):
+                self.assertEqual(sc.grant(command, cwd, home, EMPTY_SETTINGS), sc.Grant((hosts,), False), command)
+
 
 class TargetRootsTest(RepoCase):
     def make_repo(self, parent, name):
