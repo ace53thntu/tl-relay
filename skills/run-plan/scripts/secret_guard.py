@@ -588,6 +588,15 @@ def _opened_filters(glob: str, real_home: str, links: Sequence[Tuple[str, str, s
     return list(dict.fromkeys(filters))
 
 
+def _home_entry(glob: str, homes: Sequence[str]) -> Optional[str]:
+    lowered = without_data_volume(os.path.normpath(glob)).casefold() + "/"
+    for home in homes:
+        for entry in PROTECTED_HOME_PATHS:
+            if lowered.startswith(_home_prefix(home) + entry + "/"):
+                return entry
+    return None
+
+
 def _home_parents() -> List[str]:
     parents = set()
     for entry in PROTECTED_HOME_PATHS:
@@ -644,7 +653,20 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
                for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
     exempt += [_filter("subpath", path) for path in temp]
     exempt += [_filter("literal", path) for path in readable]
-    exempt += [item for glob in opened for item in _opened_filters(glob, real_home, links)]
+    for glob in opened:
+        filters = _opened_filters(glob, real_home, links)
+        entry = _home_entry(glob, (home, real_home))
+        if entry is not None and filters:
+            others = [other for other in PROTECTED_HOME_PATHS if other != entry]
+            closed = [_sbpl_regex(below_home + _alternatives(others, ".*") + "(/.*)?$")]
+            closed += [_filter("subpath", target) for target in sorted({target for relative, _, target in links
+                       if not (relative + "/").startswith(entry + "/")})]
+            closed.append("(require-all " + _sbpl_regex(names) + " (require-not (regex " + _sbpl_string(readable_names)
+                          + " " + _sbpl_string(in_packages) + " " + _sbpl_string(SESSION_KEY) + ")))")
+            own = _sbpl_regex(below_home + _alternatives([entry], ".*") + "(/.*)?$")
+            filters = ["(require-all (require-any " + " ".join(filters) + ") (require-any " + own
+                       + " (require-not (require-any " + " ".join(closed) + "))))"]
+        exempt += filters
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
     if delete:
         rules.append("(allow file-write-unlink " + protected_names + " " + home_paths + ")")
