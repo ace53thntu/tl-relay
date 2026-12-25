@@ -1,0 +1,2 @@
+expect: verify-app
+The seat picker on our cinema booking site now greys out seats that someone else is holding and shows a countdown for your own. Component tests are green but nobody has clicked through it yet, and it ships tomorrow. Go through it the way a customer would and let me know what you see.

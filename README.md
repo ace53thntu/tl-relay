@@ -68,7 +68,7 @@ npx skills add ace53thntu/tl-relay -a codex     # Codex only
 npx skills add ace53thntu/tl-relay --list       # list the skills without installing
 ```
 
-To install one skill, add `--skill <name>` and add `--skill using-tl-relay`. The skills read their path rules from `using-tl-relay`. That suits the skills that stand alone: `brainstorm`, `debug-issue`, `test-first`, `verify-done`, `review-change`, `technical-writing`, `unslop`, `explore-codebase` and `write-plan`. A few of them hand off to the next skill in a chain, so install the chain together: `brainstorm`, `write-plan`, `run-plan`, `route-subagents` and `review-change`, or `debug-issue`, `test-first` and `verify-done`.
+To install one skill, add `--skill <name>` and add `--skill using-tl-relay`. The skills read their path rules from `using-tl-relay`. That suits the skills that stand alone: `brainstorm`, `debug-issue`, `test-first`, `verify-done`, `verify-app`, `review-change`, `technical-writing`, `unslop`, `explore-codebase` and `write-plan`. A few of them hand off to the next skill in a chain, so install the chain together: `brainstorm`, `write-plan`, `run-plan`, `route-subagents` and `review-change`, or `debug-issue`, `test-first` and `verify-done`.
 
 ### Bundles
 
@@ -170,6 +170,7 @@ With `npx skills`, no hook loads `using-tl-relay`. The skill runs only when the 
 | Process | `debug-issue` | Finds the root cause before any fix |
 | Process | `review-change` | Reviews a finished task or feature against its requirements |
 | Process | `verify-done` | Runs the check behind a claim of done, fixed or passing |
+| Process | `verify-app` | Starts the app behind a change and uses it as a caller or user would |
 | Workflow | `tl-design` | Takes a feature from source documents to a signed design set and its tickets |
 | Workflow | `tl-implement` | Builds one breakdown row of a signed design set into one pull request |
 | Workflow | `ingest-sources` | Snapshots design inputs, converts them to Markdown and records what changed between revisions |
