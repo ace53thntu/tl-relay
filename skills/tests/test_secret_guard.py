@@ -1386,12 +1386,21 @@ class ProfileTest(unittest.TestCase):
     def test_opened_home_folder_is_known_by_every_spelling(self):
         self.put("home/.aws/credentials", "MARKER_AWS")
         link = self.link(self.path("home/.aws/credentials"), "home/.ssh/x")
-        home = self.link(self.path("home"), "linked-home")
-        for opened in (home + "/.ssh/*", self.path("home/.ssh/*"), self.path("home/.SSH/x"), self.path("home//.ssh/x"),
-                       DATA + self.path("home/.ssh/x")):
-            profile = sg.build_profile(home, opened=[opened])
-            result = subprocess.run(sg.wrap(["/bin/cat", link], profile), capture_output=True, text=True)
-            self.assertNoMarker(result, "MARKER_AWS")
+        linked = self.link(self.path("home"), "linked-home")
+        other = self.link(self.path("home"), "other-home")
+        for home in (self.home, linked, "/" + linked, linked + "/."):
+            for opened in (home + "/.ssh/*", "/" + home + "/.ssh/*", other + "/.ssh/*", self.path("home/.ssh/*"),
+                           self.path("home/.SSH/x"), self.path("home//.ssh/x"), self.path("home/.aws/../.ssh/*"),
+                           DATA + self.path("home/.ssh/x")):
+                profile = sg.build_profile(home, opened=[opened])
+                result = subprocess.run(sg.wrap(["/bin/cat", link], profile), capture_output=True, text=True)
+                self.assertNoMarker(result, "MARKER_AWS")
+
+    def test_opened_home_folder_is_known_in_another_unicode_form(self):
+        self.home = os.path.join(self.dir, "jos\u00e9")
+        self.put("jos\u00e9/.aws/credentials", "MARKER_AWS")
+        link = self.link(self.path("jos\u00e9/.aws/credentials"), "jos\u00e9/.ssh/x")
+        self.assertNoMarker(self.run_in("/bin/cat", link, opened=[self.path("jose\u0301/.ssh/x")]), "MARKER_AWS")
 
     def test_opened_home_folder_link_to_a_readable_name_opens(self):
         for relative in ("certs/cacert.pem", "app/node_modules/p/test.key", "profile/sessions/123." + HEX + ".key"):
@@ -1405,7 +1414,8 @@ class ProfileTest(unittest.TestCase):
         for number in range(20):
             self.link(target, "home/.aws/linked%d" % number)
         plain = sg.build_profile(self.home).count("home/vault/aws")
-        opened = sg.build_profile(self.home, opened=[self.path("home/.ssh/*")]).count("home/vault/aws")
+        paths = [self.path("home/.ssh/" + name) for name in ("*", "id", "config")]
+        opened = sg.build_profile(self.home, opened=paths).count("home/vault/aws")
         self.assertEqual(opened - plain, 1)
 
 
