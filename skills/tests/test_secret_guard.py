@@ -1351,6 +1351,84 @@ class ProfileTest(unittest.TestCase):
         link = self.link(self.path("home/.ssh"), "t")
         self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/id"), temp=[link]), "MARKER_SSH")
 
+    def test_opened_home_folder_opens_no_file_that_another_rule_protects(self):
+        self.put("home/.aws/credentials", "MARKER_AWS")
+        self.link(self.put("home/vault/aws", "MARKER_VAULT"), "home/.aws/linked")
+        markers = ("MARKER_AWS", "MARKER_VAULT", "MARKER_ENV", "MARKER_STAGE", "MARKER_KEY", "MARKER_SSH")
+        ssh, gh = self.path("home/.ssh/*"), self.path("home/.config/gh/hosts.yml")
+        for relative, opened, target, below in (
+                ("home/.ssh/x", ssh, "home/.aws/credentials", ""), ("home/.ssh/x", ssh, "home/vault/aws", ""),
+                ("home/.ssh/x", ssh, ".env", ""), ("home/.ssh/x", ssh, "server.key", ""),
+                ("home/.ssh/d", ssh, "home/.aws", "/credentials"), ("home/.ssh/d", ssh, "sub", "/.env.stage"),
+                ("home/.config/gh/hosts.yml", gh, "home/.ssh/id", ""), ("home/.config/gh/hosts.yml", gh, ".env", "")):
+            link = self.link(self.path(target), relative)
+            self.assertNoMarker(self.run_in("/bin/cat", link + below, opened=[opened]), *markers)
+            os.unlink(link)
+
+    def test_opened_home_folder_that_is_a_link_opens_no_other_protected_folder(self):
+        self.put("home/.aws/credentials", "MARKER_AWS")
+        os.rename(self.path("home/.ssh"), self.path("old-ssh"))
+        for target, name in (("home/.aws", "credentials"), ("sub", ".env.stage")):
+            link = self.link(self.path(target), "home/.ssh")
+            result = self.run_in("/bin/cat", os.path.join(link, name), opened=[link + "/*"])
+            self.assertNoMarker(result, "MARKER_AWS", "MARKER_STAGE")
+            os.unlink(link)
+
+    def test_opened_home_folder_keeps_its_own_files_with_protected_names(self):
+        for relative in ("home/.ssh/work.pem", "home/.ssh/keys/work.key"):
+            path = self.put(relative, "MARKER_WORK")
+            self.assertIn("MARKER_WORK", self.run_in("/bin/cat", path, opened=[self.path("home/.ssh/*")]).stdout)
+
+    def test_opened_home_row_that_opens_nothing_leaves_other_files_readable(self):
+        row = self.link(self.path("home/.ssh/id"), "home/.ssh/.npmrc")
+        self.assertIn("MARKER_CONTROL", self.run_in("/bin/cat", self.path("control.txt"), opened=[row]).stdout)
+
+    def test_opened_home_folder_is_known_by_every_spelling(self):
+        self.put("home/.aws/credentials", "MARKER_AWS")
+        link = self.link(self.path("home/.aws/credentials"), "home/.ssh/x")
+        linked = self.link(self.path("home"), "linked-home")
+        other = self.link(self.path("home"), "other-home")
+        for home in (self.home, linked, "/" + linked, linked + "/.", self.path("missing/../home")):
+            for opened in (home + "/.ssh/*", "/" + home + "/.ssh/*", other + "/.ssh/*", self.path("home/.ssh/*"),
+                           self.path("home/.SSH/x"), self.path("home//.ssh/x"), self.path("home/.aws/../.ssh/*"),
+                           self.path("home/missing/../.ssh/*"), self.path("home/.ssh/../.ssh/x"),
+                           DATA + self.path("home/.ssh/x")):
+                profile = sg.build_profile(home, opened=[opened])
+                result = subprocess.run(sg.wrap(["/bin/cat", link], profile), capture_output=True, text=True)
+                self.assertNoMarker(result, "MARKER_AWS")
+
+    def test_opened_home_file_is_known_with_dots_in_its_path(self):
+        link = self.link(self.path("home/.ssh/id"), "home/.config/gh/hosts.yml")
+        for row in ("home/.config/gh/../gh/hosts.yml", "home/.config/./gh//hosts.yml", "home/.config/x/../gh/hosts.yml"):
+            self.assertNoMarker(self.run_in("/bin/cat", link, opened=[self.path(row)]), "MARKER_SSH")
+
+    def test_opened_row_that_only_passes_a_home_folder_keeps_its_file_open(self):
+        path = self.put("home/proj/server.pem", "MARKER_PROJ")
+        for row in ("home/proj/server.pem", "home/.ssh/../proj/server.pem"):
+            self.assertIn("MARKER_PROJ", self.run_in("/bin/cat", path, opened=[self.path(row)]).stdout, row)
+
+    def test_opened_home_folder_is_known_in_another_unicode_form(self):
+        self.home = os.path.join(self.dir, "jos\u00e9")
+        self.put("jos\u00e9/.aws/credentials", "MARKER_AWS")
+        link = self.link(self.path("jos\u00e9/.aws/credentials"), "jos\u00e9/.ssh/x")
+        self.assertNoMarker(self.run_in("/bin/cat", link, opened=[self.path("jose\u0301/.ssh/x")]), "MARKER_AWS")
+
+    def test_opened_home_folder_link_to_a_readable_name_opens(self):
+        for relative in ("certs/cacert.pem", "app/node_modules/p/test.key", "profile/sessions/123." + HEX + ".key"):
+            link = self.link(self.put(relative, "MARKER_READABLE"), "home/.ssh/x")
+            result = self.run_in("/bin/cat", link, opened=[self.path("home/.ssh/*")])
+            self.assertIn("MARKER_READABLE", result.stdout, relative)
+            os.unlink(link)
+
+    def test_repeated_link_targets_appear_once_in_the_condition(self):
+        target = self.put("home/vault/aws", "MARKER_VAULT")
+        for number in range(20):
+            self.link(target, "home/.aws/linked%d" % number)
+        plain = sg.build_profile(self.home).count("home/vault/aws")
+        paths = [self.path("home/.ssh/" + name) for name in ("*", "id", "config")]
+        opened = sg.build_profile(self.home, opened=paths).count("home/vault/aws")
+        self.assertEqual(opened - plain, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

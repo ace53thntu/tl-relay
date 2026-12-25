@@ -588,6 +588,23 @@ def _opened_filters(glob: str, real_home: str, links: Sequence[Tuple[str, str, s
     return list(dict.fromkeys(filters))
 
 
+def _same_folder(path: str, other: str) -> bool:
+    try:
+        return os.path.samefile(real_path(path), other or "/")
+    except OSError:
+        return False
+
+
+def _home_entry(glob: str, real_home: str) -> Optional[str]:
+    parts = glob.split("/")
+    for count in range(len(parts) - 1, 0, -1):
+        rest = os.path.normpath("/".join(parts[count:]).lstrip("/")).casefold() + "/"
+        entry = next((entry for entry in PROTECTED_HOME_PATHS if rest.startswith(entry + "/")), None)
+        if entry is not None and _same_folder("/".join(parts[:count]) + "/", real_home):
+            return entry
+    return None
+
+
 def _home_parents() -> List[str]:
     parents = set()
     for entry in PROTECTED_HOME_PATHS:
@@ -644,7 +661,21 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
                for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
     exempt += [_filter("subpath", path) for path in temp]
     exempt += [_filter("literal", path) for path in readable]
-    exempt += [item for glob in opened for item in _opened_filters(glob, real_home, links)]
+    by_entry = {}
+    for glob in opened:
+        by_entry.setdefault(_home_entry(glob, real_home), []).extend(_opened_filters(glob, real_home, links))
+    exempt += by_entry.pop(None, [])
+    for entry, filters in by_entry.items():
+        if filters:
+            others = [other for other in PROTECTED_HOME_PATHS if other != entry]
+            closed = [_sbpl_regex(below_home + _alternatives(others, ".*") + "(/.*)?$")]
+            closed += [_filter("subpath", target) for target in sorted({target for relative, _, target in links
+                       if not (relative + "/").startswith(entry + "/")})]
+            closed.append("(require-all " + _sbpl_regex(names) + " (require-not (regex " + _sbpl_string(readable_names)
+                          + " " + _sbpl_string(in_packages) + " " + _sbpl_string(SESSION_KEY) + ")))")
+            own = _sbpl_regex(below_home + _alternatives([entry], ".*") + "(/.*)?$")
+            exempt.append("(require-all (require-any " + " ".join(filters) + ") (require-any " + own
+                          + " (require-not (require-any " + " ".join(closed) + "))))")
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
     if delete:
         rules.append("(allow file-write-unlink " + protected_names + " " + home_paths + ")")
