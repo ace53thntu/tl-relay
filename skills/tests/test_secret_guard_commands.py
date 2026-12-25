@@ -16,6 +16,11 @@ G = (f"{HOME}/.config/gh/hosts.yml",)
 NONE = sc.Grant((), False)
 
 
+def setUpModule():
+    for name in sg.REPO_GIT_VARS:
+        os.environ.pop(name, None)
+
+
 def claude_text(command):
     return ("source /home-dir/.claude/shell-snapshots/snapshot-zsh-1-a.sh 2>/dev/null || true && "
             "export SAMPLE='a b'\nunalias rm 2>/dev/null || true\n"
@@ -517,11 +522,6 @@ class PathSpellingTest(RepoCase):
                     self.assertEqual(sc.grant(command, cwd, home, EMPTY_SETTINGS), NONE, command)
                 self.assertEqual(sc.grant("git ls-remote ~/.sshfoo", work_tree, home, EMPTY_SETTINGS),
                                  sc.Grant((home + "/.ssh/*", hosts), False))
-            with self.subTest("exported GIT_WORK_TREE"):
-                command = "git ls-remote ../.ssh/repo"
-                for value in (work_tree, ".."):
-                    with mock.patch.dict(os.environ, {"GIT_WORK_TREE": value}):
-                        self.assertEqual(sc.grant(command, work_tree + "/sub", home, EMPTY_SETTINGS), NONE, value)
 
     def test_cd_to_a_zsh_stack_entry_voids_the_grant(self):
         for path in ("+0", "'+0'", "+00", "+1"):
@@ -529,6 +529,13 @@ class PathSpellingTest(RepoCase):
             self.assertEqual(sc.grant(command, HOME + "/work", HOME, EMPTY_SETTINGS), NONE, command)
         for command in ("cd ./+0 && gh pr list", "cd a+b && gh pr list"):
             self.assertEqual(sc.grant(command, HOME + "/work", HOME, EMPTY_SETTINGS), sc.Grant(G, False), command)
+
+    def test_exported_git_folder_voids_the_git_grant(self):
+        for name in ("GIT_DIR", "GIT_WORK_TREE"):
+            with mock.patch.dict(os.environ, {name: "/elsewhere"}):
+                for command in ("git ls-remote ../.ssh/repo", "git push origin"):
+                    self.assertEqual(sc.grant(command, "/work", HOME, EMPTY_SETTINGS), NONE, (name, command))
+                self.assertEqual(sc.grant("gh pr list", "/work", HOME, EMPTY_SETTINGS), sc.Grant(G, False), name)
 
 
 class TargetRootsTest(RepoCase):
