@@ -172,6 +172,17 @@ class HomeNpmrcTest(unittest.TestCase):
         self.put("dotfiles/npmrc", npmrc_line("_auth" + "Token", "abc123"))
         self.assertEqual(sg.safe_home_npmrc(self.home), [])
 
+    def test_link_swapped_for_a_file_during_the_check_is_not_returned(self):
+        os.symlink(self.put(".aws/credentials", "registry=https://example.invalid/\n"), self.path)
+
+        def swapped(path):
+            os.unlink(self.path)
+            self.put(".npmrc", "registry=https://example.invalid/\n")
+            return True
+
+        with mock.patch.object(sg, "npmrc_is_safe", side_effect=swapped):
+            self.assertEqual(sg.safe_home_npmrc(self.home), [])
+
     def test_link_to_a_protected_file_is_not_returned(self):
         for rel in (".ssh/rc", "dotfiles/.env", ".ssh/.npmrc", ".aws/a/.npmrc", ".ssh/config/.npmrc"):
             with self.subTest(rel=rel):
@@ -221,6 +232,7 @@ class HomeDockerConfigTest(unittest.TestCase):
                      '{"proxies": {"default": {"allProxy": "http://user:abc/123@example.invalid"}}}',
                      '{"auths": {"https://user:abc123@example.invalid": {}}}',
                      '{"plugins": {"p": {"k": ["http://user:abc123@example.invalid"]}}}',
+                     '{"auths": {"user:abc123@example.invalid": {}}}',
                      '{"x": {"%s": "abc123"}}' % "auth", '{"x": {"%s": "abc123"}}' % "registryToken",
                      '{"plugins": {"p": {"k": "-----' + 'BEGIN PRIVATE KEY-----"}}}'):
             self.assertEqual(self.found(text), [], text)

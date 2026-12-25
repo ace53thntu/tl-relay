@@ -175,7 +175,7 @@ def docker_config_is_safe(path: str) -> bool:
             name = key.casefold()
             if name in DOCKER_SECRET_KEYS and value:
                 raise ValueError("credential")
-            if name == "auths" and value and (not isinstance(value, dict) or any(value.values())):
+            if name == "auths" and value and (not isinstance(value, dict) or any(value.values()) or any("@" in k for k in value)):
                 raise ValueError("credential")
             if name in DOCKER_PROXY_KEYS and "@" in str(value):
                 raise ValueError("credential")
@@ -429,10 +429,10 @@ def readable_files(roots: Sequence[str], home: str, settings: Settings) -> List[
 def safe_home_npmrc(home: str) -> List[str]:
     path = os.path.join(home, ".npmrc")
     real = real_path(path)
+    canonical = real_path(home)
     if not os.path.isfile(real) or not npmrc_is_safe(real):
         return []
-    if os.path.islink(path):
-        canonical = real_path(home)
+    if real != os.path.join(canonical, ".npmrc"):
         if _is_secret(real, canonical) or is_protected(os.path.join(os.path.dirname(real), "x"), canonical):
             return []
         if any(_is_inside(real, target) for target in protected_link_targets(home)):
