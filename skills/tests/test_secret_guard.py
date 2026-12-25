@@ -221,6 +221,10 @@ class TempRootsTest(unittest.TestCase):
         for given in ("/tmp/tl-relay-missing", "/var/tl-relay-missing"):
             self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system + [os.path.realpath(given)])
 
+    def test_data_volume_folder_is_a_root(self):
+        for given in (DATA + "/tl-relay-missing", DATA + self.dir):
+            self.assertEqual(sg.temp_roots({"TMPDIR": given}), self.system + [sg.real_path(given)], given)
+
     def test_link_is_not_a_root(self):
         link = os.path.join(self.dir, "t")
         for target in (os.path.join(self.dir, "home/.ssh"), self.dir, "/"):
@@ -1332,7 +1336,7 @@ class ProfileTest(unittest.TestCase):
         for relative in ("home/.npmrc", "home/.ssh/.npmrc"):
             for target in ("home/.ssh/id", "home/vault", "server.key"):
                 link = self.link(self.path(target), relative)
-                for opened in ([link], [self.path("home/.NPMRC")], ["*/.npmrc"]):
+                for opened in ([link], [link + "/"], [link + "/."], [self.path("home/.NPMRC")], ["*/.npmrc"]):
                     self.assertNoMarker(self.run_in("/bin/cat", link, opened=opened), "MARKER_SSH", "MARKER_VAULT", "MARKER_KEY")
                 os.unlink(link)
 
@@ -1342,6 +1346,10 @@ class ProfileTest(unittest.TestCase):
             self.assertIn("MARKER_DOTFILES", self.run_in("/bin/cat", link, opened=opened).stdout)
         below = self.link(self.path("home/dotfiles/.npmrc"), "home/.ssh/.npmrc")
         self.assertIn("MARKER_DOTFILES", self.run_in("/bin/cat", below, opened=[self.path("home/.s*/.npmrc")]).stdout)
+
+    def test_temp_folder_that_became_a_link_opens_no_target(self):
+        link = self.link(self.path("home/.ssh"), "t")
+        self.assertNoMarker(self.run_in("/bin/cat", self.path("home/.ssh/id"), temp=[link]), "MARKER_SSH")
 
 
 if __name__ == "__main__":

@@ -454,12 +454,13 @@ def supported() -> bool:
 def temp_roots(env: Mapping[str, str]) -> List[str]:
     roots = [real_path("/tmp"), real_path("/var/folders")]
     if env.get("TMPDIR"):
-        path = without_data_volume("/" + os.path.abspath(env["TMPDIR"]).lstrip("/"))
+        path = "/" + os.path.abspath(env["TMPDIR"]).lstrip("/")
         for link in ("/tmp", "/var"):
             if path.startswith(link + "/"):
                 path = real_path(link) + path[len(link):]
-        if real_path(env["TMPDIR"]) == path:
-            roots.append(path)
+        real = real_path(env["TMPDIR"])
+        if real in (path, without_data_volume(path)):
+            roots.append(real)
     return list(dict.fromkeys(roots))
 
 
@@ -564,7 +565,7 @@ def _below_target(target: str, rest: str, ignore_case: bool) -> str:
 
 
 def _named_npmrc(path: str) -> bool:
-    return os.path.basename(path).casefold() == ".npmrc"
+    return os.path.basename(os.path.normpath(path)).casefold() == ".npmrc"
 
 
 def _opened_filters(glob: str, real_home: str, links: Sequence[Tuple[str, str, str]]) -> List[str]:
@@ -641,7 +642,7 @@ def build_profile(home: str, *, readable: Sequence[str] = (), opened: Sequence[s
     exempt = [_sbpl_regex(below_home + _alternatives(READABLE_HOME_PATHS, ".*") + "$")]
     exempt += [_below_target(target, rest, True) for relative, _, target in links if not os.path.isfile(target)
                for glob in READABLE_HOME_PATHS for rest in _below_link(glob, relative.lower())]
-    exempt += [_filter("subpath", real_path(path)) for path in temp]
+    exempt += [_filter("subpath", path) for path in temp]
     exempt += [_filter("literal", path) for path in readable]
     exempt += [item for glob in opened for item in _opened_filters(glob, real_home, links)]
     rules.append("(allow " + GUARDED_OPS + " " + " ".join(exempt) + ")")
