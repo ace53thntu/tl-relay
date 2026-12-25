@@ -13,6 +13,8 @@ LEADING = re.compile(r"\A(cd [^\s;&|<>()$`\\'\"]+ && )?(GH_TOKEN=\$\(gh auth tok
 OPERATOR_CHARS = "();<>|&"
 BLANKS = " \t\n"
 NOT_PLAIN = "\r`$\\"
+LITERAL_IN_SINGLE_QUOTES = "$\\"
+QUOTED = re.compile(r""""[^"]*"|'[^']*'""")
 BRACES = re.compile(r"\{(?=.*(?:,|\.\.))", re.DOTALL)
 GLOB = re.compile(r"[*?\[]")
 MULTIPLE = re.compile(BRACES.pattern + "|" + GLOB.pattern, re.DOTALL)
@@ -89,6 +91,7 @@ class Rule(NamedTuple):
     tracked: bool = False
     delete: bool = False
     target: bool = False
+    patterns: bool = False
 
 
 EMPTY = Grant((), False)
@@ -98,6 +101,7 @@ FILE_HOOK_GRANT = Grant(("*/.npmrc",), False)
 GH_COMMANDS = ("agent-task", "api", "attestation", "browse", "cache", "codespace", "discussion", "event", "gist",
                "gpg-key", "issue", "label", "licenses", "org", "pr", "preview", "project", "release", "repo",
                "ruleset", "run", "search", "secret", "skill", "ssh-key", "status", "variable", "workflow")
+GH_PATTERN_COMMANDS = ("codespace", "gist", "release")
 RULES: Dict[Tuple[str, ...], Rule] = {
     ("pnpm", "install"): Rule(npm=True),
     ("pnpm", "add"): Rule(npm=True),
@@ -122,7 +126,7 @@ RULES: Dict[Tuple[str, ...], Rule] = {
     ("rm",): Rule(delete=True),
     ("gh", "auth", "status"): Rule(gh=True),
 }
-RULES.update({("gh", name): Rule(gh=True) for name in GH_COMMANDS})
+RULES.update({("gh", name): Rule(gh=True, patterns=name in GH_PATTERN_COMMANDS) for name in GH_COMMANDS})
 
 
 def _unwrap(command: str) -> str:
@@ -383,13 +387,19 @@ def _path_parts(token: Tok) -> Iterator[Tuple[str, str]]:
             yield piece, ""
 
 
-def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str]) -> bool:
+def _unescaped(token: Tok) -> Tok:
+    text = token.text.replace("\\", "")
+    return token._replace(text=text, unquoted=text)
+
+
+def _names_home_path(args: Sequence[Tok], bases: Sequence[str], home: str, opened: Sequence[str],
+                     patterns: bool) -> bool:
     files = [spelling + ("/" if path.endswith("/*") else "")
              for path in opened if path.startswith(home + "/")
              for spelling in _lowered_spellings(path.rstrip("*"))]
     if not files:
         return False
-    for token in args:
+    for token in [*args, *(_unescaped(arg) for arg in args if patterns and "\\" in arg.text)]:
         for path, rest in _path_parts(token):
             if ".." in rest:
                 return True
@@ -471,6 +481,11 @@ def _worktree_files(target: str, workdir: str, home: str, settings: Settings) ->
     return _tracked_in(root, home, settings)
 
 
+def _without_literals(command: str) -> str:
+    drop = str.maketrans("", "", LITERAL_IN_SINGLE_QUOTES)
+    return QUOTED.sub(lambda match: match[0].translate(drop) if match[0][0] == "'" else match[0], command)
+
+
 def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str], bool]]:
     command = command.strip(BLANKS)
     leading = LEADING.match(command)
@@ -478,7 +493,7 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
     command = (leading.group(1) or "") + command[leading.end():]
     if command.endswith(" 2>&1"):
         command = command[:-5]
-    if not command or any(char in command for char in NOT_PLAIN):
+    if not command or any(char in _without_literals(command) for char in NOT_PLAIN):
         return None
     tokens = _lex(command)
     if not tokens:
@@ -493,7 +508,7 @@ def _simple(command: str, home: str) -> Optional[Tuple[List[Tok], Optional[str],
         cd_path = path[0].text
         tokens = tokens[3:]
     words = _expand(tokens, home)
-    if not words:
+    if not words or words[0].text != "gh" and any(char in command for char in LITERAL_IN_SINGLE_QUOTES):
         return None
     return words, cd_path, prefixed
 
@@ -536,7 +551,7 @@ def grant(command: str, cwd: str, home: str, settings: Settings) -> Grant:
                 home_paths.append(home + "/.ssh/*")
             if rule.gh:
                 home_paths.append(home + "/.config/gh/hosts.yml")
-            safe = not _names_home_path(args, (base, workdir), home, home_paths)
+            safe = not _names_home_path(args, (base, workdir), home, home_paths, rule.patterns)
             if tokens[0] == "git" and not rule.delete and _scan(
                     args, name, EXEC_LONG + EXEC_LONG_ONLY.get(key[1], ()), EXEC_SHORT.get(key[1], "")):
                 safe = False
