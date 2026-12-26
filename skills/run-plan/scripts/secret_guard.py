@@ -99,6 +99,14 @@ def without_data_volume(path: str) -> str:
     return "/" + "".join(parts[4:])
 
 
+def folded(path: str) -> str:
+    if path.isascii():
+        return path.lower()
+    import unicodedata
+
+    return unicodedata.normalize("NFD", path).casefold()
+
+
 def real_path(path: str) -> str:
     real = os.path.realpath(path)
     plain = without_data_volume(real)
@@ -128,11 +136,11 @@ def _matches(name: str, patterns: Sequence[str]) -> bool:
 
 @functools.lru_cache(maxsize=None)
 def _home_prefix(home: str) -> str:
-    return without_data_volume(home).casefold().rstrip("/") + "/"
+    return folded(without_data_volume(home)).rstrip("/") + "/"
 
 
 def is_protected(path: str, home: str) -> bool:
-    lowered = without_data_volume(path).casefold()
+    lowered = folded(without_data_volume(path))
     home_prefix = _home_prefix(home)
     if lowered.startswith(home_prefix):
         relative = lowered[len(home_prefix):].rstrip("/")
@@ -502,7 +510,7 @@ def _filter(kind: str, path: str) -> str:
 
 
 def _is_inside(path: str, directory: str) -> bool:
-    return (path.lower() + "/").startswith(directory.lower().rstrip("/") + "/")
+    return (folded(path) + "/").startswith(folded(directory).rstrip("/") + "/")
 
 
 def _links_below(entry: str, root: str, real_home: str) -> List[Tuple[str, str]]:

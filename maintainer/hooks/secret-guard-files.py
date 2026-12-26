@@ -24,32 +24,28 @@ def warn(message):
         pass
 
 
-def inside(path, directory):
-    return (path.casefold() + "/").startswith(directory.casefold().rstrip("/") + "/")
-
-
 def names_settings(guard, path, tl_home):
-    own = {spelling.casefold() for spelling in guard.spellings(os.path.join(tl_home, guard.SETTINGS_FILE))}
-    return any(spelling.casefold() in own for spelling in guard.spellings(path))
+    own = {guard.folded(spelling) for spelling in guard.spellings(os.path.join(tl_home, guard.SETTINGS_FILE))}
+    return any(guard.folded(spelling) in own for spelling in guard.spellings(path))
 
 
 def refusal(guard, path, home, settings):
     real = guard.real_path(path)
     path = guard.without_data_volume(path)
     home = guard.without_data_volume(home)
-    if os.environ.get("TL_RELAY_GUARD_NO_TEMP") != "1" and any(inside(real, root) for root in guard.temp_roots(os.environ)):
+    if os.environ.get("TL_RELAY_GUARD_NO_TEMP") != "1" and any(guard._is_inside(real, root) for root in guard.temp_roots(os.environ)):
         return None
     homes = {home, guard.real_path(home)}
     targets = guard.protected_link_targets(home)
     spellings = list(dict.fromkeys((path, real)))
 
     def protected_by_location(candidate):
-        return any(guard.is_protected(candidate, base) for base in homes) or any(inside(candidate, target) for target in targets)
+        return any(guard.is_protected(candidate, base) for base in homes) or any(guard._is_inside(candidate, target) for target in targets)
 
     if not any(protected_by_location(spelling) for spelling in spellings):
         return None
     if (guard._matches(os.path.basename(real).casefold(), guard.PROTECTED_NAMES)
-            and not guard.is_protected(real, guard.real_path(home)) and not any(inside(real, target) for target in targets)):
+            and not guard.is_protected(real, guard.real_path(home)) and not any(guard._is_inside(real, target) for target in targets)):
         return None
     if os.path.basename(real).casefold() == ".npmrc" and guard.npmrc_is_safe(real):
         return None
