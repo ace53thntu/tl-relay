@@ -643,6 +643,29 @@ out=$(hook "$(payload Read file_path "$F/a.key${LS}tore")")
 out=$(hook "$(payload Read file_path "~/.ssh/idx")")
 [ "$(decision "$out")" = deny ] && ok "file hook expands a leading tilde" || bad "tilde: '$out'"
 
+E1=$(printf '\303\251')
+E2=$(printf 'e\314\201')
+for pair in "$E1 $E2 a" "$E2 $E1 b"; do
+  set -- $pair
+  U="$T/uni-$3"
+  mkdir -p "$U/jos$1/.ssh" "$U/kh$1" "$U/tl$1"
+  printf 'MARKER_UNI\n' > "$U/jos$1/.ssh/id"
+  printf 'MARKER_UNI\n' > "$U/kh$1/work"
+  ln -s "$U/kh$1/work" "$U/jos$1/.ssh/work"
+  for path in "$U/jos$2/.ssh/id" "$U/kh$2/work"; do
+    out=$(hook "$(payload Read file_path "$path")" env HOME="$U/jos$1")
+    [ "$(decision "$out")" = deny ] && ok "file hook denies ${path##*/} in another Unicode form" || bad "Unicode form of $path: '$out'"
+  done
+  printf 'MARKER_UNI\n' > "$U/jos$1/.ssh/.env"
+  git -C "$U/jos$1/.ssh" init -q
+  git -C "$U/jos$1/.ssh" add -f .env
+  git -C "$U/jos$1/.ssh" -c user.name=t -c user.email=t@example.invalid commit -q -m init
+  out=$(guard env HOME="$U/jos$1" "$SHELL_WRAP" "$(text "cat $U/jos$2/.ssh/.env")" 2>&1)
+  ! has "$out" MARKER_UNI && ok "the shell denies a committed file of the home in another Unicode form" || bad "Unicode form in the shell: '$out'"
+  out=$(hook "$(payload Write file_path "$U/tl$2/secret-guard.json")" env TL_RELAY_HOME="$U/tl$1")
+  [ "$(decision "$out")" = deny ] && ok "file hook denies the settings file in another Unicode form" || bad "Unicode form of the settings file: '$out'"
+done
+
 ln -s "$T/keys/id.key" "$T/lnk/.npmrc"
 out=$(hook "$(payload Read file_path "$T/lnk/.npmrc")")
 [ "$(decision "$out")" = deny ] && ok "file hook denies an npmrc link to another secret" || bad "npmrc link: '$out'"

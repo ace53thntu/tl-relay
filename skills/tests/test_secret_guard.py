@@ -56,6 +56,15 @@ class ClassifyTest(unittest.TestCase):
     def test_readable_home_path_wins_over_name_rules(self):
         self.assertFalse(sg.is_protected("/home-dir/.ssh/.env.pub", HOME))
 
+    def test_home_in_another_unicode_form_names_the_same_path(self):
+        composed, decomposed = "/home-dir/jos\u00e9", "/home-dir/jose\u0301"
+        for home, other in ((composed, decomposed), (decomposed, composed)):
+            for spelled in (other, other.upper()):
+                self.assertTrue(sg.is_protected(spelled + "/.ssh/id", home), (spelled, home))
+                self.assertFalse(sg.is_protected(spelled + "/.ssh/config", home), (spelled, home))
+                self.assertTrue(sg._is_inside(spelled + "/vault/key", home + "/vault"), (spelled, home))
+            self.assertFalse(sg.is_protected("/home-dir/jose/.ssh/id", home), home)
+
     def test_data_volume_prefix_names_the_same_path(self):
         for path, home in ((DATA + "/home-dir/.ssh/id", HOME), ("/home-dir/.ssh/id", DATA + HOME),
                            ("/system/volumes/DATA/home-dir/.ssh/id", DATA + HOME),
