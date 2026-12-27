@@ -273,6 +273,12 @@ for quoted in "'/nonexistent/a b/snapshot-zsh-1.sh'" '"/nonexistent/a b/snapshot
   [ "$out" = zsh ] && ok "a blank in the snapshot path keeps the shell: $quoted" || bad "snapshot with a blank $quoted: '$out'"
 done
 
+IFS= read -r check <<'SH'
+{ case "${BASH_VERSINFO-}" in '2'|'3') \builtin printf '%s\n' '__CLAUDE_CODE_DID_NOT_RUN_BASH_TOO_OLD='"${BASH_VERSION-}" >&2; \builtin exit 126; \exit 126;; esac; } &&
+SH
+out=$(guard "$SHELL_WRAP" "$check source /nonexistent/snapshot-zsh-1.sh 2>/dev/null || true && eval 'echo \${ZSH_VERSION:+zsh}' < /dev/null && pwd -P >| /dev/null" 2>&1)
+[ "$out" = zsh ] && ok "a bash version check before the snapshot keeps the shell" || bad "bash version check: '$out'"
+
 logged 'X="abc cat' >/dev/null
 tag=$(jq -r .tag "$L" | sed -n 1p)
 printf '#!/bin/sh\ncat "%s"\n' "$T/events" > "$T/fakebin/log"
