@@ -227,6 +227,32 @@ class CommandTest(MetricsCase):
         self.run_main(task="1,2", lane="design-doc")
         self.assertEqual([(record["tasks"], record["incomplete"]) for record in self.records()], [(["1", "2"], [])])
 
+    def test_check_rounds_and_fix_rounds_both_count(self):
+        check = "Task 1: check round {}/2 (unproven; commits a{}..b{})"
+        fix = "Task 1: fix round {}/2 (1 addressed, 0 open; commits c{}..d{})"
+        first, second = check.format(1, 1, 1), check.format(2, 2, 2)
+        fix_one, fix_two = fix.format(1, 1, 1), fix.format(2, 2, 2)
+        attempts = ["Task 1: opencode attempt 1 started (BASE a)", first,
+                    "Task 1: opencode attempt 2 started (BASE a)", check.format(1, 3, 3)]
+        cases = (([first], 1), ([first, second], 2), ([fix_one, second], 2), ([first, fix_two], 2),
+                 ([first, first], 1), (["Task 1: fix round 2 dispatched (FIX_BASE b1)", fix_two], 1), (attempts, 2),
+                 (attempts + ["Task 1: fallback to sonnet — two attempts failed", fix_one], 3),
+                 (["Task 1: red check failed: unproven at b1 (1 red, 0 born green)"], 0))
+        for lines, expected in cases:
+            with self.subTest(lines=lines):
+                self.ledger(*lines)
+                self.run_main()
+                self.assertEqual(self.records()[-1]["fix_rounds"], expected)
+
+    def test_git_ignores_the_metrics_folder(self):
+        subprocess.run(["git", "init", "-q", str(self.run_dir.parent.parent)], check=True)
+        self.run_main()
+        self.run_main()
+        listed = subprocess.run(["git", "-C", str(self.run_dir.parent.parent), "status", "--porcelain", "-uall"],
+                                check=True, capture_output=True, text=True).stdout
+        self.assertNotIn("metrics/", listed)
+        self.assertEqual(len(self.records()), 2)
+
     def test_an_unwritable_output_file_prints_no_short_form(self):
         self.out.mkdir(parents=True)
         code, out, err = self.run_main()

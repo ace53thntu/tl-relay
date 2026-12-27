@@ -319,14 +319,14 @@ def _ledger_facts(run_dir: pathlib.Path, task: str) -> dict:
     except FileNotFoundError:
         text = ""
     escaped = re.escape(task)
-    fix_pattern = re.compile(rf"^Task {escaped}: fix round (\d+)/")
+    round_pattern = re.compile(rf"^Task {escaped}: (?:fix|check) round \d+/")
     attempt_fix_pattern = re.compile(rf"^Task {escaped}: opencode attempt (\d+) fix round")
     attempt_pattern = re.compile(rf"^Task {escaped}: opencode attempt (\d+) started")
     fallback_prefix = f"Task {task}: fallback to sonnet"
     pid_pattern = re.compile(rf"^OpenCode pid: (\S+) \(task {escaped}\)")
     session_pattern = re.compile(rf"^OpenCode session: (\S+) \(task {escaped}\)")
 
-    highest_fix = 0
+    rounds = set()
     attempt_fixes = set()
     attempts = set()
     pids = set()
@@ -334,9 +334,8 @@ def _ledger_facts(run_dir: pathlib.Path, task: str) -> dict:
     fallback = False
     for raw in text.splitlines():
         line = raw.lstrip("#-*> ")
-        match = fix_pattern.match(line)
-        if match:
-            highest_fix = max(highest_fix, int(match.group(1)))
+        if round_pattern.match(line):
+            rounds.add(line)
         match = attempt_fix_pattern.match(line)
         if match:
             attempt_fixes.add(match.group(1))
@@ -352,7 +351,7 @@ def _ledger_facts(run_dir: pathlib.Path, task: str) -> dict:
         if match:
             sessions.add(match.group(1))
     return {
-        "fix_rounds": highest_fix + len(attempt_fixes),
+        "fix_rounds": len(rounds) + len(attempt_fixes),
         "opencode_attempts": len(attempts),
         "fallback": fallback,
         "started_runs": max(len(pids), len(sessions)),
@@ -442,6 +441,9 @@ def main(argv: Sequence[str]) -> int:
             "usage": rows,
         }
         out.parent.mkdir(parents=True, exist_ok=True)
+        ignore = out.parent / ".gitignore"
+        if not ignore.exists() and not ignore.is_symlink():
+            ignore.write_text("*\n", encoding="utf-8")
         with out.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record) + "\n")
     except OSError as error:
