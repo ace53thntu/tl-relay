@@ -116,6 +116,23 @@ allows "a worktree added on two lines"        "git -C $HUB \\
 allows "a commit in a copy"                   "cp -R $OTHER $TMP/copy && cd $TMP/copy && git commit -am x" "$HUB"
 rm -r "$HUB/app" "$IN/app"
 
+ROOT_OF="for r in hub other; do git -C $TMP/\$r reset -q --hard; done"
+denies "a loop below a parent folder"         'absolute path'      "$ROOT_OF" "$WT"
+denies "a loop below a parent in a variable"  'absolute path'      "R=$TMP; for d in hub other; do cd \"\$R/\$d\" && git stash; done" "$WT"
+allows "a loop below a parent without the checkout" "for r in other up; do git -C $TMP/\$r commit -m x; done" "$WT"
+denies "relative names in an array after cd"  'absolute path'      "cd $TMP; a=(hub other); for d in \"\${a[@]}\"; $LOOP" "$OTHER"
+denies "relative names in a heredoc after cd" 'absolute path'      "cd $TMP; while read -r d; $LOOP <<E
+hub
+E" "$OTHER"
+denies "a file of an unclear subfolder"       'absolute path'      'cd "$(git rev-parse --show-toplevel)/sub" && git checkout b.md' "$HUB"
+denies "a checkout of a brace list"           'git checkout of files' "git -C $HUB checkout {a,b}.md"
+denies "a relative path from a new folder"    'git reset --hard'   "mkdir -p $TMP/fresh && cd $TMP/fresh && git -C ../hub reset -q --hard"
+denies "another placeholder of xargs"         'absolute path'      "printf '%s\n' $HUB | xargs -I% git -C % stash" "$OTHER"
+denies "a placeholder of xargs apart"         'absolute path'      "printf '%s\n' $HUB | xargs -I R git -C R stash" "$OTHER"
+JSON=$(jq -nc '[range(10) | {a: 1, b: 2, c: 3}]'); START=$(date +%s)
+allows "a long JSON text"                     "$UNKNOWN && echo '$JSON' > f.json && git commit -am x" "$WT"
+[ $(( $(date +%s) - START )) -lt 5 ] && ok "a long JSON text takes no time" || bad "a long JSON text took 5 s or more"
+
 echo two > "$UP/a.md"; g -C "$UP" commit -qam two
 allows "a fast-forward pull"                  "git -C $HUB pull --ff-only origin main"
 g -C "$HUB" pull -q --ff-only origin main && [ "$(cat "$HUB/a.md")" = two ] && ok "the pull changes the file" || bad "the pull failed"
