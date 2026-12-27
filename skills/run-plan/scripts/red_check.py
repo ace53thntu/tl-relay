@@ -3,8 +3,8 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import os
 import pathlib
-import subprocess
 import sys
 from typing import Sequence
 
@@ -31,6 +31,9 @@ def _resolve(worktree: str, revision: str) -> str:
 
 
 def _start(worktree: str, base: str) -> tuple:
+    top = red_run.git(worktree, "rev-parse", "--show-toplevel").strip()
+    if os.path.realpath(worktree) != os.path.realpath(top):
+        raise red_run.RunError(f"{worktree} is not the top folder of the worktree {top}")
     base_hash = _resolve(worktree, base)
     head_hash = _resolve(worktree, "HEAD")
     try:
@@ -93,6 +96,7 @@ def check_mark(worktree: str, base: str, profile: red_profile.Profile) -> dict:
         "problems": [],
         "failing_before": [],
         "not_run": [],
+        "skipped": [],
     }
     if head_hash == base_hash:
         output["problems"] = [{"error": "HEAD is the base, so no red mark is committed"}]
@@ -108,6 +112,7 @@ def check_mark(worktree: str, base: str, profile: red_profile.Profile) -> dict:
         output["result"] = "unchecked"
         return output
     report = red_run.run_tests(worktree, head_hash, runnable, profile)
+    output["skipped"] = [{"file": case.file, "name": case.name} for case in report.cases if case.outcome == "skipped"]
     if not report.load_failures and all(case.outcome == "skipped" for case in report.cases):
         output["problems"] = [{"error": "no test ran"}]
         return output
@@ -400,8 +405,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             output = check_task(args.worktree, args.base, profile, args.exempt)
         else:
             output = check_mark(args.worktree, args.base, profile)
-    except (red_profile.ProfileError, red_report.ReportError, red_run.RunError,
-            subprocess.SubprocessError, OSError) as error:
+    except Exception as error:
         output = {key: "error", "message": str(error)}
     print(json.dumps(output))
     return EXITS[output[key]]

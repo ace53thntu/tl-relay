@@ -106,6 +106,22 @@ class RedCheckMarkTest(unittest.TestCase):
         self.repo.commit({"src/total.integration.test.ts": "adds | src/total.ts | 2"})
         self.assertEqual(self.mark(3, "unchecked")["not_run"], ["src/total.integration.test.ts"])
 
+    def test_a_skipped_test_is_listed_beside_a_red_one(self):
+        self.repo.commit({SOURCE: "0", TEST: "adds | src/total.ts | 2\nlater | src/total.ts | skip"})
+        self.assertEqual(self.mark(0, "red").get("skipped"), [{"file": TEST, "name": "later"}])
+
+    def test_a_subfolder_as_worktree_is_an_error(self):
+        self.repo.commit({SOURCE: "2"})
+        self.repo.path = self.repo.path / "src"
+        self.assertIn("top folder", self.mark(2, "error")["message"])
+        code, out = self.repo.check("task", "--base", self.base)
+        self.assertEqual((code, out.get("verdict")), (2, "error"))
+
+    def test_an_unexpected_exception_is_an_error(self):
+        self.repo.commit({SOURCE: "0", TEST: "adds | src/total.ts | 2"})
+        self.repo.write_profile(command=["bad\0name", "{report}", "{files}"])
+        self.assertIn("message", self.mark(2, "error"))
+
     def test_a_wrong_profile_is_an_error(self):
         self.repo.write_profile(runner="jest")
         self.assertIn("jest", self.mark(2, "error")["message"])
