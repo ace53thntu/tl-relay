@@ -61,6 +61,14 @@ security dump-keychain -d
 security find-generic-password -a "$(whoami)" -s example -w
 X=$(dirname $(pwd)) gh auth token
 echo $(GH_CONFIG_DIR=$(mktemp -d) gh auth token)
+echo "$(printf '%s %s' "$(date)" "$(gh auth token)")"
+echo "$(echo "$(whoami)": "$(security find-generic-password -s example -w)")"
+echo $(git grep foo$) $(gh auth token)
+X=$(echo $) gh auth token
+security find-generic-password -a "$(basename $(pwd))" -s example -w
+echo "token=$(gh auth token)"
+echo "GH_TOKEN=$(gh auth token -u example)"
+echo $(GH_TOKEN=$(gh auth token -u example) gh auth token)
 EOF
 assert_deny "$H" "$(payload "$(printf 'cd /work\ngh auth token')")" "in token hoac mat khau keychain"
 
@@ -84,6 +92,9 @@ security find-certificate -a
 security dump-keychain
 echo "$(GH_CONFIG_DIR=$(mktemp -d) GH_TOKEN=$(gh auth token -u example) python3 /work/s.py)"
 printf '%s\n' "$(GH_CONFIG_DIR=$(mktemp -d) GH_TOKEN=$(gh auth token -u example) gh pr view 5)"
+echo "$(GH_TOKEN=$(GH_CONFIG_DIR=$(mktemp -d) gh auth token -u example) gh pr view 5)"
+echo "$(X=$(a $(b)) GH_TOKEN=$(gh auth token -u example) gh pr list)"
+X=$(security find-generic-password -a "$(whoami)" -s example -w)
 EOF
 
 report
