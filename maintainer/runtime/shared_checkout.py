@@ -2,7 +2,7 @@
 from typing import Callable, Optional, Sequence
 
 
-def _scan(args, short_values=()):
+def _scan(args, short_values=(), long_values=()):
     short = set()
     long = []
     words = []
@@ -17,6 +17,8 @@ def _scan(args, short_values=()):
             after_dashdash = True
         elif token.startswith("--"):
             long.append(token)
+            if "=" not in token and token in long_values:
+                i += 1
         elif token.startswith("-") and token != "-":
             letters = token[1:]
             for position, letter in enumerate(letters):
@@ -36,11 +38,11 @@ def loses_work(args: Sequence[str], is_path: Callable[[str], bool]) -> Optional[
         return None
     command = args[0]
     if command == "stash":
-        _, _, words, _ = _scan(args[1:])
-        subcommand = words[0] if words else "push"
-        if subcommand in ("push", "pop", "apply", "drop", "clear"):
-            return "git stash " + subcommand
-        return None
+        rest = args[1:]
+        action = rest[0] if rest and not rest[0].startswith("-") else "push"
+        if action in ("list", "show"):
+            return None
+        return "git stash " + action
     if command == "commit":
         return "git commit"
     if command == "reset":
@@ -51,24 +53,24 @@ def loses_work(args: Sequence[str], is_path: Callable[[str], bool]) -> Optional[
             return "git reset --merge"
         return None
     if command == "clean":
-        short, long, _, _ = _scan(args[1:], ("e",))
+        short, long, _, _ = _scan(args[1:], ("e",), ("--exclude",))
         if "n" in short or "--dry-run" in long:
             return None
         return "git clean"
     if command == "restore":
-        short, long, _, _ = _scan(args[1:], ("s", "U"))
+        short, long, _, _ = _scan(args[1:], ("s", "U"), ("--source", "--conflict"))
         staged = "S" in short or "--staged" in long
         worktree = "W" in short or "--worktree" in long
         if worktree or not staged:
             return "git restore"
         return None
     if command == "switch":
-        short, long, _, _ = _scan(args[1:], ("c", "C"))
+        short, long, _, _ = _scan(args[1:], ("c", "C"), ("--create", "--force-create", "--orphan"))
         if "f" in short or "--force" in long or "--discard-changes" in long:
             return "git switch --discard-changes"
         return None
     if command == "checkout":
-        short, long, words, trailing = _scan(args[1:], ("b", "B"))
+        short, long, words, trailing = _scan(args[1:], ("b", "B"), ("--conflict", "--orphan"))
         if trailing:
             return "git checkout of files"
         if ("f" in short or "p" in short or "--force" in long or "--patch" in long
@@ -76,7 +78,8 @@ def loses_work(args: Sequence[str], is_path: Callable[[str], bool]) -> Optional[
                 or any(o == "--pathspec-from-file" or o.startswith("--pathspec-from-file=") for o in long)):
             return "git checkout of files"
         if ("b" in short or "B" in short or "d" in short or "t" in short
-                or any(o in ("--detach", "--orphan", "--track", "--no-track") for o in long)):
+                or any(o in ("--detach", "--track", "--no-track") or o == "--orphan" or o.startswith("--orphan=")
+                       for o in long)):
             return None
         if len(words) >= 2:
             return "git checkout of files"
