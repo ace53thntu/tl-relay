@@ -16,7 +16,7 @@ gate. The operator reads one document, the head, and approves or vetoes items.
 | `tech-lead` | Main session | Orchestrates, rules on non-key items, renders the head, asks the operator | Writes product code |
 | plan gate | Opus, high effort | Reads the plan against the row's page; finds contradictions, missing steps, unbuilt dependencies | Edits the plan |
 | implementer | Per the task's `**Implementer:**` mark; Sonnet in step 6 | One plan task per subagent, or one batch of plain `sonnet` or unmarked tasks per `batching.md` in `run-plan`, test first | Decides a key-class item |
-| code reviewer | Opus, high effort | `/code-review` per `review-change` | Fixes code |
+| code reviewer | Opus, effort per `review-change` | `/code-review` per `review-change` | Fixes code |
 | `qa-conformance` | `opus` | One row per rule: code location, test name, verdict | Reviews style or finds general bugs |
 | `temporal-code-reviewer` | `opus` | Reviews Temporal code in the diff against the rule set | Runs when the diff has no Temporal code, or when the session lists neither `temporal:temporal-developer` nor `temporal-developer` |
 

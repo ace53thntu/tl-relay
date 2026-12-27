@@ -282,17 +282,17 @@ class PlanHandoffTest(unittest.TestCase):
     def test_a_capped_review_is_rerun_with_every_finding(self):
         review = (ROOT / "skills/review-change/SKILL.md").read_text()
         self.assertIn("3. The subagent invokes the Skill tool with skill `code-review` and args"
-                      " `high <worktree path> range <base>..<head> --max-findings default`. It also reads the diff file.\n",
+                      " `<effort> <worktree path> range <base>..<head> --max-findings default`. It also reads the diff file.\n",
                       review)
         self.assertIn("   - If the review returned its finding cap, the subagent invokes `code-review` again with args"
-                      " `high <worktree path> range <base>..<head> --max-findings all`, waits for it,"
+                      " `<effort> <worktree path> range <base>..<head> --max-findings all`, waits for it,"
                       " and reports every finding from both runs.\n", review)
         self.assertEqual(review.count("findings may be capped"), 1)
 
     def test_a_failed_capped_rerun_reruns_the_review_round(self):
         review = (ROOT / "skills/review-change/SKILL.md").read_text()
         rerun = ("   - If the review returned its finding cap, the subagent invokes `code-review` again with args"
-                 " `high <worktree path> range <base>..<head> --max-findings all`, waits for it,"
+                 " `<effort> <worktree path> range <base>..<head> --max-findings all`, waits for it,"
                  " and reports every finding from both runs.\n")
         failed = ("   - If that rerun fails, the subagent reports the first run's findings"
                   " and adds `findings may be capped — rerun failed` to Cannot verify.\n")
@@ -357,7 +357,7 @@ class PlanHandoffTest(unittest.TestCase):
 
     def test_review_change_names_the_code_review_cap(self):
         review = (ROOT / "skills/review-change/SKILL.md").read_text()
-        cap = ("   - At `high`, `/code-review` caps a run at 10 findings by default. A `--max-findings default`"
+        cap = ("   - At `medium` and `high`, `/code-review` caps a run at 10 findings by default. A `--max-findings default`"
                " run that returns 10 or more has returned its finding cap.\n")
         self.assertIn(cap + "   - If the review returned its finding cap,", review)
         self.assertIn("| Earlier findings | Each one marked ADDRESSED or NOT ADDRESSED, with evidence. |\n"

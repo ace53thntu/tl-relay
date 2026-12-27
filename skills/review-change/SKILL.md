@@ -33,6 +33,16 @@ Each case below overrides the required rows above and the "Never" table.
 - **The operator says to skip the review of this change.** Go on without it, and state in the report that no review ran. A deadline, "merge it" or "looks good" does not mention the review, so it is no skip.
 - **Production is broken, the operator wants the revert in, and the revert has no hand edits.** Put it on main at once. Then dispatch its review, with the commit before the revert as the base. Report that the revert went in before its review. A new fix, or a revert with conflicts resolved by hand, waits for its review.
 
+## Effort
+
+`<effort>` is the value of the first row that fits.
+
+| Review | `<effort>` |
+|--------|------------|
+| The range from the round 1 base to this head changes authentication, authorization, payment, a database migration or Temporal code | `high` |
+| One `run-plan` task or batch, in a plan with two or more tasks | `medium` |
+| Any other review, such as the whole branch before a merge or the task of a one-task plan | `high` |
+
 ## Inputs
 
 Build the reviewer's context from these inputs only. Never pass the session history. Never pass the implementer's transcript.
@@ -56,17 +66,17 @@ The reviewer judges `pre-existing` against round 1's base. A defect added in an 
 ## Procedure
 
 1. Record the head SHA this round reviews. It becomes the next round's range base.
-2. Dispatch a fresh `Agent` with `model: opus` and `effort: high`. Its prompt holds:
+2. Dispatch a fresh `Agent` with `model: opus` and `effort: <effort>`. Its prompt holds:
    - every input from the table above;
    - an instruction to report a change the task did not ask for as a finding in category `scope`;
    - an instruction to report a task requirement with no matching change as a finding in category `scope`;
    - when the inputs hold a spec, an instruction to report an unmet spec requirement as a `scope` finding;
    - the full text of [core.md](core.md) as the finding rules, followed by the severity map below.
-3. The subagent invokes the Skill tool with skill `code-review` and args `high <worktree path> range <base>..<head> --max-findings default`. It also reads the diff file.
+3. The subagent invokes the Skill tool with skill `code-review` and args `<effort> <worktree path> range <base>..<head> --max-findings default`. It also reads the diff file.
    - When `/code-review` is unavailable, the subagent skips the invocation and reviews the diff file itself against [core.md](core.md) and the return contract. With no subagent tool, the main session does this.
    - If `/code-review` has not yet notified completion, the subagent waits. The review runs as a forked background task.
-   - At `high`, `/code-review` caps a run at 10 findings by default. A `--max-findings default` run that returns 10 or more has returned its finding cap.
-   - If the review returned its finding cap, the subagent invokes `code-review` again with args `high <worktree path> range <base>..<head> --max-findings all`, waits for it, and reports every finding from both runs.
+   - At `medium` and `high`, `/code-review` caps a run at 10 findings by default. A `--max-findings default` run that returns 10 or more has returned its finding cap.
+   - If the review returned its finding cap, the subagent invokes `code-review` again with args `<effort> <worktree path> range <base>..<head> --max-findings all`, waits for it, and reports every finding from both runs.
    - If that rerun fails, the subagent reports the first run's findings and adds `findings may be capped — rerun failed` to Cannot verify.
    - The subagent never edits the worktree.
 4. The subagent returns the contract below.

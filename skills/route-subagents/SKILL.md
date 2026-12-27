@@ -18,7 +18,7 @@ The main session plans and adjudicates. Subagents type, and every dispatch names
 | Sonnet implementer | `model: sonnet`, `effort: medium` | One task marked `sonnet` or without a mark per subagent, or one batch of plain-`sonnet` or unmarked tasks per `batching.md` in `run-plan` |
 | Opus implementer | `model: opus`, `effort: medium` | One task that the escalation rules or the operator move to Opus |
 | Investigator | `model: opus`, `effort: high` | Finds a cause, changes nothing, and returns the cause with `path:line` evidence. A question about where code is or what it holds goes to a Scout |
-| Code reviewer | `model: opus`, `effort: high`, per `review-change` | Reviews the diff; `review-change` owns rounds and findings |
+| Code reviewer | `model: opus`, `effort: medium` or `high` per the Effort table in `review-change` | Reviews the diff; `review-change` owns rounds and findings |
 
 ## Model parameter
 
