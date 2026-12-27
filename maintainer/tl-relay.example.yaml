@@ -31,6 +31,7 @@ install:
 #   accounts:  # GitHub owner -> account whose token "gh" needs
 #     acme-org: work-user
 #   worktree_root: ~/worktrees  # "git worktree add" stays below this folder
+#   keep_worktrees: [acme-tool]  # repositories whose worktrees "git worktree remove" must not delete
 #   lint_before:  # a command -> a Python lint that runs on its paths first
 #     acme-cli conf push: /path/to/lint.py
 
