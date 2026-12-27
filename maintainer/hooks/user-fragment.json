@@ -32,6 +32,14 @@
         ]
       }
     ],
+    "PermissionRequest": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "TL_RELAY_HOME='{home}' /bin/sh '{repo}/maintainer/hooks/deny-subagent-prompts.sh'" }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

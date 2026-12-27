@@ -1,0 +1,4 @@
+#!/bin/sh
+# PermissionRequest/Bash: a prompt from a background subagent never expires, so an unattended run hangs on it.
+jq 'select(.agent_id and .permission_mode == "bypassPermissions") | {hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message:
+  "This command did not run. It needs an approval, and nobody can approve a prompt from a subagent. Your task goes on. If the command deletes nothing and sends nothing outside this machine, rewrite it now and call Bash again: use `while read -r` instead of ${(f)...}, and `if`/`else` instead of nested && and ||. That is allowed and is not a workaround. If it deletes or sends anything, such as a file removal, a push or a pull request review, do not run that part in any form. Report it in your final message."}}}'
