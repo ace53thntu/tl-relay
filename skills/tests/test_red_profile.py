@@ -67,6 +67,18 @@ class RedProfileTest(unittest.TestCase):
                     self.load(**changes)
                 self.assertIn(text, str(caught.exception))
 
+    def test_a_pattern_that_can_never_match_raises(self):
+        for key, value in (("source", ["src/**/*.{ts,tsx}"]), ("source", ["./src/**"]), ("tests", ["/test/**"]), ("run", ["src/"]),
+                           ("skip", ["!./a"]), ("source", ["!**/*.d.ts"]), ("tests", ["!a"]), ("run", ["!a"])):
+            with self.subTest(key=key, value=value):
+                with self.assertRaises(red_profile.ProfileError) as caught:
+                    self.load(**{key: value})
+                self.assertIn(key, str(caught.exception))
+
+    def test_brackets_and_line_breaks_are_ordinary_text(self):
+        self.assertIs(red_profile.matches("src/a[1].ts", ["src/a[1].ts"]), True)
+        self.assertIs(red_profile.matches("test/a\nb.ts", ["test/**"]), True)
+
     def test_a_file_that_is_missing_or_no_json_object_raises(self):
         with tempfile.TemporaryDirectory() as temp:
             path = pathlib.Path(temp) / "red-check.json"

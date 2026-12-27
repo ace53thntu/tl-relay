@@ -43,10 +43,10 @@ def _pattern_regex(pattern: str) -> re.Pattern:
     index = 0
     while index < len(pattern):
         if pattern.startswith("**/", index):
-            parts.append("(?:.*/)?")
+            parts.append("(?:[\\s\\S]*/)?")
             index += 3
         elif pattern.startswith("**", index):
-            parts.append(".*")
+            parts.append("[\\s\\S]*")
             index += 2
         elif pattern[index] == "*":
             parts.append("[^/]*")
@@ -90,6 +90,16 @@ def _string_list(data: dict, key: str) -> list:
     return list(value)
 
 
+def _check_patterns(key: str, patterns: list) -> None:
+    if key != "skip" and not any(not pattern.startswith("!") for pattern in patterns):
+        raise ProfileError(f"{key} needs at least one pattern without '!'")
+    for pattern in patterns:
+        body = pattern[1:] if pattern.startswith("!") else pattern
+        if (not body or body.startswith("/") or body.startswith("./") or body.endswith("/")
+                or "{" in body or "}" in body):
+            raise ProfileError(f"{key} has a pattern that can never match: {pattern!r}")
+
+
 def load(path: str) -> Profile:
     data = _read_object(path)
     unknown = sorted(set(data) - set(REQUIRED_KEYS) - {"skip"})
@@ -102,6 +112,8 @@ def load(path: str) -> Profile:
         raise ProfileError(f"runner must be 'vitest', got {data['runner']!r}")
     values = {key: _string_list(data, key) for key in LIST_KEYS if key != "skip"}
     values["skip"] = _string_list(data, "skip") if "skip" in data else []
+    for key in ("source", "tests", "run", "skip"):
+        _check_patterns(key, values[key])
     command = values["command"]
     if command.count("{files}") != 1:
         raise ProfileError(f"command must hold exactly one {{files}} item, got {command!r}")
