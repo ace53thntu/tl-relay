@@ -52,4 +52,19 @@ if printf '%s\n' "$cmd" | grep -qE '(cat|head|tail|less|more|bat|nl|od|xxd|strin
   deny "File do chua credential cua may. Can biet mot muc cu the thi grep dung dong do, dung do ca file."
 fi
 
+group='\([^()]*\)'
+group="\\(([^()]|$group)*\\)"
+group="\\(([^()]|$group)*\\)"
+name='[A-Za-z_][A-Za-z0-9_]*'
+value="(\\\$$group|[^[:space:];&|()])*"
+at="(^|[;&|]|(^|[[:space:];&|])[({!])[[:space:]]*($name=${value}[[:space:]]+)*"
+end='([[:space:];&|>)]|$)'
+in_password="security[[:space:]]+find-(generic|internet)-password[[:space:]](([^;&|()]|$group)*[[:space:]])?-[a-z]*[wg]"
+without_assigned_token=$(printf '%s\n' "$cmd" | sed -E "s/\\\$\\(($name=${value}[[:space:]]+)*$name=\\\$$group/\$(/g")
+if printf '%s\n' "$cmd" | grep -qE "${at}([^[:space:];&|()]*/)?gh[[:space:]]+auth[[:space:]]+((token|git-credential)${end}|status[[:space:]]([^;&|]*[[:space:]])?(-[a-z]*t|--show-token(=[a-z]+)?)${end})" ||
+   printf '%s\n' "$without_assigned_token" | grep -qE "${at}(echo|printf)[[:space:]]([^;&|]|$group)*\\\$\\([^;&|]*(gh[[:space:]]+auth[[:space:]]+token|${in_password})" ||
+   printf '%s\n' "$cmd" | grep -qE "${at}(/usr/bin/)?(${in_password}[a-z]*|security[[:space:]]+dump-keychain[[:space:]]([^;&|]*[[:space:]])?-[a-z]*d[a-z]*)${end}"; then
+  deny 'Lenh nay in token hoac mat khau keychain ra output. Dung: GH_TOKEN=$(gh auth token -u <account>) <lenh>. Script can gh thi dat GH_CONFIG_DIR=<thu muc trong> dung truoc GH_TOKEN. Kiem tra dang nhap: gh auth status.'
+fi
+
 exit 0
