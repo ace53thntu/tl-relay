@@ -238,8 +238,8 @@ Ask of each code task: does it change behaviour that a caller or a user can obse
 
 | Answer | The task |
 |---|---|
-| No | Is exempt and carries the line after `**Implementer:**`. Examples are a refactor the existing tests cover, removal of unused code, generated files, types and wiring |
-| No, and it changes only configuration, documentation or tests | Carries no line |
+| No | Is exempt and carries the line after `**Implementer:**`. Examples are a refactor the existing tests cover, removal of unused code, generated files, types, wiring, and configuration in a source file |
+| No, and it changes only documentation, tests, or configuration outside the source code | Carries no line |
 | Yes | Carries no line and opens with the red test |
 
 Judge the change itself, whatever name the request gives it. Split a task that holds both kinds.

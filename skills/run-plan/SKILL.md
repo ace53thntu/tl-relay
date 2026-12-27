@@ -21,7 +21,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 1. An irreversible or destructive operation.
 2. A security-sensitive action.
 3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first.
-4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones, or the red check still fails with both rounds used. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
+4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones, or both rounds are used and the red check still fails or a review leaves such a finding. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
 5. A plan so broken that each possible next step is a guess.
 6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).
 7. A resumed fix round or final review whose state neither the ledger nor git settles.

@@ -20,18 +20,19 @@ This run is one-shot: you cannot ask a question mid-run, and you cannot spawn su
 
 ## Sequence
 
-Build exactly what the task specifies. First find the kind of task:
+Build exactly what the task specifies. The order of commits below outranks
+the order in the brief. First find the kind of task:
 
 | The task | Do |
 |---|---|
 | The brief says `**Test-first:** exempt`, or the context says the controller ruled it exempt | Run the existing tests, change the code, run them again, commit |
-| It changes only configuration, documentation or tests | Make the change, prove it, commit |
-| It changes source code and no behaviour, and neither text exempts it | With a red check command in the context, reply NEEDS_CONTEXT before any edit: no test can fail first. Without one, work as for an exempt task |
+| It changes only documentation, tests, or configuration outside the source code | Make the change, prove it, commit |
+| It changes source code and no behaviour, or its failing test was committed before the task, and neither text exempts it | With a red check command in the context, reply NEEDS_CONTEXT before any edit: no new test can fail first. Without one, work as for an exempt task |
 | Any other | Follow the steps below |
 
-1. Write the test. A new source file joins it only as a stub, whose return value no new test expects. Leave each existing source file as it is, types included. Reach a new function or field there through a cast, and assert first that a new function exists.
+1. Write the test. A new source file joins it only as a stub, whose return value no new test expects. Leave each existing source file as it is, types included. Reach a new function or field of an existing file through a cast. The test that calls such a function first asserts that it exists.
 2. Run the test. It must fail on that assertion, not on an import or a thrown error.
-3. Commit the test and the stub alone. This commit is the red mark.
+3. Commit the test and the stub alone. This commit is the red mark. Never pass `--no-verify`. When a hook refuses the failing test and the context gives no red check command, commit the test with the code and say so in the report. With a red check command, reply BLOCKED with the hook's output.
 4. Run the red check command, when the context gives one. Act on the table below.
 5. Write the code, and run the test until it passes.
 6. Commit the code apart from any test.

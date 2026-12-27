@@ -77,7 +77,7 @@ The gate checks every `**Implementer:**` mark both ways, against "Implementer li
 The gate also checks each code task against "Test-first line" in `write-plan`, in every repo. One question decides: does the task change behaviour that a caller or a user can observe? Each of these is a finding:
 
 - An exempt `**Test-first:**` line on a task that changes such behaviour, even when most of the task is a refactor. The line goes and the task opens with a red test, or the task is split.
-- No `**Test-first:**` line on a task that changes source code and no such behaviour. The line is added, with its reason. A task that changes only configuration, documentation or tests needs no line.
+- No `**Test-first:**` line on a task that changes source code and no such behaviour. The line is added, with its reason. A task that changes only documentation, tests, or configuration outside the source code needs no line.
 
 ## Implementer readiness and escalation
 

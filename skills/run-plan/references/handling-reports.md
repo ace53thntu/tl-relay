@@ -1,7 +1,7 @@
 Read this when a run-plan implementer reports DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED.
 
 1. Find the status in the reply.
-2. NEEDS_CONTEXT: give the implementer the missing context and re-dispatch. When it found no behaviour to test, decide between two answers, then resume it. Either write `Ruling: Task <N> exempt from test-first: <reason> — <why> — <cost>`, and pass that reason to `--exempt` later. Or name the behaviour to test.
+2. NEEDS_CONTEXT: give the implementer the missing context and re-dispatch. When it found no behaviour to test, decide between two answers, then resume it. Either write `Ruling: Task <N> exempt from test-first: <reason> — <why> — <cost>`, and pass that reason to `--exempt` later. Or name the behaviour to test. When the failing test of a bug was committed before the task, rule the exemption and name that test in its reason.
 3. DONE_WITH_CONCERNS: read every concern before anything else, then sort each one.
 
    | Concern | Do |
