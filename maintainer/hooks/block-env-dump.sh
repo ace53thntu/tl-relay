@@ -52,4 +52,13 @@ if printf '%s\n' "$cmd" | grep -qE '(cat|head|tail|less|more|bat|nl|od|xxd|strin
   deny "File do chua credential cua may. Can biet mot muc cu the thi grep dung dong do, dung do ca file."
 fi
 
+at='(^|[;&|]|(^|[[:space:];&|])[({!])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=(\$\([^)]*\)|[^[:space:];&|()])*[[:space:]]+)*'
+end='([[:space:];&|>)]|$)'
+in_password='security[[:space:]]+find-(generic|internet)-password[[:space:]]([^;&|)]*[[:space:]])?-[a-z]*[wg]'
+if printf '%s\n' "$cmd" | grep -qE "${at}([^[:space:];&|()]*/)?gh[[:space:]]+auth[[:space:]]+((token|git-credential)${end}|status[[:space:]]([^;&|]*[[:space:]])?(-[a-z]*t|--show-token(=[a-z]+)?)${end})" ||
+   printf '%s\n' "$cmd" | grep -qE "${at}(echo|printf)[[:space:]]([^;&|\$]|\\\$[^(]|\\\$\\([^)]*\\))*\\\$\\(([^)\$]|\\\$[^(])*(gh[[:space:]]+auth[[:space:]]+token|${in_password})" ||
+   printf '%s\n' "$cmd" | grep -qE "${at}(/usr/bin/)?(${in_password}[a-z]*|security[[:space:]]+dump-keychain[[:space:]]([^;&|]*[[:space:]])?-[a-z]*d[a-z]*)${end}"; then
+  deny 'Lenh nay in token hoac mat khau keychain ra output. Dung: GH_TOKEN=$(gh auth token -u <account>) <lenh>. Script can gh thi dat GH_CONFIG_DIR=<thu muc trong> dung truoc GH_TOKEN. Kiem tra dang nhap: gh auth status.'
+fi
+
 exit 0
