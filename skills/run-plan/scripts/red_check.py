@@ -54,8 +54,9 @@ def _mark_info(worktree: str, commit: str, profile: red_profile.Profile) -> tupl
     tests = []
     bad = ""
     for path, status in sorted(changes.items()):
-        if profile.is_test(path) and status in ("A", "M"):
-            tests.append(path)
+        if profile.is_test(path):
+            if status in ("A", "M"):
+                tests.append(path)
         elif status != "A" and not bad:
             bad = path
     if not tests:
@@ -69,24 +70,34 @@ def mark_problem(worktree: str, commit: str, profile: red_profile.Profile) -> st
     return _mark_info(worktree, commit, profile)[0]
 
 
-def _failed_at(worktree: str, base: str, failing: list, profile: red_profile.Profile) -> set:
-    files = sorted({case.file for case in failing if red_run.exists(worktree, base, case.file)})
-    if not files:
+def _failed_at(worktree: str, base: str, head: str, failing: list, profile: red_profile.Profile) -> set:
+    renamed = {new: old for old, new in red_run.renames(worktree, base, head).items()}
+    wanted = {}
+    for head_file in sorted({case.file for case in failing}):
+        old_path = renamed.get(head_file, head_file)
+        if red_run.exists(worktree, base, old_path):
+            wanted[head_file] = old_path
+    if not wanted:
         return set()
-    report = red_run.run_tests(worktree, base, files, profile)
-    return {(case.file, case.name) for case in report.cases if case.outcome in ("assertion", "thrown")}
+    report = red_run.run_tests(worktree, base, sorted(set(wanted.values())), profile)
+    failed = {(case.file, case.name) for case in report.cases if case.outcome in ("assertion", "thrown")}
+    return {(head_file, name) for head_file, old_path in wanted.items() for file, name in failed if file == old_path}
 
 
 def check_mark(worktree: str, base: str, profile: red_profile.Profile) -> dict:
     base_hash, head_hash = _start(worktree, base)
-    problem, changed_tests = _mark_info(worktree, head_hash, profile)
     output = {
         "result": "not_red",
         "red": [],
         "problems": [],
         "failing_before": [],
-        "not_run": [path for path in changed_tests if profile.is_unrun_test(path)],
+        "not_run": [],
     }
+    if head_hash == base_hash:
+        output["problems"] = [{"error": "HEAD is the base, so no red mark is committed"}]
+        return output
+    problem, changed_tests = _mark_info(worktree, head_hash, profile)
+    output["not_run"] = [path for path in changed_tests if profile.is_unrun_test(path)]
     if problem:
         output["problems"] = [{"error": problem}]
         return output
@@ -100,7 +111,7 @@ def check_mark(worktree: str, base: str, profile: red_profile.Profile) -> dict:
         return output
     problems = [{"file": path, "error": message} for path, message in sorted(report.load_failures.items())]
     failing = [case for case in report.cases if case.outcome in ("assertion", "thrown")]
-    failed_before = _failed_at(worktree, base_hash, failing, profile)
+    failed_before = _failed_at(worktree, base_hash, head_hash, failing, profile)
     red = []
     failing_before = []
     thrown = False
@@ -120,8 +131,11 @@ def check_mark(worktree: str, base: str, profile: red_profile.Profile) -> dict:
         output["result"] = "not_red"
     elif red:
         output["result"] = "red"
-    else:
+    elif any(case.outcome == "passed" for case in report.cases):
         output["result"] = "born_green"
+    else:
+        output["result"] = "not_red"
+        output["problems"] = [{"error": "every test that ran failed at the base"}]
     return output
 
 

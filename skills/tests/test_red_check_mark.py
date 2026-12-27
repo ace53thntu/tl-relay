@@ -65,6 +65,29 @@ class RedCheckMarkTest(unittest.TestCase):
         out = self.mark(1, "not_red")
         self.assertEqual(out["problems"], [{"file": TEST, "error": "Cannot find module 'src/total.ts'"}])
 
+    def test_a_mark_may_delete_or_rename_a_test_file(self):
+        old = "keeps | src/total.ts | 0\nstays | src/total.ts | 0\nholds | src/total.ts | 0\n"
+        self.base = self.repo.commit({SOURCE: "0", "src/old.test.ts": old, "src/gone.test.ts": "goes | src/total.ts | 5"})
+        self.repo.commit({"src/old.test.ts": None, "src/gone.test.ts": None, TEST: old + "adds | src/total.ts | 2"})
+        self.assertEqual([row["name"] for row in self.mark(0, "red")["red"]], ["adds"])
+
+    def test_a_test_that_failed_at_the_base_under_another_path_does_not_count(self):
+        old = "keeps | src/total.ts | 0\nstays | src/total.ts | 0\nfails | src/total.ts | 9\n"
+        self.base = self.repo.commit({SOURCE: "0", "src/old.test.ts": old})
+        self.repo.commit({"src/old.test.ts": None, TEST: old})
+        self.assertEqual([row["name"] for row in self.mark(0, "born_green")["failing_before"]], ["fails"])
+
+    def test_the_base_itself_is_no_red_mark(self):
+        self.base = self.repo.commit({SOURCE: "0", TEST: "adds | src/total.ts | 2"})
+        self.assertEqual(self.mark(1, "not_red")["problems"], [{"error": "HEAD is the base, so no red mark is committed"}])
+
+    def test_a_mark_whose_tests_all_failed_before_is_not_red(self):
+        self.base = self.repo.commit({SOURCE: "0", TEST: "adds | src/total.ts | 2"})
+        self.repo.commit({TEST: "adds | src/total.ts | 3\nlater | src/total.ts | skip"})
+        out = self.mark(1, "not_red")
+        self.assertEqual(out["problems"], [{"error": "every test that ran failed at the base"}])
+        self.assertEqual([row["name"] for row in out["failing_before"]], ["adds"])
+
     def test_a_commit_that_is_no_red_mark(self):
         self.repo.commit({SOURCE: "0"})
         for files, text in (({SOURCE: "1", TEST: "adds | src/total.ts | 2"}, SOURCE), ({SOURCE: None, TEST: "a | README.md | b"}, SOURCE),
