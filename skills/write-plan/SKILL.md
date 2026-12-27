@@ -78,6 +78,7 @@ Copy the block below to the top of the plan file and keep its section order. Fil
 ````markdown
 ---
 type: Implementation Plan
+status: draft
 affects:
   - repo-name
 ---
@@ -107,6 +108,7 @@ affects:
 
 | Part | Rule |
 |------|------|
+| `status:` | Always `draft` in a new plan. `run-plan` sets `done` at Finish |
 | `affects:` | Every repo the plan changes, each as one `  - ` item |
 | H1 | The feature's name replaces the placeholder |
 | `**Spec:**` | Executors read this doc and the plan together, and the plan argues from the spec |

@@ -44,6 +44,7 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 5. After the delete, git history holds the record. With `Keep workspace`, the kept ledger holds it until the caller removes it.
 6. **Push.** Push and open a PR only on the operator's word.
 7. Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged.
+8. **Plan status.** Read the default branch of each repo in the plan's `affects:`. When every one holds the plan's change and no task or controller stage is open, set `status: done` in the plan's frontmatter. Add the field if it is missing. Otherwise leave the status as it is, and name in the final message what is still open. Change the plan file the way the project's `CLAUDE.md` says to change that repo.
 
 - Every ruling in the ledger reaches "Rulings I made", with no exceptions.
 - The operator learns of decisions made in their name through that list and nowhere else. Delete the workspace first, and those rulings become secret.
