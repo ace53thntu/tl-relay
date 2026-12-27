@@ -31,7 +31,7 @@ def _first_line(text: str) -> str:
 
 
 def _is_assertion(message: str) -> bool:
-    return message.startswith("AssertionError") or (
+    return message.startswith(("AssertionError", "Error: expected ")) or (
         message.startswith("Error: promise resolved ") and "instead of rejecting" in message)
 
 

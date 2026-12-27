@@ -56,6 +56,16 @@ class RedReportTest(unittest.TestCase):
             with self.subTest(messages):
                 self.assertEqual([(c.outcome, c.message) for c in red_report.parse(text, "/work/shop").cases], [expected])
 
+    def test_a_matcher_that_fails_after_a_promise_is_an_assertion(self):
+        for message, expected in (
+                ("Error: expected 100 to be 90 // Object.is equality", "assertion"),
+                ("Error: expected [Function] to throw error including 'x' but got 'y'", "assertion"),
+                ("Error: expectation missing", "thrown"), ("TypeError: expected 1 argument", "thrown")):
+            text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "failed", "assertionResults": [
+                {"fullName": "a", "status": "failed", "failureMessages": [message]}]}]})
+            with self.subTest(message):
+                self.assertEqual(self.outcomes(text), {("a.test.ts", "a"): expected})
+
     def test_a_case_that_never_finished_is_thrown(self):
         text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "passed", "assertionResults": [
             {"fullName": "a", "status": "pending", "failureMessages": []}, {"fullName": "b", "status": "todo"}]}]})
