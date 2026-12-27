@@ -321,6 +321,58 @@ class RunTest(StubCase):
         self.assertIn("model check: 1 assistant messages", out)
         self.assertIn("OpenCode session: ses_1 (task 2)", (self.run_dir / "progress.md").read_text())
 
+    def usage_lines(self):
+        path = self.run_dir / "opencode" / "usage.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+    def add_steps(self, *tokens):
+        fake = json.loads((self.bin / "fake.json").read_text())
+        fake["run_stdout"] += [json.dumps({"type": "step_finish", "sessionID": "ses_1", "part": {"tokens": step}})
+                               for step in tokens]
+        (self.bin / "fake.json").write_text(json.dumps(fake))
+
+    def test_run_appends_its_summed_usage(self):
+        self.fake(reply="**Status:** DONE")
+        self.add_steps({"input": 2362, "output": 87, "reasoning": 29, "cache": {"read": 1280, "write": 0}},
+                       {"input": 241, "output": 90, "reasoning": 0, "cache": {"read": 3584, "write": 5}})
+        before = time.time()
+        self.assertEqual(self.run_main()[0], 0)
+        [line] = self.usage_lines()
+        self.assertTrue(before <= line.pop("start") <= line.pop("end") <= time.time())
+        self.assertEqual(line, {"task": "2", "session": "ses_1", "model": MODEL, "exit": 0,
+                                "input": 2603, "cache_write": 5, "cache_read": 4864, "output": 206})
+
+    def test_failed_and_resumed_runs_each_append_a_usage_line(self):
+        self.fake(reply="", exit_code=1)
+        self.add_steps({"input": 7, "output": 3, "reasoning": 1, "cache": {"read": 2, "write": 0}})
+        self.assertEqual(self.run_main()[0], 4)
+        message = self.run_dir / "fix.md"
+        message.write_text("Fix finding F1")
+        self.fake(reply="**Status:** DONE")
+        self.add_steps({"input": 9, "output": 5, "reasoning": 0, "cache": {"read": 0, "write": 0}})
+        self.assertEqual(self.run_main(session="ses_1", message_file=message)[0], 0)
+        self.assertEqual([(line["exit"], line["input"], line["output"]) for line in self.usage_lines()],
+                         [(1, 7, 4), (0, 9, 5)])
+
+    def test_refused_run_appends_no_usage_line(self):
+        self.assertEqual(self.run_main(allow=["other"])[0], 5)
+        self.assertEqual(self.usage_lines(), [])
+
+    def test_unreadable_step_tokens_leave_no_usage_line_and_do_not_fail_the_run(self):
+        for steps in ((), (None,), ({"input": 1},)):
+            with self.subTest(steps=steps):
+                self.fake(reply="**Status:** DONE")
+                self.add_steps(*steps)
+                code, out = self.run_main()
+                self.assertEqual((code, self.usage_lines()), (0, []))
+                self.assertIn("**Status:** DONE", out)
+
+    def test_unwritable_usage_file_does_not_fail_the_run(self):
+        self.fake(reply="**Status:** DONE")
+        self.add_steps({"input": 1, "output": 1, "reasoning": 0, "cache": {"read": 0, "write": 0}})
+        (self.run_dir / "opencode" / "usage.jsonl").mkdir(parents=True)
+        self.assertEqual(self.run_main()[0], 0)
+
     def test_call_uses_standalone_auto_json_model_and_worktree_cwd(self):
         self.fake(reply="**Status:** DONE"); self.run_main()
         call = self.calls()[0]

@@ -184,6 +184,7 @@ Every later turn re-reads them. Pass artifacts as files instead.
 - **Report path.** Swap `brief` for `report` in the brief's name: `…/task-N-brief.md` becomes `…/task-N-report.md`. A batch takes the first task's report path, per [references/batching.md](references/batching.md).
 - **BASE.** Capture `git -C <worktree> rev-parse HEAD` just before dispatching. The review package, every fix-round diff and round 1's range base depend on it. Before a task's `Agent` dispatch outside a batch, write `Task <N>: dispatched (BASE <sha>)` to the ledger, with that sha. Skip it when the task already has a `dispatched` or `opencode attempt` line.
 - **Agent id.** The dispatch result names the implementer. Save it: fix rounds resume that agent unless the fix loop escalates.
+- **Names in the prompt.** Every prompt you write for a task names the workspace path and the task's brief file, `task-<N>-brief.md`. That includes Scouts, Synthesizers and reviewers. A batch prompt names every brief of its batch. No prompt names the brief of another task. A reviewer's prompt also names its diff file. The metrics script finds the agents of a task by these names.
 
 **You hand over**, in this order, through the [implementer template](implementer-prompt.md):
 
@@ -361,6 +362,17 @@ When the design-doc lane skipped review, the line says so:
 ```
 Task <N>: complete (commits <base7>..<head7>, review skipped: design-doc lane)
 ```
+
+Write the line with these two commands, both in one shell call. The script records the task's model, time, tokens and fix rounds in a file outside the workspace, and prints them as the end of the line:
+
+```
+metrics="$(python3 <abs>/scripts/task_metrics.py --run-dir <workspace> --task <N> --lane <lane> --out <runtime>/metrics/run-plan-tasks.jsonl)"
+printf '\n%s%s\n' '<completion line>' "$metrics" >> <workspace>/progress.md
+```
+
+- `<lane>` is `code`, `design-doc` or `knowledge`.
+- A batch runs the first command once, with every task number, as in `--task 3,4`. It repeats only the second one, once per task.
+- When the script fails, the line goes in without that end. Carry on: never rerun the script, and never write a number by hand.
 
 ### Waiting on subagents
 

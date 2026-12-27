@@ -702,6 +702,35 @@ def _run_opencode(args: argparse.Namespace, env: dict[str, str], message: str,
         return code, session, "".join(lines), err.read()
 
 
+def step_usage(stdout: str) -> dict[str, int]:
+    totals = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0}
+    found = False
+    for line in stdout.splitlines():
+        event = _event(line)
+        if not event or event.get("type") != "step_finish":
+            continue
+        tokens = event["part"]["tokens"]
+        found = True
+        totals["input"] += tokens["input"]
+        totals["cache_write"] += tokens["cache"]["write"]
+        totals["cache_read"] += tokens["cache"]["read"]
+        totals["output"] += tokens["output"] + tokens["reasoning"]
+    if not found:
+        raise ValueError("no step_finish event")
+    return totals
+
+
+def _append_usage(run_dir: pathlib.Path, run: dict, stdout: str) -> None:
+    try:
+        usage = step_usage(stdout)
+        path = run_dir / "opencode" / "usage.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as handle:
+            handle.write(json.dumps({**run, **usage}) + "\n")
+    except (OSError, LookupError, TypeError, ValueError):
+        pass
+
+
 def _status(args: argparse.Namespace) -> int:
     path = pathlib.Path(args.report)
     if not path.is_absolute():
@@ -784,7 +813,12 @@ def main(argv: list[str]) -> int:
     (config_dir / "opencode.json").write_text(json.dumps(config, indent=2))
     env = build_env(os.environ, config_dir)
 
+    start = time.time()
     code, session, stdout, stderr = _run_opencode(args, env, message, run_dir / "progress.md", profile)
+    end = time.time()
+    if code is not None or stdout:
+        _append_usage(run_dir, {"task": args.task, "session": session, "model": args.model,
+                                "start": start, "end": end, "exit": code}, stdout)
     if code != 0 or not session:
         if code == 0:
             print("opencode printed no session id", file=sys.stderr)
