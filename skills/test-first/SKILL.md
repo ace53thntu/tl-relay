@@ -150,7 +150,9 @@ Act on what the runs show:
 | Result | Action |
 |---|---|
 | The new test is red | Change the code. Leave the test as written. |
-| Any other test in the suite is red | Fix it now. A green new test is not a green suite. |
+| Another test is red, and you have not run it on the commit your change started from | Run its file there first. Then take one of the next two rows. |
+| Another test is red, and it passes on that commit | Your change broke it. Fix it now. A green new test is not a green suite. |
+| Another test is red, and it fails on that commit too | Leave that test and its code alone. Name it in your report as red before your change. Go on to the completion checklist. |
 | The output shows an error or a warning | Clear it. Green also means clean output. |
 | Run 1 is green and clean | Move on to REFACTOR. |
 | Run 2 is green and clean | Go through the completion checklist. |
@@ -250,7 +252,7 @@ For each test:
 For the change as a whole:
 - [ ] Each new function or method has a test.
 - [ ] Edge cases and error paths have tests.
-- [ ] Run 2 is green, and its output holds no error or warning. A run 2 in CI that has not finished is reported as open.
+- [ ] Run 2 is green, apart from tests that were red before your change, and its output holds no other error or warning. A run 2 in CI that has not finished is reported as open.
 
 A box you cannot tick means the cycle never ran. Start the work again from RED.
 
