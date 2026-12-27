@@ -222,6 +222,38 @@ class Worktrees(GuardCase):
         self.check("allow", "git worktree add $TARGET_NOBODY_SETS/a", "git worktree list", "git worktree remove a", "echo git worktree add a")
 
 
+class LintBefore(GuardCase):
+    def setUp(self):
+        super().setUp()
+        script = os.path.join(self.root, "lint.py")
+        pathlib.Path(script).write_text("import pathlib, sys\nbad = [n for n in sys.argv[1:] if 'bad' in pathlib.Path(n).read_text()]\n"
+                                        "print(*('%s:1: rule: bad' % n for n in bad), sep='\\n', end='')\nsys.exit(bool(bad))\n")
+        pathlib.Path(self.home, "tl-relay.yaml").write_text(CONFIG + "  lint_before:\n    acme-cli conf push: %s\n" % script)
+        for name in ("good", "bad"):
+            pathlib.Path(self.repo, name + ".md").write_text(name)
+
+    def test_denies_a_page_with_a_finding(self):
+        self.check("deny", "acme-cli conf push bad.md", "acme-cli conf push bad.md --parent 5 --yes", "P=bad; acme-cli conf push $P.md",
+                   "cd . && node tools/acme-cli/bin/cli.mjs conf push --quiet good.md bad.md", cwd=self.repo)
+        self.assertIn("bad.md:1: rule: bad", self.hook({"command": "acme-cli conf push bad.md"})[1])
+
+    def test_allows_a_clean_page_and_other_actions(self):
+        self.check("allow", "acme-cli conf push good.md", "acme-cli conf pull bad.md", "cat bad.md", "acme-cli conf push missing.md")
+
+    def test_a_clean_push_still_asks(self):
+        self.assertEqual(self.hook({"command": "acme-cli conf push good.md --yes"})[0], "ask")
+
+    def test_the_question_says_when_the_lint_did_not_run(self):
+        decision, reason = self.hook({"command": "for f in good bad; do acme-cli conf push $f.md --yes; done"})
+        self.assertEqual(decision, "ask")
+        self.assertIn("lint did not run", reason)
+        self.assertNotIn("lint did not run", self.hook({"command": "acme-cli conf push good.md --yes"})[1])
+
+    def test_denies_when_the_lint_breaks(self):
+        pathlib.Path(self.root, "lint.py").write_text("raise SystemExit('boom')\nx =")
+        self.assertIn("could not run", self.hook({"command": "acme-cli conf push good.md"})[1])
+
+
 class NoConfig(GuardCase):
     config = "project:\n  name: x\n"
 

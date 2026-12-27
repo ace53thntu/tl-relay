@@ -104,7 +104,7 @@ def command_guard(cfg):
         return None
     if not isinstance(block, dict):
         raise ConfigError("command_guard must be a mapping")
-    found = {"limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}, "accounts": {}, "worktree_root": ""}
+    found = {"limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}, "accounts": {}, "worktree_root": "", "lint_before": {}}
     for key, value in block.items():
         if key not in found:
             raise ConfigError("command_guard.%s is not a known key" % key)
@@ -124,6 +124,9 @@ def command_guard(cfg):
     if not isinstance(root, str) or root and not os.path.isabs(os.path.expanduser(root)):
         raise ConfigError("command_guard.worktree_root must be an absolute path")
     found["worktree_root"] = os.path.expanduser(root)
+    lints = found["lint_before"]
+    if not isinstance(lints, dict) or not _texts(list(lints.values())) or not all(map(os.path.isabs, lints.values())):
+        raise ConfigError("command_guard.lint_before must map a command to the absolute path of a Python script")
     return found
 
 
