@@ -46,6 +46,26 @@ class RedReportTest(unittest.TestCase):
         cases = {c.name: c.message for c in red_report.parse(REPORT, "/work/shop").cases}
         self.assertEqual(cases.get("cart total applies the discount"), "AssertionError: expected 100 to be 90 // Object.is equality")
 
+    def test_a_failure_without_an_assertion_error(self):
+        for messages, expected in (
+                (['Error: promise resolved "1" instead of rejecting\n    at a.test.ts:3:1'], ("assertion", 'Error: promise resolved "1" instead of rejecting')),
+                (['Error: promise rejected "Error: x" instead of resolving'], ("thrown", 'Error: promise rejected "Error: x" instead of resolving')),
+                ([None], ("thrown", "")), ([], ("thrown", "")), (["\nboom"], ("thrown", "boom"))):
+            text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "failed", "assertionResults": [
+                {"fullName": "a", "status": "failed", "failureMessages": messages}]}]})
+            with self.subTest(messages):
+                self.assertEqual([(c.outcome, c.message) for c in red_report.parse(text, "/work/shop").cases], [expected])
+
+    def test_a_case_that_never_finished_is_thrown(self):
+        text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "passed", "assertionResults": [
+            {"fullName": "a", "status": "pending", "failureMessages": []}, {"fullName": "b", "status": "todo"}]}]})
+        self.assertEqual([(c.outcome, c.message) for c in red_report.parse(text, "/work/shop").cases],
+                         [("thrown", "the test did not finish"), ("skipped", "")])
+
+    def test_a_load_failure_always_has_a_message(self):
+        text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "failed", "message": "", "assertionResults": []}]})
+        self.assertEqual(red_report.parse(text, "/work/shop").load_failures, {"a.test.ts": "the file failed without a message"})
+
     def test_text_that_is_no_report_raises(self):
         for text in ("", "{}", '{"testResults": [{}]}', "[]"):
             with self.subTest(text), self.assertRaises(red_report.ReportError):

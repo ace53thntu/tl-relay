@@ -24,16 +24,25 @@ _RANK = {"skipped": 0, "passed": 1, "assertion": 2, "thrown": 3}
 
 
 def _first_line(text: str) -> str:
-    lines = text.splitlines()
-    return lines[0] if lines else ""
+    for line in text.splitlines():
+        if line.strip():
+            return line
+    return ""
+
+
+def _is_assertion(message: str) -> bool:
+    return message.startswith("AssertionError") or (
+        message.startswith("Error: promise resolved ") and "instead of rejecting" in message)
 
 
 def _case_outcome(status: str, failures: list) -> tuple[str, str]:
     if status == "passed":
         return "passed", ""
+    if status == "pending":
+        return "thrown", "the test did not finish"
     if status != "failed":
         return "skipped", ""
-    assertion = next((message for message in failures if message.startswith("AssertionError")), None)
+    assertion = next((message for message in failures if _is_assertion(message)), None)
     if assertion is not None:
         return "assertion", _first_line(assertion)[:300]
     return "thrown", _first_line(failures[0])[:300] if failures else ""
@@ -58,9 +67,9 @@ def _parse_result(result: object, root: str, cases: dict, load_failures: dict) -
         case_status = assertion.get("status")
         failures = assertion.get("failureMessages", [])
         if not isinstance(full_name, str) or not isinstance(case_status, str) or not isinstance(failures, list) \
-                or any(not isinstance(item, str) for item in failures):
+                or any(item is not None and not isinstance(item, str) for item in failures):
             raise ReportError("assertion result is missing a fullName, status or failureMessages")
-        outcome, case_message = _case_outcome(case_status, failures)
+        outcome, case_message = _case_outcome(case_status, [item or "" for item in failures])
         if outcome in ("assertion", "thrown"):
             failed = True
         key = (file, full_name)
@@ -68,7 +77,7 @@ def _parse_result(result: object, root: str, cases: dict, load_failures: dict) -
         if existing is None or _RANK[outcome] > _RANK[existing.outcome]:
             cases[key] = Case(file, full_name, outcome, case_message)
     if status == "failed" and not failed:
-        load_failures[file] = _first_line(message)
+        load_failures[file] = _first_line(message) or "the file failed without a message"
 
 
 def parse(text: str, root: str) -> Report:
