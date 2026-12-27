@@ -149,9 +149,9 @@ Act on what the runs show:
 
 | Result | Action |
 |---|---|
-| The new test is red, or a test your task names is red | Change the code. Leave the test as written. |
-| Another test is red, and you have not run it on the commit your change started from | Run its file on that commit first, in a separate worktree with the dependencies installed. Then take one of the next two rows. |
-| Another test is red, and it passes on that commit | Your change broke it. Fix it now. A green new test is not a green suite. |
+| The new test is red | Change the code. Leave the test as written. |
+| Another test is red, and you have not run it on the commit your change started from | Run its file on that commit first, in a separate worktree with that commit's own dependencies installed. Then take one of the next two rows. |
+| Another test is red, and on that commit it passes or fails in another way | Your change broke it. Fix it now. A green new test is not a green suite. |
 | Another test is red, it fails on that commit in the same way, and your task does not name it | Leave that test and its code alone. Name it in your report as red before your change. Then go on as after a green run. |
 | The output shows any other error or warning | Clear it. Green also means clean output. |
 | Run 1 is green and clean | Move on to REFACTOR. |
