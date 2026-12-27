@@ -76,7 +76,7 @@ def exists(worktree: str, commit: str, path: str) -> bool:
 def file_lines(worktree: str, commit: str, path: str) -> list:
     if not exists(worktree, commit, path):
         return []
-    text = _git_bytes(worktree, "show", f"{commit}:{path}").decode("utf-8", "replace")
+    text = _git_bytes(worktree, "show", f"{commit}:{path}").decode("utf-8", "surrogateescape")
     if not text:
         return []
     lines = text.split("\n")
@@ -102,27 +102,30 @@ def _inside(path: str, root: str) -> bool:
         return False
 
 
-def _reject_link(entry: str, label: str, worktree: str, modules: str) -> None:
+def _reject_link(entry: str, label: str, roots: Sequence[str], modules: str) -> None:
     if not os.path.islink(entry):
         return
     target = os.path.realpath(entry)
-    if _inside(target, worktree) and not _inside(target, modules):
-        raise RunError(f"{label} links into the worktree outside node_modules: {target}")
+    if _inside(target, modules):
+        return
+    if any(_inside(target, root) for root in roots):
+        raise RunError(f"{label} links outside node_modules into a checkout that owns it: {target}")
 
 
 def _check_node_modules(worktree: str) -> None:
     real_worktree = os.path.realpath(worktree)
     modules = os.path.join(worktree, "node_modules")
     real_modules = os.path.realpath(modules)
+    roots = [real_worktree, os.path.dirname(real_modules)]
     with os.scandir(modules) as entries:
         for entry in entries:
             label = os.path.join("node_modules", entry.name)
-            _reject_link(entry.path, label, real_worktree, real_modules)
+            _reject_link(entry.path, label, roots, real_modules)
             if entry.name.startswith("@") and entry.is_dir(follow_symlinks=False):
                 with os.scandir(entry.path) as scoped:
                     for inner in scoped:
                         inner_label = os.path.join(label, inner.name)
-                        _reject_link(inner.path, inner_label, real_worktree, real_modules)
+                        _reject_link(inner.path, inner_label, roots, real_modules)
 
 
 def _link_node_modules(worktree: str, commit: str, copy: str) -> None:

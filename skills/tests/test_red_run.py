@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import subprocess
@@ -87,6 +88,28 @@ class RedRunTest(unittest.TestCase):
                 link.symlink_to(self.repo.path / "packages/pkg")
                 with self.assertRaisesRegex(red_run.RunError, name):
                     self.run_tests("HEAD", [TEST])
+
+    def test_a_package_that_links_into_the_checkout_that_owns_node_modules_raises(self):
+        self.repo.commit({".gitignore": "node_modules", TEST: "adds | node_modules/pkg/a.ts | 1"})
+        main = self.repo.temp / "main"
+        (main / "packages/pkg").mkdir(parents=True)
+        (main / "packages/pkg/a.ts").write_text("1")
+        (main / "node_modules").mkdir()
+        (main / "node_modules/pkg").symlink_to(main / "packages/pkg")
+        (self.repo.path / "node_modules").symlink_to(main / "node_modules")
+        with self.assertRaisesRegex(red_run.RunError, "pkg"):
+            self.run_tests("HEAD", [TEST])
+
+    def test_bytes_that_are_no_utf8_stay_different(self):
+        path = self.repo.path / "test/names.csv"
+        path.parent.mkdir()
+        commits = []
+        for text in (b"caf\xe9\n", b"caf\xe8\n"):
+            path.write_bytes(text)
+            commits.append(self.repo.commit({}))
+        first, second = [red_run.file_lines(self.worktree, commit, "test/names.csv") for commit in commits]
+        self.assertNotEqual(first, second)
+        self.assertEqual(json.loads(json.dumps(first)), first)
 
     def test_a_link_inside_node_modules_is_allowed(self):
         self.repo.commit({".gitignore": "node_modules", TEST: "adds | node_modules/lib/a.ts | 2"})
