@@ -139,6 +139,147 @@ def check_mark(worktree: str, base: str, profile: red_profile.Profile) -> dict:
     return output
 
 
+def _changed_tests(worktree: str, old: str, new: str, profile: red_profile.Profile) -> list:
+    return sorted(path for path in red_run.changed(worktree, old, new) if profile.is_test(path))
+
+
+def _mark_tests(worktree: str, commit: str, profile: red_profile.Profile) -> list:
+    parent = red_run.git(worktree, "rev-parse", f"{commit}^").strip()
+    changes = red_run.changed(worktree, parent, commit)
+    return sorted(path for path, status in changes.items()
+                  if profile.is_test(path) and status in ("A", "M") and profile.is_runnable(path))
+
+
+def _mark_records(worktree: str, base: str, head: str, profile: red_profile.Profile) -> tuple:
+    commits = red_run.git(worktree, "rev-list", "--reverse", "--first-parent", f"{base}..{head}").split()
+    marks = [commit for commit in commits if not mark_problem(worktree, commit, profile)]
+    records = []
+    for mark in marks:
+        files = _mark_tests(worktree, mark, profile)
+        report = red_run.run_tests(worktree, mark, files, profile)
+        records.append((mark, files, report, {(case.file, case.name): case for case in report.cases}))
+    return marks, records
+
+
+def _source_changed(worktree: str, old: str, new: str, profile: red_profile.Profile) -> bool:
+    return any(profile.is_source(path) for path in red_run.changed(worktree, old, new))
+
+
+def _has_red_run(worktree: str, records: list, head: str, key: tuple, profile: red_profile.Profile) -> bool:
+    for index, (mark, _, _, cases) in enumerate(records):
+        case = cases.get(key)
+        if case is None or case.outcome != "assertion":
+            continue
+        target = head
+        for later, _, _, later_cases in records[index + 1:]:
+            passed = later_cases.get(key)
+            if passed is not None and passed.outcome == "passed":
+                target = later
+                break
+        if _source_changed(worktree, mark, target, profile):
+            return True
+    return False
+
+
+def _touch_error(records: list, key: tuple) -> str:
+    file, _ = key
+    last = None
+    for record in records:
+        if file in record[1]:
+            last = record
+    if last is None:
+        return ""
+    _, _, report, cases = last
+    if file in report.load_failures:
+        return report.load_failures[file]
+    case = cases.get(key)
+    if case is not None and case.outcome == "thrown":
+        return case.message
+    return ""
+
+
+def _last_ran_passed(records: list, key: tuple) -> bool:
+    last = None
+    for _, _, _, cases in records:
+        case = cases.get(key)
+        if case is not None:
+            last = case
+    return last is not None and last.outcome == "passed"
+
+
+def check_task(worktree: str, base: str, profile: red_profile.Profile, exempt: str = "") -> dict:
+    base_hash, head_hash = _start(worktree, base)
+    changes = red_run.changed(worktree, base_hash, head_hash)
+    source_files = sorted(path for path in changes if profile.is_source(path))
+    if exempt or not source_files:
+        return {"verdict": "exempt", "reason": exempt or "no changed source file", "source_files": source_files}
+    tests = _changed_tests(worktree, base_hash, head_hash, profile)
+    base_files = [path for path in tests if profile.is_runnable(path) and red_run.exists(worktree, base_hash, path)]
+    base_report = red_run.run_tests(worktree, base_hash, base_files, profile)
+    old = {(case.file, case.name): case.outcome for case in base_report.cases}
+    marks, records = _mark_records(worktree, base_hash, head_hash, profile)
+    head_files = [path for path in tests if profile.is_runnable(path) and red_run.exists(worktree, head_hash, path)]
+    not_run = [path for path in tests if profile.is_unrun_test(path) and red_run.exists(worktree, head_hash, path)]
+    head_report = red_run.run_tests(worktree, head_hash, head_files, profile)
+    red = []
+    born_green = []
+    unproven = []
+    failing_before = []
+    not_green = []
+    for case in sorted(head_report.cases, key=lambda item: (item.file, item.name)):
+        if case.outcome == "skipped":
+            continue
+        key = (case.file, case.name)
+        row = {"file": case.file, "name": case.name}
+        failed_before = old.get(key) in ("assertion", "thrown")
+        if failed_before:
+            failing_before.append(row)
+        elif _has_red_run(worktree, records, head_hash, key, profile):
+            red.append(row)
+        else:
+            error = _touch_error(records, key)
+            if error:
+                unproven.append({**row, "error": error})
+            elif key in old:
+                pass
+            elif _last_ran_passed(records, key):
+                born_green.append(row)
+            else:
+                unproven.append({**row, "error": "never ran at a red mark"})
+        if case.outcome in ("assertion", "thrown") and not failed_before:
+            not_green.append({**row, "error": case.message})
+    for file, message in sorted(head_report.load_failures.items()):
+        not_green.append({"file": file, "error": message})
+    reasons = []
+    if not marks:
+        reasons.append("no_mark")
+    if not red and not not_run:
+        reasons.append("no_red")
+    if unproven:
+        reasons.append("unproven")
+    if not_green:
+        reasons.append("not_green")
+    if reasons:
+        verdict = "failed"
+    elif red:
+        verdict = "proven"
+    else:
+        verdict = "unchecked"
+    return {
+        "verdict": verdict,
+        "reasons": reasons,
+        "marks": marks,
+        "red": red,
+        "born_green": born_green,
+        "unproven": unproven,
+        "failing_before": failing_before,
+        "not_green": not_green,
+        "changed_test_lines": [],
+        "not_run": not_run,
+        "source_files": source_files,
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="red_check.py")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -146,15 +287,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     mark.add_argument("--worktree", required=True)
     mark.add_argument("--base", required=True)
     mark.add_argument("--profile", required=True)
+    task = commands.add_parser("task")
+    task.add_argument("--worktree", required=True)
+    task.add_argument("--base", required=True)
+    task.add_argument("--profile", required=True)
+    task.add_argument("--exempt", default="")
     args = parser.parse_args(argv)
+    key = "result" if args.command == "mark" else "verdict"
     try:
         profile = red_profile.load(args.profile)
-        output = check_mark(args.worktree, args.base, profile)
+        if args.command == "task":
+            output = check_task(args.worktree, args.base, profile, args.exempt)
+        else:
+            output = check_mark(args.worktree, args.base, profile)
     except (red_profile.ProfileError, red_report.ReportError, red_run.RunError,
             subprocess.SubprocessError, OSError) as error:
-        output = {"result": "error", "message": str(error)}
+        output = {key: "error", "message": str(error)}
     print(json.dumps(output))
-    return EXITS[output["result"]]
+    return EXITS[output[key]]
 
 
 if __name__ == "__main__":

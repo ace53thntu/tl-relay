@@ -1,0 +1,169 @@
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import red_fixture
+
+SOURCE, TEST, INTEGRATION = "src/total.ts", "src/total.test.ts", "src/total.integration.test.ts"
+ADDS, DROPS = "adds | src/total.ts | 2", "drops | src/drop.ts | 1"
+
+
+class RedCheckTaskTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = red_fixture.RedRepo(temp.name)
+        self.base = self.repo.git("rev-parse", "HEAD")
+
+    def start(self, files):
+        self.base = self.repo.commit(files)
+
+    def task(self, code, verdict, *reasons, args=()):
+        actual, out = self.repo.check("task", "--base", self.base, *args)
+        self.assertEqual((actual, out.get("verdict"), out.get("reasons", [])), (code, verdict, list(reasons)), out)
+        return out
+
+    def names(self, out, key):
+        return [row["name"] for row in out[key]]
+
+    def test_a_red_mark_and_then_the_code_is_proven(self):
+        mark = self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        out = self.task(0, "proven")
+        self.assertEqual((out["marks"], self.names(out, "red"), out["source_files"]), ([mark], ["adds"], [SOURCE]))
+
+    def test_two_cycles_in_one_test_file_are_proven(self):
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        self.repo.commit({"src/drop.ts": "0", TEST: ADDS + "\n" + DROPS})
+        self.repo.commit({"src/drop.ts": "1"})
+        out = self.task(0, "proven")
+        self.assertEqual((self.names(out, "red"), out["born_green"]), (["adds", "drops"], []))
+
+    def test_an_edited_old_test_can_be_the_red_test(self):
+        self.start({SOURCE: "1", TEST: "adds | src/total.ts | 1"})
+        self.repo.commit({TEST: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        self.assertEqual(self.names(self.task(0, "proven"), "red"), ["adds"])
+
+    def test_a_boundary_case_beside_a_red_test_is_born_green(self):
+        self.start({"src/drop.ts": "1"})
+        self.repo.commit({SOURCE: "0", TEST: ADDS + "\n" + DROPS})
+        self.repo.commit({SOURCE: "2"})
+        self.assertEqual(self.names(self.task(0, "proven"), "born_green"), ["drops"])
+
+    def test_code_and_test_in_one_commit_hold_no_mark(self):
+        self.start({SOURCE: "1"})
+        self.repo.commit({SOURCE: "2", TEST: ADDS})
+        self.task(1, "failed", "no_mark", "no_red", "unproven")
+
+    def test_code_first_and_the_test_after_it_is_no_red(self):
+        self.repo.commit({SOURCE: "2"})
+        self.repo.commit({TEST: ADDS})
+        self.assertEqual(self.names(self.task(1, "failed", "no_red"), "born_green"), ["adds"])
+
+    def test_a_wrong_expectation_that_is_corrected_later_is_no_red(self):
+        self.repo.commit({SOURCE: "2"})
+        self.repo.commit({TEST: "adds | src/total.ts | 9"})
+        self.repo.commit({TEST: ADDS})
+        self.assertEqual(self.names(self.task(1, "failed", "no_red"), "born_green"), ["adds"])
+
+    def test_an_old_test_left_stale_by_the_code_is_no_red(self):
+        self.start({SOURCE: "1", TEST: "adds | src/total.ts | 1"})
+        self.repo.commit({SOURCE: "2"})
+        self.repo.commit({TEST: "adds | src/total.ts | 1\n" + DROPS.replace("src/drop.ts | 1", "src/total.ts | 2")})
+        self.repo.commit({TEST: ADDS + "\n" + DROPS.replace("src/drop.ts | 1", "src/total.ts | 2")})
+        self.task(1, "failed", "no_red")
+
+    def test_a_test_that_only_threw_is_unproven_beside_a_red_one(self):
+        self.repo.commit({SOURCE: "0", "src/drop.ts": "throw", TEST: ADDS + "\n" + DROPS})
+        self.repo.commit({SOURCE: "2", "src/drop.ts": "1"})
+        self.assertEqual(self.task(1, "failed", "unproven")["unproven"],
+                         [{"file": TEST, "name": "drops", "error": "TypeError: total is not a function"}])
+
+    def test_a_test_whose_file_did_not_load_is_unproven(self):
+        self.repo.commit({TEST: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        out = self.task(1, "failed", "no_red", "unproven")
+        self.assertEqual(out["unproven"][0]["error"], "Cannot find module 'src/total.ts'")
+
+    def test_a_second_mark_repairs_a_test_that_threw(self):
+        self.repo.commit({SOURCE: "throw", TEST: ADDS})
+        self.repo.commit({SOURCE: None, TEST: None})
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        self.task(0, "proven")
+
+    def test_a_test_added_with_the_code_is_unproven(self):
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2", "src/drop.ts": "1", TEST: ADDS + "\n" + DROPS})
+        self.assertEqual(self.names(self.task(1, "failed", "unproven"), "unproven"), ["drops"])
+
+    def test_a_test_that_fails_at_the_end_is_not_green(self):
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "3"})
+        self.assertEqual(self.names(self.task(1, "failed", "not_green"), "not_green"), ["adds"])
+
+    def test_a_test_that_failed_before_the_task_changes_no_verdict(self):
+        self.start({"src/drop.ts": "0", TEST: DROPS})
+        self.repo.commit({SOURCE: "0", TEST: ADDS + "\n" + DROPS})
+        self.repo.commit({SOURCE: "2"})
+        out = self.task(0, "proven")
+        self.assertEqual((self.names(out, "failing_before"), out["not_green"]), (["drops"], []))
+
+    def test_a_red_test_that_is_gone_or_skipped_at_the_end_proves_nothing(self):
+        for text in (DROPS, "adds | src/total.ts | skip\n" + DROPS):
+            with self.subTest(text):
+                self.setUp()
+                self.start({"src/drop.ts": "1"})
+                self.repo.commit({SOURCE: "0", TEST: ADDS + "\n" + DROPS})
+                self.repo.commit({SOURCE: "2", TEST: text})
+                self.assertEqual(self.names(self.task(1, "failed", "no_red"), "born_green"), ["drops"])
+
+    def test_a_deleted_integration_test_does_not_soften_the_verdict(self):
+        self.start({INTEGRATION: ADDS})
+        self.repo.commit({SOURCE: "2", INTEGRATION: None})
+        self.repo.commit({TEST: ADDS})
+        self.assertEqual(self.task(1, "failed", "no_red")["not_run"], [])
+
+    def test_a_task_with_unit_and_integration_tests_lists_the_file_it_did_not_run(self):
+        self.repo.commit({SOURCE: "0", TEST: ADDS, INTEGRATION: ADDS, "test/helper.ts": "x"})
+        self.repo.commit({SOURCE: "2"})
+        self.assertEqual(self.task(0, "proven")["not_run"], [INTEGRATION])
+
+    def test_a_task_with_only_integration_tests_is_unchecked(self):
+        self.repo.commit({SOURCE: "0", INTEGRATION: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        self.task(3, "unchecked")
+
+    def test_a_task_without_source_changes_is_exempt(self):
+        self.repo.commit({"docs/a.md": "a", "src/types.d.ts": "x", TEST: "a | README.md | b"})
+        self.assertEqual(self.task(0, "exempt")["reason"], "no changed source file")
+
+    def test_a_declared_exemption_lists_the_source_files(self):
+        self.start({SOURCE: "2", "src/drop.ts": "1"})
+        self.repo.commit({SOURCE: None, "src/sum.ts": "2"})
+        out = self.task(0, "exempt", args=("--exempt", "rename only"))
+        self.assertEqual((out["reason"], out["source_files"]), ("rename only", ["src/sum.ts", SOURCE]))
+
+    def test_errors(self):
+        self.repo.commit({SOURCE: "silent", TEST: ADDS})
+        self.assertIn("no report", self.task(2, "error")["message"])
+        self.base = "no-such-commit"
+        self.task(2, "error")
+        self.base = self.repo.git("commit-tree", "HEAD^{tree}", "-m", "unrelated")
+        self.assertIn("ancestor", self.task(2, "error")["message"])
+
+    def test_the_worktree_stays_as_it_is(self):
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        (self.repo.path / SOURCE).write_text("9")
+        before = self.repo.git("status", "--porcelain")
+        self.task(0, "proven")
+        self.assertEqual(self.repo.git("status", "--porcelain"), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
