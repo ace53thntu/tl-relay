@@ -1,0 +1,2 @@
+expect: tl-design
+We have the PRD and the story register for harbour-returns, but the Overview is only half drafted and no LLD exists. Carry on with that design set and tell me which gate I need to approve next. Eventually we'll need a task breakdown with rows to build from, but we are not there yet.

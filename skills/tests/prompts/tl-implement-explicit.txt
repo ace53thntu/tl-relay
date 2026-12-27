@@ -1,0 +1,2 @@
+expect: tl-implement
+Use tl-implement on HS-2.3 from the harbour-slots set. The design got its approval last Thursday and nobody has started coding that row yet. Take it all the way: plan, code, check against every design rule, then stop for my OK before you raise the PR.
