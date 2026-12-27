@@ -252,7 +252,7 @@ class SkillCommandTest(MetricsCase):
             command = command.replace(name, str(value))
         subprocess.run(["/bin/sh", "-c", command], env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.config)},
                        stderr=subprocess.DEVNULL, check=True)
-        return (self.run_dir / "progress.md").read_text().splitlines()[1:]
+        return [line for line in (self.run_dir / "progress.md").read_text().splitlines()[1:] if line]
 
     def test_the_command_in_the_skill_ends_the_completion_line(self):
         self.agent("a", prompt(0, self.build_prompt(1)), reply(5, "m1", (1, 0, 0, 1)))
@@ -264,6 +264,11 @@ class SkillCommandTest(MetricsCase):
         end = " — build sonnet-5 5s 1 in 1 out; fixes 0; wall 5s"
         self.assertEqual(self.complete(3, 4), [self.LINE.format(3) + end, self.LINE.format(4) + end])
         self.assertEqual(len((self.runtime / "metrics" / "run-plan-tasks.jsonl").read_text().splitlines()), 1)
+
+    def test_a_ledger_without_a_final_newline_keeps_its_last_line_apart(self):
+        (self.run_dir / "progress.md").write_text("# SDD ledger\nTask 1: dispatched (BASE abc)")
+        self.assertEqual(self.complete(1)[0], "Task 1: dispatched (BASE abc)")
+        self.assertTrue(self.complete(1)[1].startswith(self.LINE.format(1)))
 
     def test_the_completion_line_goes_in_when_the_script_fails(self):
         (self.runtime / "metrics" / "run-plan-tasks.jsonl").mkdir(parents=True)
