@@ -195,6 +195,17 @@ class ShellText(unittest.TestCase):
                     "git stash drop 1 > /tmp/out": [("/w", (), ("stash", "drop", "1"))],
                     "sudo xargs git checkout --": [("/w", (), ("checkout", "--", "$"))]})
 
+    def test_a_multi_line_assignment_is_seen_as_an_assignment(self):
+        self.check({'MSG="a\nb" git -C /hub commit -m "$MSG"': [("/w", ("-C", "/hub"), ("commit", "-m", "$MSG"))],
+                    "K=/tree; K='/a\n/b'; git -C $K commit": [("/w", ("-C", "/a\n/b"), ("commit",))]})
+
+    def test_a_substitution_in_a_redirection_is_read(self):
+        self.check({"while read -r f; do echo $f; done < <(git -C /hub stash)":
+                       [("/w", ("-C", "/hub"), ("stash",))],
+                    'cat <<< "$(git -C /hub stash pop)"': [("/w", ("-C", "/hub"), ("stash", "pop"))],
+                    "< <(cd /hub && git stash); git log": [("/hub", (), ("stash",)), ("/w", (), ("log",))],
+                    'git log > "$(date)"': [("/w", (), ("log",))]})
+
 
 if __name__ == "__main__":
     unittest.main()
