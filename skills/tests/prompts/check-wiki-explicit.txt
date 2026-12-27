@@ -1,0 +1,2 @@
+expect: check-wiki
+Run a wiki check on our team knowledge base. Take the ten pages whose stale_after date comes first, compare every factual statement on them with the service code as it is today, correct whatever is wrong, and leave me a record of which pages passed and which ones a person has to look at.

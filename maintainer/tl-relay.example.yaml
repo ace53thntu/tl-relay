@@ -13,6 +13,15 @@ install:
 # protected_checkouts:  # checkouts that several sessions share; a hook denies the Git commands that can lose work there
 #   - /path/to/shared/checkout
 
+# commit_guard:  # a hook checks commits, pushes and pull request texts in the repositories of one GitHub owner
+#   owner: acme-org  # the only required key; a check whose value is missing stays off
+#   ticket_prefix: ABC  # a commit subject and a PR title start with "ABC-<id>: "
+#   cherry_pick_prefix: "[CP]"  # also allows "[CP] ABC-<id>: ", and a cherry-pick into a protected branch needs it
+#   other_subjects: [acme-ui]  # repositories with their own subject format
+#   protected_branches: ["release/*"]  # no direct push
+#   translations: ["app/i18n/*.json"]  # JSON files in which an existing value must not change
+#   local_folders: [_notes]  # folders a PR description names only when the repository tracks them
+
 # neutrality:
 #   patterns: []  # PCRE regexes, matched case-insensitively against committed files; home config only
 #   identity_allow: [you@example.invalid]  # exact author or committer emails that the range scan skips

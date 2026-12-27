@@ -34,6 +34,7 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 | `metrics/run-plan-tasks.jsonl` | `run-plan` |
 | `verify-app/<repo>.md` | `verify-app` |
 | `handoffs/YYYY-MM-DD-HHmmss-<slug>-handoff.md` | `handoff` |
+| `wiki-check/held.txt` | `check-wiki` |
 
 - `<design root>` is the directory that holds `designs/`: `<runtime>`, or the parent of `designs/` in a `CLAUDE.md` override.
 - The `CLAUDE.md` section "Skill output targets" outranks each default, design sets included.
@@ -53,6 +54,7 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
   - adding hub `index.md` entries;
   - reading `_templates/`;
   - running the hub `lint.sh`.
+- `check-wiki` works only on the hub, so it stops.
 
 ## OpenCode implementer
 

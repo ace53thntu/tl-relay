@@ -1,0 +1,2 @@
+expect: technical-writing
+The wiki page for our stock-sync service was checked against the source code yesterday and every fact on it is right, with a fresh stale_after date, so leave the claims alone. The trouble is how it reads: half of it is a getting-started tutorial, half is a dump of endpoint parameters, and some sentences run to fifty words. Please restructure wiki/services/stock-sync.md so a reader can find things, and shorten the sentences.

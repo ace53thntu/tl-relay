@@ -31,6 +31,7 @@ skill the user names. A task that matches a row gets that skill even when the ta
 | `tl-implement` | Building or resuming a signed design's breakdown row as a pull request. |
 | `verify-done` | A claim of complete, fixed or passing lacks a check you ran and read after the last change. |
 | `verify-app` | A change to a service or web app has only passed tests, types and lint, and someone needs to know it behaves live. |
+| `check-wiki` | Knowledge hub pages are expired, due soon or outdated, and their facts need a check against the code. |
 | `unslop` | A draft for a human reader reads as machine-written, or a writer skill reaches its prose pass. |
 
 ## Workflow
