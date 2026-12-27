@@ -58,6 +58,22 @@ class LosesWork(unittest.TestCase):
                    ["pull --ff-only", "pull -q --ff-only origin main", "merge --ff-only origin/main", "fetch origin",
                     "worktree add /w/x", "push", ""])
 
+    def test_stash_message(self):
+        self.check({"stash -m wip": "git stash push", "stash -u -m wip": "git stash push",
+                    "stash --message wip": "git stash push", "stash -m list": "git stash push",
+                    "stash -- a.md": "git stash push"}, [])
+
+    def test_stash_actions(self):
+        self.check({"stash save wip": "git stash save", "stash branch x": "git stash branch",
+                    "stash create": "git stash create", "stash store abc": "git stash store",
+                    "stash $": "git stash $"},
+                   ["stash list -p"])
+
+    def test_option_values(self):
+        self.check({"clean -f --exclude -n": "git clean",
+                    "restore --source --staged a.md": "git restore"},
+                   ["checkout --conflict merge main", "checkout --conflict=merge main"])
+
 
 if __name__ == "__main__":
     unittest.main()
