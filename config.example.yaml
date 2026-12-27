@@ -11,7 +11,7 @@ state_dir: ~/.tl-relay
 # Worktree root after $WORKTREE_ROOT. Unset: worktrees fall back to <state_dir>/worktrees.
 # worktree_dir: ~/worktrees
 
-# Language of the questions tl-design and tl-implement ask the operator.
+# Language of the questions tl-design and tl-implement ask the operator, and the reply language that handoff names.
 operator_language: en
 
 # tl-design step 12. Unset: the step reports a skip.

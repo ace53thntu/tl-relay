@@ -33,6 +33,7 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 | `plan-runs/<plan>/` | `run-plan` |
 | `metrics/run-plan-tasks.jsonl` | `run-plan` |
 | `verify-app/<repo>.md` | `verify-app` |
+| `handoffs/YYYY-MM-DD-HHmmss-<slug>-handoff.md` | `handoff` |
 
 - `<design root>` is the directory that holds `designs/`: `<runtime>`, or the parent of `designs/` in a `CLAUDE.md` override.
 - The `CLAUDE.md` section "Skill output targets" outranks each default, design sets included.

@@ -68,7 +68,7 @@ npx skills add ace53thntu/tl-relay -a codex     # Codex only
 npx skills add ace53thntu/tl-relay --list       # list the skills without installing
 ```
 
-To install one skill, add `--skill <name>` and add `--skill using-tl-relay`. The skills read their path rules from `using-tl-relay`. That suits the skills that stand alone: `brainstorm`, `debug-issue`, `test-first`, `verify-done`, `verify-app`, `review-change`, `technical-writing`, `unslop`, `explore-codebase` and `write-plan`. A few of them hand off to the next skill in a chain, so install the chain together: `brainstorm`, `write-plan`, `run-plan`, `route-subagents` and `review-change`, or `debug-issue`, `test-first` and `verify-done`.
+To install one skill, add `--skill <name>` and add `--skill using-tl-relay`. The skills read their path rules from `using-tl-relay`. That suits the skills that stand alone: `brainstorm`, `debug-issue`, `test-first`, `verify-done`, `verify-app`, `review-change`, `technical-writing`, `unslop`, `explore-codebase`, `write-plan` and `handoff`. A few of them hand off to the next skill in a chain, so install the chain together: `brainstorm`, `write-plan`, `run-plan`, `route-subagents` and `review-change`, or `debug-issue`, `test-first` and `verify-done`.
 
 ### Bundles
 
@@ -171,6 +171,7 @@ With `npx skills`, no hook loads `using-tl-relay`. The skill runs only when the 
 | Process | `review-change` | Reviews a finished task or feature against its requirements |
 | Process | `verify-done` | Runs the check behind a claim of done, fixed or passing |
 | Process | `verify-app` | Starts the app behind a change and uses it as a caller or user would |
+| Process | `handoff` | Writes a file from which a fresh session continues the work. Only you start it: `/handoff`, or `/tl-relay:handoff` with the plugin |
 | Workflow | `tl-design` | Takes a feature from source documents to a signed design set and its tickets |
 | Workflow | `tl-implement` | Builds one breakdown row of a signed design set into one pull request |
 | Workflow | `ingest-sources` | Snapshots design inputs, converts them to Markdown and records what changed between revisions |
@@ -228,7 +229,7 @@ vale:
 | `knowledge_dir` | unset | A shared hub that skills read, and that receives ADRs, glossary terms and index entries | `technical-writing`, `write-hla`, `write-lld`, `tl-design` |
 | `state_dir` | `~/.tl-relay` | Root of `<runtime>`, which holds specs, plans, design sets and plan runs. Worktrees fall back to `<state_dir>/worktrees` | every skill that writes |
 | `worktree_dir` | unset | Worktree root after `$WORKTREE_ROOT` | `run-plan`, `tl-implement` |
-| `operator_language` | `en` | Language of the questions the workflows ask you | `tl-design`, `tl-implement` |
+| `operator_language` | `en` | Language of the questions the workflows ask you, and the reply language a handoff names | `tl-design`, `tl-implement`, `handoff` |
 | `publish.command` | unset: the publish step reports a skip | Publishes the staged design pages. `{dir}` is the staged tree and `{target}` is the target you name | `tl-design` |
 | `publish.confirm_flag` | unset | The flag the skill adds once you approve the dry run | `tl-design` |
 | `publish.keep` | unset: a restage keeps no block | Frontmatter blocks that the publish command writes back, such as page ids. A restage keeps them | `tl-design` |
