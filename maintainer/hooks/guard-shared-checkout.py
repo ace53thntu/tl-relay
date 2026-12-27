@@ -12,15 +12,26 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from runtime import config, shared_checkout, shell_git
 
-RISKY = re.compile(r"\bgit\b.*(?:\b(?:stash|restore|checkout|switch|reset|clean|commit)\b|--autostash)", re.S)
+GIT_WORD = re.compile(r"\bgit\b")
+RISKY_WORD = re.compile(r"\b(?:stash|restore|checkout|switch|reset|clean|commit)\b|--autostash")
 CREATOR = re.compile(r"\b(?:worktree\s+add|mkdir|mktemp|clone|init|cp)\b")
 WORKTREE_ADD = re.compile(r"\bworktree\s+add\b")
-BRACE_LIST = re.compile(r"\{[^{}]*,[^{}]*\}")
+BRACE_GROUP = re.compile(r"\{([^{}]*)\}")
 WORD_SPLIT = re.compile(r'''[\s'"`;&|()<>=]+''')
 UNCLEAR = (
     "The folder of this git command is not clear, and it may be a checkout that several sessions share. "
     "Write the folder as an absolute path in `git -C <path>`, or split the command into simpler ones, then run it again."
 )
+
+
+def is_risky(command: str) -> bool:
+    first = GIT_WORD.search(command)
+    return first is not None and RISKY_WORD.search(command, first.end()) is not None
+
+
+def brace_list(text):
+    """Return the match of the first brace group that holds a comma."""
+    return next((match for match in BRACE_GROUP.finditer(text) if "," in match.group(1)), None)
 
 
 def without_folder_options(options):
@@ -125,7 +136,7 @@ def tracked_file(call, word, subfolders=False):
 def is_path(word, call, protected):
     if word == "-":
         return False
-    if BRACE_LIST.search(word):
+    if brace_list(word):
         return True
     if shell_git.unknown(word):
         return True
@@ -149,7 +160,7 @@ def text_holds_protected(command, protected):
     return any(re.search(re.escape(path) + r"(?![\w.-])", command) for path in protected)
 
 
-def word_reaches(word, origin, protected):
+def word_reaches(word, origin, protected, patterns=False):
     if not word:
         return False
     text = os.path.expanduser(word) if word.startswith("~") else word
@@ -157,12 +168,16 @@ def word_reaches(word, origin, protected):
         if origin is None or origin_inside(origin, protected):
             return False
         text = os.path.join(origin, text)
+    if patterns:
+        text = os.path.normpath(text)
+        if any(char in text for char in "*?["):
+            return pattern_reaches(text, protected)
     real = os.path.realpath(text)
     return any(is_within(real, os.path.realpath(path)) for path in protected)
 
 
 def raw_words_reach(command, origins, protected):
-    for word in WORD_SPLIT.split(command):
+    for word in dict.fromkeys(WORD_SPLIT.split(command)):
         if word and any(word_reaches(word, origin, protected) for origin in origins):
             return True
     return False
@@ -171,7 +186,7 @@ def raw_words_reach(command, origins, protected):
 def brace_candidates(text):
     if any(char.isspace() for char in text):
         return []
-    match = re.search(r"\{([^{}]*,[^{}]*)\}", text)
+    match = brace_list(text)
     if not match or any(char.isspace() for char in match.group(1)):
         return []
     return [text[:match.start()] + part + text[match.end():] for part in match.group(1).split(",")]
@@ -205,25 +220,10 @@ def pattern_reaches(pattern, protected):
     return False
 
 
-def candidate_reaches(candidate, origin, protected):
-    if not candidate:
-        return False
-    text = os.path.expanduser(candidate) if candidate.startswith("~") else candidate
-    if not os.path.isabs(text):
-        if origin is None or origin_inside(origin, protected):
-            return False
-        text = os.path.join(origin, text)
-    full = os.path.normpath(text)
-    if any(char in full for char in "*?["):
-        return pattern_reaches(full, protected)
-    real = os.path.realpath(full)
-    return any(is_within(real, os.path.realpath(path)) for path in protected)
-
-
 def named_words_reach(entries, cwd, protected):
     for folder, word in entries:
         origin = folder if folder is not None else cwd
-        if any(candidate_reaches(candidate, origin, protected) for candidate in word_candidates(word)):
+        if any(word_reaches(candidate, origin, protected, patterns=True) for candidate in word_candidates(word)):
             return True
     return False
 
@@ -341,7 +341,7 @@ def main():
     if not os.environ.get("TL_RELAY_HOME"):
         return
     command = (payload.get("tool_input") or {}).get("command")
-    if not isinstance(command, str) or not RISKY.search(command):
+    if not isinstance(command, str) or not is_risky(command):
         return
     cwd = payload.get("cwd")
     try:

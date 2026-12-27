@@ -45,7 +45,7 @@ class ShellScanner:
         self.n = len(text)
 
     def scan(self):
-        return self._scan(None)[0]
+        return self._scan(None)
 
     def _heredoc_closes(self, after, delim, strip_tabs):
         nl = self.text.find("\n", after)
@@ -169,11 +169,11 @@ class ShellScanner:
             if stop == "`" and c == "`":
                 finish()
                 self.i += 1
-                return tokens, self.i
+                return tokens
             if stop == ")" and c == ")" and depth == 0:
                 finish()
                 self.i += 1
-                return tokens, self.i
+                return tokens
             if c == "\\":
                 if self.i + 1 < n:
                     nxt = text[self.i + 1]
@@ -215,10 +215,10 @@ class ShellScanner:
                             word_chars.append("\\")
                             self.i += 1
                         continue
-                    sub = self._substitution()
+                    sub = None if ch in "<>" else self._substitution()
                     if sub is not None:
                         word_chars.append(PLACEHOLDER)
-                        subs.append(sub[0])
+                        subs.append(sub)
                         continue
                     word_chars.append(ch)
                     self.i += 1
@@ -230,7 +230,7 @@ class ShellScanner:
             sub = self._substitution()
             if sub is not None:
                 word_chars.append(PLACEHOLDER)
-                subs.append(sub[0])
+                subs.append(sub)
                 word_started = True
                 continue
             if c == "<" and text.startswith("<<", self.i) and not text.startswith("<<<", self.i):
@@ -312,7 +312,7 @@ class ShellScanner:
         if stop is not None:
             raise ValueError("unbalanced quotes")
         finish()
-        return tokens, self.i
+        return tokens
 
 
 class _Reader:
@@ -423,12 +423,12 @@ class _Reader:
                 data = handle.read(65537)
             if len(data) > 65536:
                 return
-            text = data.decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+            tokens = ShellScanner(data.decode("utf-8")).scan()
+        except (OSError, ValueError):
             return
         old, self.allow_source = self.allow_source, False
         try:
-            self.run_tokens(ShellScanner(text).scan(), False)
+            self.run_tokens(tokens, False)
         finally:
             self.allow_source = old
 
@@ -481,10 +481,7 @@ class _Reader:
                 text = self.resolve(word)
                 if not word.dropped:
                     pairs.append((word.text, text))
-            if pairs and is_lone_variable(pairs[0][0]) and pairs[0][1].startswith("-"):
-                parts = pairs[0][1].split()
-                pairs = [(part, part) for part in parts] + pairs[1:]
-            self.handle_git([text for _, text in pairs], prefix_env)
+            self.handle_git([text for _, text in split_lone_variable(pairs)], prefix_env)
         elif cmd in ("export", "declare", "local", "readonly", "typeset"):
             for word in rest:
                 resolved = self.resolve(word)
@@ -517,7 +514,7 @@ class _Reader:
                 if skip:
                     skip = False
                 elif len(arg) > 1 and arg.startswith("-"):
-                    skip = arg in ("-d", "-n", "-N", "-p", "-t", "-u", "-a", "-i")
+                    skip = arg in ("-d", "-n", "-N", "-p", "-t", "-u", "-i")
                 elif IDENT_RE.match(arg):
                     self.variables[arg] = UNKNOWN
                     if arg in self.exported:
@@ -533,7 +530,7 @@ class _Reader:
                 target = next((arg for arg in args if len(arg) <= 1 or not arg.startswith("-")), None)
                 if target is not None:
                     self.source(target)
-        elif cmd in RUNNERS:
+        elif base in RUNNERS:
             resolved = []
             for word in rest:
                 text = self.resolve(word)
@@ -547,11 +544,7 @@ class _Reader:
                 match = ASSIGN_RE.match(raw.text)
                 if match and match.group(1) in GIT_ENV:
                     prefix_env[match.group(1)] = UNKNOWN if match.group(2) == "+=" else self.assignment_value(match, text)
-            args = [(raw.text, text) for raw, text in resolved[git_at + 1:]]
-            if args and is_lone_variable(args[0][0]) and args[0][1].startswith("-"):
-                parts = args[0][1].split()
-                args = [(part, part) for part in parts] + args[1:]
-            args = [text for _, text in args]
+            args = [text for _, text in split_lone_variable([(raw.text, text) for raw, text in resolved[git_at + 1:]])]
             xargs = base == "xargs" or any(text.rsplit("/", 1)[-1] == "xargs" for _, text in resolved[:git_at])
             mark = None
             if xargs:
@@ -607,6 +600,12 @@ class _Reader:
 
 def is_lone_variable(text):
     return VAR_RE.fullmatch(text) is not None
+
+
+def split_lone_variable(pairs):
+    if pairs and is_lone_variable(pairs[0][0]) and pairs[0][1].startswith("-"):
+        return [(part, part) for part in pairs[0][1].split()] + pairs[1:]
+    return pairs
 
 
 def git_calls(command: str, cwd: str, environ: Mapping[str, str]) -> List[GitCall]:
