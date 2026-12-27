@@ -80,7 +80,7 @@ def commit_guard(cfg):
     if not isinstance(block, dict):
         raise ConfigError("commit_guard must be a mapping")
     for key in block:
-        if key not in COMMIT_GUARD_TEXTS + COMMIT_GUARD_LISTS:
+        if key not in (*COMMIT_GUARD_TEXTS, *COMMIT_GUARD_LISTS, "denied_texts"):
             raise ConfigError("commit_guard.%s is not a known key" % key)
     found = {}
     for key in COMMIT_GUARD_TEXTS:
@@ -91,6 +91,9 @@ def commit_guard(cfg):
         found[key] = [] if block.get(key) is None else block[key]
         if not isinstance(found[key], list) or not all(isinstance(item, str) and item for item in found[key]):
             raise ConfigError("commit_guard.%s must be a list of texts" % key)
+    found["denied_texts"] = {} if block.get("denied_texts") is None else block["denied_texts"]
+    if not isinstance(found["denied_texts"], dict) or not all(_texts(texts) for texts in found["denied_texts"].values()):
+        raise ConfigError("commit_guard.denied_texts must map a file pattern to a list of texts")
     return found
 
 
@@ -105,7 +108,7 @@ def command_guard(cfg):
     if not isinstance(block, dict):
         raise ConfigError("command_guard must be a mapping")
     found = {"limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}, "accounts": {}, "worktree_root": "",
-             "keep_worktrees": [], "lint_before": {}}
+             "keep_worktrees": [], "lint_before": {}, "page_switches": False}
     for key, value in block.items():
         if key not in found:
             raise ConfigError("command_guard.%s is not a known key" % key)
@@ -127,6 +130,8 @@ def command_guard(cfg):
     found["worktree_root"] = os.path.expanduser(root)
     if not _texts(found["keep_worktrees"]):
         raise ConfigError("command_guard.keep_worktrees must be a list of texts")
+    if not isinstance(found["page_switches"], bool):
+        raise ConfigError("command_guard.page_switches must be true or false")
     lints = found["lint_before"]
     if not isinstance(lints, dict) or not _texts(list(lints.values())) or not all(map(os.path.isabs, lints.values())):
         raise ConfigError("command_guard.lint_before must map a command to the absolute path of a Python script")

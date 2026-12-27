@@ -22,6 +22,9 @@ install:
 #   translations: ["app/i18n/*.json"]  # JSON files in which an existing value must not change
 #   local_folders: [_notes]  # folders a PR description names only when the repository tracks them
 
+#   denied_texts:  # a file pattern -> texts that an added line must not hold
+#     "_notes/*": [plans/drafts/]
+
 # command_guard:  # a hook checks test runs, package scripts and writes that need the operator
 #   limited_tests: [vitest, jest]  # a run needs "nice -n 19" and a worker limit
 #   max_workers: 2  # the highest limit; the default is 1
@@ -34,6 +37,7 @@ install:
 #   keep_worktrees: [acme-tool]  # repositories whose worktrees "git worktree remove" must not delete
 #   lint_before:  # a command -> a Python lint that runs on its paths first
 #     acme-cli conf push: /path/to/lint.py
+#   page_switches: true  # an artifact page needs a theme switch and a language switch
 
 # neutrality:
 #   patterns: []  # PCRE regexes, matched case-insensitively against committed files; home config only

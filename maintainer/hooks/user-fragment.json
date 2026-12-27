@@ -32,7 +32,7 @@
         ]
       },
       {
-        "matcher": "Bash|Monitor|mcp__.*__patchCollection",
+        "matcher": "Bash|Monitor|mcp__.*__patchCollection|mcp__.*__publish_(files|version)",
         "hooks": [
           { "type": "command", "command": "TL_RELAY_HOME='{home}' /usr/bin/python3 '{repo}/maintainer/hooks/guard-commands.py'" }
         ]
