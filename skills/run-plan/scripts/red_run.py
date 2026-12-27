@@ -43,13 +43,14 @@ def changed(worktree: str, old: str, new: str) -> dict:
     result = {}
     index = 0
     while index + 1 < len(parts) and parts[index]:
-        result[parts[index + 1]] = parts[index][0]
+        status = parts[index][0]
+        result[parts[index + 1]] = "M" if status == "T" else status
         index += 2
     return result
 
 
 def renames(worktree: str, old: str, new: str) -> dict:
-    text = git(worktree, "diff-tree", "-r", "-z", "--name-status", "-M", "--diff-filter=R", old, new)
+    text = git(worktree, "diff-tree", "-r", "-z", "--name-status", "-M", "-l0", "--diff-filter=R", old, new)
     parts = text.split("\0")
     result = {}
     index = 0
@@ -59,7 +60,12 @@ def renames(worktree: str, old: str, new: str) -> dict:
     return result
 
 
+def _require_commit(worktree: str, commit: str) -> None:
+    git(worktree, "rev-parse", "--verify", f"{commit}^{{commit}}")
+
+
 def exists(worktree: str, commit: str, path: str) -> bool:
+    _require_commit(worktree, commit)
     try:
         _git_bytes(worktree, "cat-file", "-e", f"{commit}:{path}")
     except RunError:
@@ -70,7 +76,13 @@ def exists(worktree: str, commit: str, path: str) -> bool:
 def file_lines(worktree: str, commit: str, path: str) -> list:
     if not exists(worktree, commit, path):
         return []
-    return _git_bytes(worktree, "show", f"{commit}:{path}").decode("utf-8", "replace").splitlines()
+    text = _git_bytes(worktree, "show", f"{commit}:{path}").decode("utf-8", "replace")
+    if not text:
+        return []
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def _untar(archive: str, destination: str) -> None:
@@ -83,9 +95,40 @@ def _untar(archive: str, destination: str) -> None:
         raise RunError(f"tar failed: {message}")
 
 
+def _inside(path: str, root: str) -> bool:
+    try:
+        return os.path.commonpath([path, root]) == root
+    except ValueError:
+        return False
+
+
+def _reject_link(entry: str, label: str, worktree: str, modules: str) -> None:
+    if not os.path.islink(entry):
+        return
+    target = os.path.realpath(entry)
+    if _inside(target, worktree) and not _inside(target, modules):
+        raise RunError(f"{label} links into the worktree outside node_modules: {target}")
+
+
+def _check_node_modules(worktree: str) -> None:
+    real_worktree = os.path.realpath(worktree)
+    modules = os.path.join(worktree, "node_modules")
+    real_modules = os.path.realpath(modules)
+    with os.scandir(modules) as entries:
+        for entry in entries:
+            label = os.path.join("node_modules", entry.name)
+            _reject_link(entry.path, label, real_worktree, real_modules)
+            if entry.name.startswith("@") and entry.is_dir(follow_symlinks=False):
+                with os.scandir(entry.path) as scoped:
+                    for inner in scoped:
+                        inner_label = os.path.join(label, inner.name)
+                        _reject_link(inner.path, inner_label, real_worktree, real_modules)
+
+
 def _link_node_modules(worktree: str, commit: str, copy: str) -> None:
     modules = os.path.join(worktree, "node_modules")
     if os.path.isdir(modules) and not exists(worktree, commit, "node_modules"):
+        _check_node_modules(worktree)
         os.symlink(os.path.realpath(modules), os.path.join(copy, "node_modules"))
 
 
@@ -103,23 +146,32 @@ def _tail(output: bytes) -> str:
     return output.decode("utf-8", "replace").strip()[-OUTPUT_LIMIT:]
 
 
-def _run(command: Sequence[str], cwd: str, time_limit: float) -> bytes:
+def _kill_group(process: subprocess.Popen) -> None:
     try:
-        process = subprocess.Popen(command, cwd=cwd, env=_clean_env(), stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
-    except OSError as error:
-        name = command[0] if command else ""
-        raise RunError(f"cannot start the test runner {name}: {error}") from error
+        os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        pass
     try:
-        output, _ = process.communicate(timeout=time_limit)
+        process.wait(timeout=5)
     except subprocess.TimeoutExpired:
+        pass
+
+
+def _run(command: Sequence[str], cwd: str, time_limit: float, output_path: str) -> bytes:
+    with open(output_path, "wb") as output:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        process.communicate()
-        raise RunError(f"the test runner ran past the time limit of {time_limit} seconds") from None
-    return output
+            process = subprocess.Popen(command, cwd=cwd, env=_clean_env(), stdin=subprocess.DEVNULL,
+                                       stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as error:
+            name = command[0] if command else ""
+            raise RunError(f"cannot start the test runner {name}: {error}") from error
+        try:
+            process.wait(timeout=time_limit)
+        except subprocess.TimeoutExpired:
+            raise RunError(f"the test runner ran past the time limit of {time_limit} seconds") from None
+        finally:
+            _kill_group(process)
+    return pathlib.Path(output_path).read_bytes()
 
 
 def run_tests(worktree: str, commit: str, files: Sequence[str], profile: red_profile.Profile,
@@ -135,12 +187,14 @@ def run_tests(worktree: str, commit: str, files: Sequence[str], profile: red_pro
         pathlib.Path(archive).write_bytes(_git_bytes(worktree, "archive", "--format=tar", commit))
         _untar(archive, copy)
         _link_node_modules(worktree, commit, copy)
+        output_path = os.path.join(root, "output.txt")
         report_path = os.path.join(root, "report.json")
         command = _command(profile.command, requested, report_path)
-        output = _run(command, copy, time_limit)
+        output = _run(command, copy, time_limit, output_path)
         if not os.path.isfile(report_path):
             raise RunError(f"the test runner wrote no report: {_tail(output)}")
-        report = red_report.parse(pathlib.Path(report_path).read_text(encoding="utf-8"), copy)
+        text = pathlib.Path(report_path).read_bytes().decode("utf-8", "replace")
+        report = red_report.parse(text, copy)
         wanted = set(requested)
         cases = [case for case in report.cases if case.file in wanted]
         load_failures = {path: message for path, message in report.load_failures.items() if path in wanted}

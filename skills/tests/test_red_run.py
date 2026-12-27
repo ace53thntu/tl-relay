@@ -1,7 +1,9 @@
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -50,6 +52,64 @@ class RedRunTest(unittest.TestCase):
         self.repo.commit({"src/total.ts": "2", TEST: "adds | src/total.ts | 2"})
         with mock.patch.dict(os.environ, {"GIT_DIR": "/nowhere", "GIT_WORK_TREE": "/nowhere"}):
             self.assertEqual([c.outcome for c in self.run_tests("HEAD", [TEST]).cases], ["passed"])
+
+    def with_child(self, session, seconds):
+        child = f"import time; time.sleep({seconds})"
+        text = red_fixture.FAKE_VITEST + f"\nimport subprocess\nchild = subprocess.Popen([sys.executable, '-c', {child!r}], start_new_session={session})\n"
+        self.repo.runner.write_text(text + f"pathlib.Path({str(self.repo.temp / 'pid')!r}).write_text(str(child.pid))\n")
+        self.repo.commit({"src/total.ts": "2", TEST: "adds | src/total.ts | 2"})
+
+    def test_a_child_that_holds_the_output_does_not_delay_the_result(self):
+        self.with_child(True, 6)
+        start = time.monotonic()
+        self.assertEqual([c.outcome for c in self.run_tests("HEAD", [TEST]).cases], ["passed"])
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_no_child_of_the_runner_outlives_the_run(self):
+        self.with_child(False, 30)
+        self.run_tests("HEAD", [TEST])
+        pid = int((self.repo.temp / "pid").read_text())
+        for _ in range(50):
+            alive = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+            if not alive or alive.startswith("Z"):
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("the child still runs")
+
+    def test_a_package_that_links_into_the_worktree_raises(self):
+        for name in ("pkg", "@shop/pkg"):
+            with self.subTest(name):
+                self.setUp()
+                self.repo.commit({".gitignore": "node_modules", "packages/pkg/a.ts": "1", TEST: "adds | packages/pkg/a.ts | 1"})
+                link = self.repo.path / "node_modules" / name
+                link.parent.mkdir(parents=True)
+                link.symlink_to(self.repo.path / "packages/pkg")
+                with self.assertRaisesRegex(red_run.RunError, name):
+                    self.run_tests("HEAD", [TEST])
+
+    def test_a_link_inside_node_modules_is_allowed(self):
+        self.repo.commit({".gitignore": "node_modules", TEST: "adds | node_modules/lib/a.ts | 2"})
+        store = self.repo.path / "node_modules/.store/lib"
+        store.mkdir(parents=True)
+        (store / "a.ts").write_text("2")
+        (self.repo.path / "node_modules/lib").symlink_to(store)
+        self.assertEqual([c.outcome for c in self.run_tests("HEAD", [TEST]).cases], ["passed"])
+
+    def test_git_settings_and_odd_files_do_not_change_the_answer(self):
+        names = [f"src/{n}.test.ts" for n in range(8)]
+        body = "".join(f"line {n}\n" for n in range(20))
+        old = self.repo.commit({**{name: name + "\n" + body for name in names}, "src/a.ts": "one\ftwo\nthree\n"})
+        self.repo.commit({name: None for name in names})
+        (self.repo.path / "src/a.ts").unlink()
+        (self.repo.path / "src/a.ts").symlink_to("b.ts")
+        new = self.repo.commit({"src/new/" + name[4:]: name + " moved\n" + body for name in names})
+        self.repo.git("config", "diff.renameLimit", "2")
+        self.assertEqual(len(red_run.renames(self.worktree, old, new)), 8)
+        self.assertEqual(red_run.changed(self.worktree, old, new).get("src/a.ts"), "M")
+        self.assertEqual(red_run.file_lines(self.worktree, old, "src/a.ts"), ["one\ftwo", "three"])
+        with self.assertRaises(red_run.RunError):
+            red_run.file_lines(self.worktree, "no-such-commit", "src/a.ts")
 
     def test_no_files_means_no_run(self):
         self.assertEqual(tuple(self.run_tests("no-such-commit", [])), ([], {}))
