@@ -167,6 +167,7 @@ on a fix-only range.
 
 - Blocking items are blocking rows, blocking Temporal findings, each failing command, and each vetoed decision.
 - A failing command stays a blocking item when a `BLOCKED` head hides the `FAIL`.
+- The dispatch of a failing command names each red test by file and title. It says that every red test of that command belongs to the task, also one that is red at `base:`.
 - Implementers commit under the workspace `CLAUDE.md` identity and branch when present, else git's own config and `<ticket>-<row slug>`.
 - A pass opens on the first entry to step 6, after a veto, or after an answer that needs a code change.
 - Opening a pass sets `pass_start:` to the round about to run. Each pass has at most 3 rounds, counted from `pass_start:`.

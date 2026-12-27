@@ -1,0 +1,2 @@
+expect: tl-implement
+Next up is RF-3.1 in the ticket-refund task breakdown, the one that adds the refund ledger table and its write path. All the design pages are approved, so please get this one coded and ready to ship. I want to see proof that each rule on those pages is covered before anything goes up for merging.

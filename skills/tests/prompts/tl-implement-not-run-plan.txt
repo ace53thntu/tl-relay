@@ -1,0 +1,2 @@
+expect: run-plan
+The implementation plan for the coupon expiry job is already written and I have approved it: seven tasks, none of which depend on each other. Please work through them now, giving each task to its own new subagent. There is no design set or breakdown behind this, just that plan file.
