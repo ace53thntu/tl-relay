@@ -134,5 +134,23 @@ class Config(unittest.TestCase):
         self.assertEqual(config.MAPPING_BLOCKS, ("project", "install", "tracker", "neutrality"))
 
 
+class ProtectedCheckouts(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(hasattr(config, "protected_checkouts"))
+
+    def test_a_missing_or_null_list_is_empty(self):
+        self.assertEqual(config.protected_checkouts({}), [])
+        self.assertEqual(config.protected_checkouts({"protected_checkouts": None}), [])
+
+    def test_paths_lose_the_tilde_and_the_trailing_slash(self):
+        with unittest.mock.patch.dict(os.environ, {"HOME": "/home/x"}):
+            self.assertEqual(config.protected_checkouts({"protected_checkouts": ["~/hub/", "/w/hub"]}), ["/home/x/hub", "/w/hub"])
+
+    def test_any_other_value_is_a_config_error(self):
+        for value in ("/w/hub", ["hub"], [1], {"a": "/w"}, [""]):
+            with self.subTest(value=value), self.assertRaisesRegex(config.ConfigError, "protected_checkouts must be a list of absolute paths"):
+                config.protected_checkouts({"protected_checkouts": value})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -206,6 +206,12 @@ class ShellText(unittest.TestCase):
                     "< <(cd /hub && git stash); git log": [("/hub", (), ("stash",)), ("/w", (), ("log",))],
                     'git log > "$(date)"': [("/w", (), ("log",))]})
 
+    def test_a_git_command_in_a_variable_is_read(self):
+        self.check({'G="git -C /hub"; $G stash': [("/w", ("-C", "/hub"), ("stash",))],
+                    'O="-C /hub"; git $O reset --hard': [("/w", ("-C", "/hub"), ("reset", "--hard"))],
+                    'M="a b"; git commit -m "$M"': [("/w", (), ("commit", "-m", "a b"))],
+                    'K="/my hub"; git -C $K stash': [("/w", ("-C", "/my hub"), ("stash",))]})
+
 
 if __name__ == "__main__":
     unittest.main()
