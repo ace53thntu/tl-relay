@@ -49,7 +49,7 @@ Always write a new file. Asked to update an earlier handoff, leave it as it is a
 - **Scratchpad files:** they disappear with the session. Copy each one the next session needs beside the handoff as `<the handoff's timestamp>-<slug>-<what it is>.<ext>`, and list the copy under "Read these".
 - **Secrets and personal data:** leave them out of the handoff and each copied file, and say where to get them. For a copied file:
   - Clean the text first, then write only the clean version beside the handoff.
-  - Put `<cut>` for each value, never `[REDACTED]`. A hook can show that mark for a value still raw in the file: replace it too.
+  - Put `<cut>` for each value, never `[REDACTED]`. A hook can show that mark for a value still raw in the file: replace that value too.
   - Search the whole file, even when the screen shows no mark: the hook does not know every secret.
 
 ## Last message
