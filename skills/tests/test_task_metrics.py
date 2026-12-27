@@ -5,6 +5,7 @@ import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "run-plan" / "scripts" / "task_metrics.py"
 spec = importlib.util.spec_from_file_location("task_metrics", SCRIPT)
@@ -56,7 +57,7 @@ class MetricsCase(unittest.TestCase):
         return path
 
     def rows(self, *tasks):
-        return tm.usage_rows(tm.agent_entries(self.projects, self.run_dir, tasks or (1,)))
+        return tm.usage_rows(tm.agent_entries(self.projects, self.run_dir, [str(task) for task in tasks or (1,)]))
 
 
 class AgentEntriesTest(MetricsCase):
@@ -84,19 +85,56 @@ class AgentEntriesTest(MetricsCase):
     def test_only_agents_of_this_task_in_this_plan_count(self):
         self.agent("other-task", prompt(0, self.build_prompt(11)), reply(1, "m1", (1, 0, 0, 1)))
         self.agent("other-plan", prompt(0, self.build_prompt(1, run="alpha-two")), reply(1, "m2", (1, 0, 0, 1)))
-        self.agent("branch-review", prompt(0, self.review_prompt(1, 2)), reply(1, "m3", (1, 0, 0, 1)))
+        self.agent("dotted-plan", prompt(0, self.build_prompt(1, run="alpha.v2")), reply(1, "m3", (1, 0, 0, 1)))
+        self.agent("branch-review", prompt(0, self.review_prompt(1, 2)), reply(1, "m4", (1, 0, 0, 1)))
         self.assertEqual(self.rows(), [])
+
+    def test_a_task_id_can_hold_letters_and_dots(self):
+        self.agent("a", prompt(0, self.build_prompt("4b")), reply(4, "m1", (1, 0, 0, 6)))
+        self.agent("b", prompt(0, self.build_prompt("9.1")), reply(4, "m2", (1, 0, 0, 7)))
+        self.assertEqual([row["output"] for task in ("4b", "9.1", "4", "9") for row in self.rows(task)], [6, 7])
+
+    def test_every_form_of_a_review_diff_name_marks_a_reviewer(self):
+        for index, name in enumerate(("review-task1.diff", "review-1a2b3c4..*.diff")):
+            self.agent(f"r{index}", prompt(0, self.build_prompt(1) + " and " + name), reply(1, f"m{index}", (1, 0, 0, 1)))
+        self.assertEqual([(row["role"], row["agents"]) for row in self.rows()], [("review", 2)])
+
+    def test_an_agent_counts_by_its_own_prompt_when_its_parent_is_not_of_the_task(self):
+        self.agent("runner", prompt(0, "Run the plan"), reply(9, "m1", (1, 0, 0, 50)))
+        self.agent("a", prompt(1, self.build_prompt(1)), reply(4, "m2", (1, 0, 0, 6)), parent="runner")
+        self.assertEqual([(row["role"], row["output"]) for row in self.rows()], [("build", 6)])
+
+    def test_an_agent_split_over_two_sessions_counts_once_with_all_its_tokens(self):
+        self.agent("a", prompt(0, self.build_prompt(1)), reply(4, "m1", (1, 0, 0, 6)))
+        self.agent("a", prompt(50, self.build_prompt(1)), reply(52, "m2", (1, 0, 0, 7)), folder="p/s2/subagents")
+        [row] = self.rows()
+        self.assertEqual((row["agents"], row["active_s"], row["output"]), (1, 6, 13))
 
     def test_a_batch_implementer_counts_for_exactly_its_batch(self):
         self.agent("a", prompt(0, self.build_prompt(1, 2)), reply(4, "m1", (1, 0, 0, 6)))
         self.assertEqual([row["output"] for row in self.rows(1, 2)], [6])
         self.assertEqual(self.rows(1), [])
 
-    def test_a_half_written_last_line_is_skipped(self):
+    def test_a_line_cut_inside_a_character_is_skipped(self):
         path = self.agent("a", prompt(0, self.build_prompt(1)), reply(4, "m1", (1, 0, 0, 6)))
-        with path.open("a") as handle:
-            handle.write('{"type": "assist')
+        with path.open("ab") as handle:
+            handle.write(b'{"type": "assist\xe2\x80')
         self.assertEqual([row["output"] for row in self.rows()], [6])
+
+    def test_an_error_message_of_claude_code_gets_no_row(self):
+        self.agent("a", prompt(0, self.build_prompt(1)), reply(4, "m1", (1, 0, 0, 6)),
+                   reply(5, "m2", (0, 0, 0, 0), "<synthetic>"))
+        self.assertEqual([row["model"] for row in self.rows()], ["claude-sonnet-5"])
+
+    def test_a_hook_line_before_the_prompt_is_skipped(self):
+        self.agent("a", {"type": "attachment"}, prompt(0, self.build_prompt(1)), reply(4, "m1", (1, 0, 0, 6)))
+        self.assertEqual([row["output"] for row in self.rows()], [6])
+
+    def test_an_unrelated_transcript_is_read_only_up_to_its_prompt(self):
+        self.agent("other", prompt(0, "Another job"), *(reply(1, f"m{index}", (1, 0, 0, 1)) for index in range(500)))
+        with mock.patch.object(tm.json, "loads", wraps=json.loads) as loads:
+            self.assertEqual(self.rows(), [])
+        self.assertLess(loads.call_count, 10)
 
     def test_a_missing_projects_folder_gives_no_rows(self):
         self.assertEqual(self.rows(), [])

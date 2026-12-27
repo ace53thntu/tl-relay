@@ -7,8 +7,9 @@ import re
 from datetime import datetime
 from typing import Sequence
 
-BRIEF_PATTERN = re.compile(r"task-(\d+)-brief\.md")
-REVIEW_PATTERN = re.compile(r"review-[0-9a-f]+\.\.[0-9a-f]+\.diff")
+BRIEF_PATTERN = re.compile(r"task-([A-Za-z0-9.]+)-brief\.md")
+REVIEW_PATTERN = re.compile(r"review-[\w.*<>-]*\.diff")
+SYNTHETIC_MODEL = "<synthetic>"
 BUCKETS = (
     ("input", "input_tokens"),
     ("cache_write", "cache_creation_input_tokens"),
@@ -17,15 +18,29 @@ BUCKETS = (
 )
 
 
+def _parse_line(raw: bytes):
+    try:
+        entry = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return entry if isinstance(entry, dict) else None
+
+
+def _first_user_entry(path: pathlib.Path):
+    with path.open("rb") as handle:
+        for raw in handle:
+            entry = _parse_line(raw)
+            if entry is not None and entry.get("type") == "user":
+                return entry
+    return None
+
+
 def _parse_lines(path: pathlib.Path) -> list:
     lines = []
-    with path.open(encoding="utf-8") as handle:
+    with path.open("rb") as handle:
         for raw in handle:
-            try:
-                entry = json.loads(raw)
-            except ValueError:
-                continue
-            if isinstance(entry, dict):
+            entry = _parse_line(raw)
+            if entry is not None:
                 lines.append(entry)
     return lines
 
@@ -42,10 +57,10 @@ def _content_text(content) -> str:
     return "".join(parts)
 
 
-def _first_text(lines: list) -> str:
-    if not lines:
+def _entry_text(entry) -> str:
+    if not isinstance(entry, dict):
         return ""
-    message = lines[0].get("message")
+    message = entry.get("message")
     if not isinstance(message, dict):
         return ""
     return _content_text(message.get("content"))
@@ -102,13 +117,16 @@ def _messages_by_id(lines: list) -> dict:
         message = entry.get("message")
         if not isinstance(message, dict):
             continue
+        model = message.get("model") or ""
+        if model == SYNTHETIC_MODEL:
+            continue
         usage = message.get("usage")
         if not isinstance(usage, dict):
             continue
         message_id = message.get("id")
         key = message_id if message_id is not None else ("line", index)
         tokens = {name: int(usage.get(field) or 0) for name, field in BUCKETS}
-        messages[key] = (message.get("model") or "", tokens)
+        messages[key] = (model, tokens)
     return messages
 
 
@@ -133,11 +151,9 @@ def _entries_for_agent(agent: str, role: str, lines: list) -> list:
 
 def _read_parent(path: pathlib.Path):
     meta_path = path.with_name(path.name[: -len(".jsonl")] + ".meta.json")
-    if not meta_path.exists():
-        return None
     try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except ValueError:
+        meta = json.loads(meta_path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
         return None
     if not isinstance(meta, dict):
         return None
@@ -162,61 +178,62 @@ def _union_length(stretches: list) -> int:
     return int(round(total))
 
 
-def agent_entries(projects: pathlib.Path, run_dir: pathlib.Path, tasks: Sequence[int]) -> list:
+def _below_parent(child_files: list, parent_files: list) -> bool:
+    for child in child_files:
+        for parent in parent_files:
+            try:
+                child["path"].relative_to(parent["path"].parent)
+                return True
+            except ValueError:
+                continue
+    return False
+
+
+def agent_entries(projects: pathlib.Path, run_dir: pathlib.Path, tasks: Sequence[str]) -> list:
     wanted = set(tasks)
     run_reference = f"{run_dir.parent.name}/{run_dir.name}"
-    run_pattern = re.compile(re.escape(run_reference) + r"(?![A-Za-z0-9_-])")
+    run_pattern = re.compile(re.escape(run_reference) + r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9])")
 
-    records = {}
+    agents = {}
     for path in sorted(projects.glob("*/*/subagents/**/agent-*.jsonl")):
         agent = path.name[len("agent-") : -len(".jsonl")]
-        lines = _parse_lines(path)
-        first = _first_text(lines)
-        records[agent] = {
-            "path": path,
-            "lines": lines,
-            "parent": _read_parent(path),
-            "review": REVIEW_PATTERN.search(first) is not None,
-            "matches": (
-                run_pattern.search(first) is not None
-                and {int(number) for number in BRIEF_PATTERN.findall(first)} == wanted
-            ),
-        }
+        first = _entry_text(_first_user_entry(path))
+        own_role = None
+        if run_pattern.search(first) and {number for number in BRIEF_PATTERN.findall(first)} == wanted:
+            own_role = "review" if REVIEW_PATTERN.search(first) else "build"
+        agents.setdefault(agent, []).append(
+            {"path": path, "own_role": own_role, "parent": _read_parent(path)}
+        )
 
     roles = {}
 
     def resolve(agent: str, visiting: set):
         if agent in roles:
             return roles[agent]
-        if agent in visiting or agent not in records:
+        if agent in visiting or agent not in agents:
             return None
         visiting.add(agent)
-        record = records[agent]
-        parent = record["parent"]
-        if parent is None:
-            role = ("review" if record["review"] else "build") if record["matches"] else None
-        else:
-            parent_record = records.get(parent)
-            if parent_record is None:
-                role = None
-            else:
-                try:
-                    record["path"].relative_to(parent_record["path"].parent)
-                except ValueError:
-                    role = None
-                else:
-                    role = resolve(parent, visiting)
+        files = agents[agent]
+        role = next((record["own_role"] for record in files if record["own_role"] is not None), None)
+        parent = next((record["parent"] for record in files if record["parent"]), None)
+        if parent is not None and parent in agents:
+            parent_role = resolve(parent, visiting)
+            if parent_role is not None and _below_parent(files, agents[parent]):
+                role = parent_role
         visiting.discard(agent)
-        if role is not None:
-            roles[agent] = role
+        roles[agent] = role
         return role
 
-    for agent in sorted(records):
+    for agent in sorted(agents):
         resolve(agent, set())
 
     entries = []
-    for agent in sorted(roles):
-        entries.extend(_entries_for_agent(agent, roles[agent], records[agent]["lines"]))
+    for agent in sorted(agents):
+        role = roles[agent]
+        if role is None:
+            continue
+        for record in agents[agent]:
+            entries.extend(_entries_for_agent(agent, role, _parse_lines(record["path"])))
     return entries
 
 
