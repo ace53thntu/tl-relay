@@ -7,19 +7,17 @@ disable-model-invocation: true
 
 # Handoff
 
-Write one document that lets an agent with no memory of this session continue its work.
+Write one document from which an agent with no memory of this session continues.
 
 ## Location
 
-1. Find the workspace root per [config.md](../using-tl-relay/config.md). Start from the session's primary working directory, not from the shell's current one.
-2. Read the root's `CLAUDE.md` from disk, even when the session already loaded one. That copy can be out of date, and a worktree elsewhere never loaded it.
-3. Save to `<runtime>/handoffs/YYYY-MM-DD-HHmmss-<slug>-handoff.md`, with the time from `date`. The `CLAUDE.md` section "Skill output targets" outranks that folder.
+1. Find the workspace root per [config.md](../using-tl-relay/config.md), from the session's primary working directory, not the shell's current one.
+2. Read the root's `CLAUDE.md` from disk: the copy the session loaded can be out of date or missing. Its "Skill output targets" section outranks the folder below, and its "Handoffs" section adds to the document.
+3. Save to `<runtime>/handoffs/YYYY-MM-DD-HHmmss-<slug>-handoff.md`, with the time from `date`.
 
-Always write a new file. When the user asks for an update of an earlier handoff, leave that file as it is, and tell the user that the new one replaces it.
+Always write a new file. Asked to update an earlier handoff, leave it as it is and tell the user that the new one replaces it.
 
 ## Document
-
-Follow the `CLAUDE.md` section "Handoffs" when there is one. It adds to this shape:
 
 ```markdown
 # Handoff: <the work>
@@ -36,27 +34,27 @@ Follow the `CLAUDE.md` section "Handoffs" when there is one. It adds to this sha
 <One path or URL per line, each with what it holds.>
 
 ## State
-<What is done, in progress and open. For each repository: path, branch, HEAD, uncommitted files, unpushed commits.>
+<What is done, in progress and open. Per repository: path, branch, HEAD, uncommitted files, unpushed commits.>
 
 ## Suggested skills
-<One line per skill, on when the next session needs it.>
+<One line per skill: when the next session needs it.>
 
 ## Pick-up prompt
 <The prompt from "Last message".>
 ```
 
-- **Language line:** write it when `operator_language` is set and is not English.
-- **Next step that waits on the user:** say what it waits for, and tell the next agent not to start it.
-- **Content that a file, commit or pull request holds:** link it, and copy none of it.
-- **Scratchpad files:** they disappear with the session. Copy each one the next session needs into the handoff's folder. Name it `<the handoff's timestamp>-<slug>-<what it is>.<ext>`, and list the copy under "Read these, do not re-derive them".
-- **Secrets and personal data:** leave them out of the handoff and of each copied file, and say where to get them. For a copied file:
-  - Clean the text first, then write only the clean version into the handoff's folder.
-  - Put `<cut>` in place of each value, never `[REDACTED]`. A hook can show `[REDACTED]` for a value that is still raw in the file, so replace that value too.
-  - Search the whole file, even when the screen shows no `[REDACTED]`. Such a hook does not know every secret.
+- **Language line:** only when `operator_language` is set and not English.
+- **Next step that waits on the user:** say what for, and tell the next agent not to start it.
+- **Content that a file, commit or pull request holds:** link it, copy none of it.
+- **Scratchpad files:** they disappear with the session. Copy each one the next session needs beside the handoff as `<the handoff's timestamp>-<slug>-<what it is>.<ext>`, and list the copy under "Read these".
+- **Secrets and personal data:** leave them out of the handoff and each copied file, and say where to get them. For a copied file:
+  - Clean the text first, then write only the clean version beside the handoff.
+  - Put `<cut>` for each value, never `[REDACTED]`. A hook can show that mark for a value still raw in the file: replace it too.
+  - Search the whole file, even when the screen shows no mark: the hook does not know every secret.
 
 ## Last message
 
-Name no copied file in the last message: the handoff lists them. Give the handoff's absolute path, then this prompt in a fenced block:
+Name no copied file here: the handoff lists them. Give the handoff's absolute path, then this prompt in a fenced block:
 
 ```
 Read <absolute path of the handoff> and continue from its "What the user asked for" section.
