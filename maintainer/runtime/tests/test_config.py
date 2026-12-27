@@ -184,11 +184,13 @@ class CommandGuard(unittest.TestCase):
         self.assertIsNone(config.command_guard({"command_guard": None}))
 
     def test_missing_values_are_empty(self):
-        self.assertEqual(config.command_guard({"command_guard": {}}), {"limited_tests": [], "confirm": [], "repo_scripts": {}})
+        self.assertEqual(config.command_guard({"command_guard": {}}), {
+            "limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}})
 
     def test_a_wrong_value_names_its_key(self):
         for block, key in (([], "command_guard must be"), ({"limited_tests": "jest"}, "command_guard.limited_tests"),
-                           ({"confirm": ["acme-cli"]}, "command_guard.confirm"), ({"repo_scripts": ["a"]}, "command_guard.repo_scripts"),
+                           ({"max_workers": 0}, "command_guard.max_workers"), ({"max_workers": True}, "command_guard.max_workers"),
+                           ({"max_workers": "4"}, "command_guard.max_workers"), ({"confirm": ["acme-cli"]}, "command_guard.confirm"), ({"repo_scripts": ["a"]}, "command_guard.repo_scripts"),
                            ({"repo_scripts": {"a": "lint"}}, "command_guard.repo_scripts"), ({"test": []}, "command_guard.test")):
             with self.subTest(block=block), self.assertRaisesRegex(config.ConfigError, key):
                 config.command_guard({"command_guard": block})

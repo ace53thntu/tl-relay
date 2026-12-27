@@ -104,7 +104,7 @@ def command_guard(cfg):
         return None
     if not isinstance(block, dict):
         raise ConfigError("command_guard must be a mapping")
-    found = {"limited_tests": [], "confirm": [], "repo_scripts": {}}
+    found = {"limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}}
     for key, value in block.items():
         if key not in found:
             raise ConfigError("command_guard.%s is not a known key" % key)
@@ -112,6 +112,8 @@ def command_guard(cfg):
             found[key] = value
     if not _texts(found["limited_tests"]):
         raise ConfigError("command_guard.limited_tests must be a list of texts")
+    if type(found["max_workers"]) is not int or found["max_workers"] < 1:
+        raise ConfigError("command_guard.max_workers must be a whole number of 1 or more")
     if not _texts(found["confirm"]) or any(len(item.split()) != 2 for item in found["confirm"]):
         raise ConfigError("command_guard.confirm must be a list of a program and a flag, such as 'acme-cli --yes'")
     if not isinstance(found["repo_scripts"], dict) or not all(_texts(names) for names in found["repo_scripts"].values()):

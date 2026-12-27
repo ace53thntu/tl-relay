@@ -294,6 +294,7 @@ Limits. The hook reads the command text like the shared checkout guard, and has 
 ```yaml
 command_guard:
   limited_tests: [vitest, jest]
+  max_workers: 2
   repo_scripts:
     acme-app: [lint, "format:*"]
   confirm: ["acme-cli --yes"]
@@ -303,7 +304,8 @@ The hook reads the values for each command, so a change needs no `install`. With
 
 | Key | The hook acts on | Answer |
 |---|---|---|
-| `limited_tests` | A run of the program without `nice -n 19`, or without a flag for one worker, such as `--maxWorkers=1` or `--runInBand` | Denies |
+| `limited_tests` | A run of the program without `nice -n 19`, or without a flag that limits the workers, such as `--maxWorkers=2` or `--runInBand` | Denies |
+| `max_workers` | A higher number of workers. The default is 1, and a percentage counts as no limit | Denies |
 | `repo_scripts` | A package script that matches a pattern, in the repository with that name in the `origin` URL | Denies |
 | `confirm` | A command with the program and the flag | Asks the operator. In a subagent it denies, because nobody can answer there |
 | None | `patchCollection` with `variable`, which replaces the whole variable list | The same as `confirm` |

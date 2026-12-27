@@ -95,6 +95,23 @@ class TestRuns(GuardCase):
         self.check("deny", "npx vitest run", tool="Monitor")
 
 
+class MoreWorkers(GuardCase):
+    config = CONFIG.replace("  repo_scripts:", "  max_workers: 4\n  repo_scripts:")
+
+    def test_allows_up_to_the_limit(self):
+        self.check("allow", *("nice -n 19 %s" % run for run in (
+            "npx vitest run --maxWorkers=4", "jest --maxWorkers 2", "jest -w 3", "jest -i", "vitest run --no-file-parallelism",
+            "npx vitest run --maxWorkers=9 --maxWorkers=4")))
+
+    def test_denies_more_than_the_limit(self):
+        self.check("deny", *("nice -n 19 %s" % run for run in (
+            "npx vitest run --maxWorkers=5", "jest --maxWorkers=40", "jest -w 0", "jest --maxWorkers=50%", "vitest run",
+            "npx vitest run --maxWorkers=4 --maxWorkers=9")))
+
+    def test_names_the_limit(self):
+        self.assertIn("--maxWorkers=4", self.hook({"command": "nice -n 19 jest"})[1])
+
+
 class RepoScripts(GuardCase):
     def test_denies_a_listed_script(self):
         self.check("deny", "yarn lint", "yarn run format:ts", "nice -n 19 npm run lint:fix", "yarn lint app/a.ts",

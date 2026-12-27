@@ -21,9 +21,9 @@ RUNNER_VALUES = {"env": {"-u", "-S", "-C"}, "timeout": {"-k", "-s"}, "xargs": {"
                  "cross-env": set(), "env-cmd": {"-f", "-e", "-r"}}
 NODE_VALUES = {"-r", "--require", "--import", "--loader", "--experimental-loader"}
 NO_RUN = {"--version", "-v", "--help", "-h", "--listTests", "--showConfig", "--clearCache", "--init"}
-ONE_WORKER = re.compile(r"--(?:maxWorkers|max-workers|maxThreads|maxForks|poolOptions\.\w+\.max(?:Threads|Forks))[= ]1"
-                        r"|--runInBand|--no-file-parallelism|--fileParallelism[= ]false|--poolOptions\.\w+\.single(?:Thread|Fork)(?:=true)?")
-JEST_ONE_WORKER = re.compile(r"-w[= ]?1|-i")
+WORKERS = re.compile(r"--(?:maxWorkers|max-workers|maxThreads|maxForks|poolOptions\.\w+\.max(?:Threads|Forks))[= ](\S+)")
+JEST_WORKERS = re.compile(r"-w[= ]?(\S+)")
+ONE_WORKER = re.compile(r"--runInBand|--no-file-parallelism|--fileParallelism[= ]false|--poolOptions\.\w+\.single(?:Thread|Fork)(?:=true)?")
 KNOWN = re.compile(r"\b(?:yarn|npm|npx|pnpm|vitest|jest)\b")
 
 
@@ -84,6 +84,15 @@ def repo_name(folder):
     url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=folder, stdin=subprocess.DEVNULL,
                          capture_output=True, text=True).stdout.strip()
     return re.sub(r"\.git$", "", re.split(r"[/:]", url.rstrip("/"))[-1])
+
+
+def workers_in(name, args):
+    pairs = args + [" ".join(pair) for pair in zip(args, args[1:])]
+    if any(ONE_WORKER.fullmatch(arg) or name == "jest" and arg == "-i" for arg in pairs):
+        return 1
+    found = [WORKERS.fullmatch(arg) or name == "jest" and JEST_WORKERS.fullmatch(arg) for arg in pairs]
+    counts = [match.group(1) for match in found if match]
+    return int(counts[-1]) if counts and counts[-1].isdecimal() else 0
 
 
 class Checker:
@@ -151,9 +160,10 @@ class Checker:
                 self.asked.append("`%s` with %s writes outside this machine" % (program, flag))
         if name not in self.rules["limited_tests"] or NO_RUN & set(args) or args[:1] in (["list"], ["init"]):
             return
-        pairs = args + [" ".join(pair) for pair in zip(args, args[1:])]
-        limited = any(ONE_WORKER.fullmatch(arg) or name == "jest" and JEST_ONE_WORKER.fullmatch(arg) for arg in pairs)
-        missing = ["`nice -n 19` before the command"] * (nice < 19) + ["`--maxWorkers=1`"] * (not limited)
+        limit = self.rules["max_workers"]
+        missing = ["`nice -n 19` before the command"] * (nice < 19)
+        if not 1 <= workers_in(name, args) <= limit:
+            missing.append("`--maxWorkers=%d`%s" % (limit, " or fewer" if limit > 1 else ""))
         if missing:
             self.denied.append("a %s run needs %s. Run only the test files that the change needs"
                                % (name, " and ".join(missing)))
