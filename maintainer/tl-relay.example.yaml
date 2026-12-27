@@ -10,6 +10,9 @@ install:
 #   secret_guard:  # config directory -> log | deny | remove; a directory need not be in claude_config_dirs
 #     "~/.claude": log
 
+# protected_checkouts:  # checkouts that several sessions share; a hook denies the Git commands that can lose work there
+#   - /path/to/shared/checkout
+
 # neutrality:
 #   patterns: []  # PCRE regexes, matched case-insensitively against committed files; home config only
 #   identity_allow: [you@example.invalid]  # exact author or committer emails that the range scan skips

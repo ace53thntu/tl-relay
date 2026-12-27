@@ -20,6 +20,12 @@
         ]
       },
       {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          { "type": "command", "command": "TL_RELAY_HOME='{home}' /usr/bin/python3 '{repo}/maintainer/hooks/guard-shared-checkout.py'" }
+        ]
+      },
+      {
         "matcher": "*",
         "hooks": [
           { "type": "command", "command": "TL_RELAY_HOME='{home}' /bin/sh '{repo}/maintainer/hooks/require-guardrails.sh'" }

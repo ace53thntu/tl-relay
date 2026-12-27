@@ -67,3 +67,22 @@ def _read(path):
 
 def load(repo, home):
     return merge(_read(pathlib.Path(repo) / "maintainer" / "tl-relay.yaml"), _read(home_file(home)))
+
+
+def protected_checkouts(cfg):
+    paths = cfg.get("protected_checkouts")
+    if paths is None:
+        return []
+    if not isinstance(paths, list):
+        raise ConfigError("protected_checkouts must be a list of absolute paths")
+    found = []
+    for path in paths:
+        if not isinstance(path, str):
+            raise ConfigError("protected_checkouts must be a list of absolute paths")
+        expanded = os.path.expanduser(path)
+        if expanded != "/":
+            expanded = expanded.rstrip("/")
+        if not expanded or not os.path.isabs(expanded):
+            raise ConfigError("protected_checkouts must be a list of absolute paths")
+        found.append(expanded)
+    return found

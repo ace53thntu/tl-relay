@@ -316,12 +316,13 @@ class ShellScanner:
 
 
 class _Reader:
-    def __init__(self, cwd, environ):
+    def __init__(self, cwd, environ, named=None):
         self.cwd = cwd
         self.variables = {}
         self.exported = {}
         self.environ = environ
         self.calls = []
+        self.named = named
         self.allow_source = True
 
     def snapshot(self):
@@ -359,7 +360,16 @@ class _Reader:
             self.run_tokens(inner, self.allow_source)
             self.restore(snap)
             text = text.replace(PLACEHOLDER, MKTEMP_PATH if fresh else PLACEHOLDER, 1)
-        return self.expand_vars(text).replace(PLACEHOLDER, "$")
+        resolved = self.expand_vars(text).replace(PLACEHOLDER, "$")
+        if self.named is not None and not word.dropped:
+            value = resolved
+            match = ASSIGN_RE.match(word.text)
+            if match:
+                value = resolved[len(match.group(1)) + len(match.group(2)):]
+            elif word.text.startswith("-") and "=" in word.text:
+                value = resolved.split("=", 1)[1]
+            self.named.append((self.cwd, expand_home(value)))
+        return resolved
 
     def resolve_all(self, words):
         resolved = []
@@ -459,9 +469,22 @@ class _Reader:
                 prefix_env[match.group(1)] = UNKNOWN if match.group(2) == "+=" else self.assignment_value(match, resolved)
         cmd = self.resolve(words[idx])
         rest = words[idx + 1:]
+        if is_lone_variable(words[idx].text):
+            parts = cmd.split()
+            if len(parts) > 1:
+                cmd = parts[0]
+                rest = [Word(part, []) for part in parts[1:]] + rest
         base = cmd.rsplit("/", 1)[-1]
         if base == "git":
-            self.handle_git(self.resolve_all(rest), prefix_env)
+            pairs = []
+            for word in rest:
+                text = self.resolve(word)
+                if not word.dropped:
+                    pairs.append((word.text, text))
+            if pairs and is_lone_variable(pairs[0][0]) and pairs[0][1].startswith("-"):
+                parts = pairs[0][1].split()
+                pairs = [(part, part) for part in parts] + pairs[1:]
+            self.handle_git([text for _, text in pairs], prefix_env)
         elif cmd in ("export", "declare", "local", "readonly", "typeset"):
             for word in rest:
                 resolved = self.resolve(word)
@@ -524,7 +547,11 @@ class _Reader:
                 match = ASSIGN_RE.match(raw.text)
                 if match and match.group(1) in GIT_ENV:
                     prefix_env[match.group(1)] = UNKNOWN if match.group(2) == "+=" else self.assignment_value(match, text)
-            args = [text for _, text in resolved[git_at + 1:]]
+            args = [(raw.text, text) for raw, text in resolved[git_at + 1:]]
+            if args and is_lone_variable(args[0][0]) and args[0][1].startswith("-"):
+                parts = args[0][1].split()
+                args = [(part, part) for part in parts] + args[1:]
+            args = [text for _, text in args]
             if base == "xargs" or any(text.rsplit("/", 1)[-1] == "xargs" for _, text in resolved[:git_at]):
                 args.append("$")
             self.handle_git(args, prefix_env)
@@ -568,7 +595,17 @@ class _Reader:
         self.calls.append(GitCall(cwd, tuple(options), env, tuple(words[i:])))
 
 
+def is_lone_variable(text):
+    return VAR_RE.fullmatch(text) is not None
+
+
 def git_calls(command: str, cwd: str, environ: Mapping[str, str]) -> List[GitCall]:
     reader = _Reader(cwd, environ)
     reader.run_tokens(ShellScanner(command).scan(), True)
     return reader.calls
+
+
+def named_paths(command: str, cwd: str, environ: Mapping[str, str]) -> List[Tuple[Optional[str], str]]:
+    reader = _Reader(cwd, environ, named=[])
+    reader.run_tokens(ShellScanner(command).scan(), True)
+    return reader.named
