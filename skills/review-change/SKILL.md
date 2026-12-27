@@ -9,7 +9,7 @@ This skill wraps the built-in `/code-review`. It reviews no code itself. A fresh
 
 When `/code-review` is unavailable, as in Cursor or Codex, the reviewer subagent reads the diff file and reviews the range itself against the same finding rules and return contract. With no subagent tool, the main session does that review.
 
-This skill is the authority for review rounds and findings. `route-subagents` assigns the reviewer its model and effort.
+This skill is the authority for review rounds and findings. `route-subagents` assigns the reviewer its model.
 
 Review early and often.
 
@@ -40,8 +40,8 @@ Each case below overrides the required rows above and the "Never" table.
 | Review | `<effort>` |
 |--------|------------|
 | The range from the round 1 base to this head changes authentication, authorization, payment, a database migration or Temporal code | `high` |
-| One `run-plan` task or batch, in a plan with two or more tasks | `medium` |
-| Any other review, such as the whole branch before a merge or the task of a one-task plan | `high` |
+| One `run-plan` code task or batch, in a plan with two or more tasks | `medium` |
+| Any other review, such as a knowledge page, the whole branch before a merge or the task of a one-task plan | `high` |
 
 ## Inputs
 
