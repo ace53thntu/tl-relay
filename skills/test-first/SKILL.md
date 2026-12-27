@@ -39,9 +39,10 @@ digraph cycle {
   red [label="RED: write a failing test", shape=box, style=filled, fillcolor="#f8c8c8"];
   failing [label="Fails\nfor the right reason?", shape=diamond];
   green [label="GREEN: minimal code", shape=box, style=filled, fillcolor="#c8f0c8"];
-  passing [label="All tests\npass?", shape=diamond];
+  passing [label="Run 1 green\nand clean?", shape=diamond];
   refactor [label="REFACTOR\ntidy the code", shape=box, style=filled, fillcolor="#d8d8ff"];
-  next [label="Next test", shape=ellipse];
+  next [label="More behavior\nto build?", shape=diamond];
+  full [label="Run 2, once:\nthe whole suite", shape=box];
 
   red -> failing;
   failing -> red [label="wrong failure"];
@@ -51,7 +52,8 @@ digraph cycle {
   passing -> refactor [label="yes"];
   refactor -> passing [label="stay green"];
   passing -> next;
-  next -> red;
+  next -> red [label="yes"];
+  next -> full [label="no"];
 }
 ```
 
@@ -124,24 +126,34 @@ Do not add features, refactor other code, or improve anything the test does not 
 
 ### Verify GREEN (mandatory)
 
-You never skip this step either. It takes two runs.
+You never skip this step either. Run 1 belongs to every cycle. Run 2 happens once for the whole change.
 
-Run 1 repeats the RED command on the new test:
+Run 1 repeats the RED command on the new test, together with the existing tests of the code you changed:
 
 ```bash
 npm test src/example/example.test.ts
 ```
 
-Run 2 is the project's own test command with no file argument. That is bare `pytest`, `npm test`, `cargo test`, or the repo's equivalent. Do run 2 before you call the change done. Do it even when the task named a single test file. The task's scope sets what you deliver. Verification still covers the whole suite.
+Run 2 is the project's own test command with no file argument. That is bare `pytest`, `npm test`, `cargo test`, or the repo's equivalent. It comes after the last cycle, never inside one. Do it even when the task named a single test file. The task's scope sets what you deliver. Verification still covers the whole suite.
 
-Act on what the two runs show:
+Read the CI config to learn where run 2 happens:
+
+| The CI config | Run 2 |
+|---|---|
+| Runs the whole suite on pull requests or branch pushes | That CI run is run 2, even when nothing is pushed yet. Start no local one. |
+| Has no such run, or runs only part of the suite | Run it yourself before you call the change done. |
+
+Until you have read the result of run 2, report it as open. Claim nothing about the whole suite. An open run 2 is no reason to commit, push or open a pull request that nobody asked for.
+
+Act on what the runs show:
 
 | Result | Action |
 |---|---|
 | The new test is red | Change the code. Leave the test as written. |
 | Any other test in the suite is red | Fix it now. A green new test is not a green suite. |
 | The output shows an error or a warning | Clear it. Green also means clean output. |
-| Everything is green and the output is clean | Move on to REFACTOR. |
+| Run 1 is green and clean | Move on to REFACTOR. |
+| Run 2 is green and clean | Go through the completion checklist. |
 
 Your report lists every red test from run 2 by name, including ones you did not cause. A count alone is not enough. Leaving a red test out makes the report false.
 
@@ -165,10 +177,10 @@ test('rejects a zero quantity', () => {
 });
 ```
 
-Verify RED runs the suite:
+Verify RED runs the test file:
 
 ```bash
-npm test
+npm test src/cart/add-to-cart.test.ts
 ```
 
 The run fails on the assertion:
@@ -185,10 +197,10 @@ if (!(line.quantity > 0)) {
 }
 ```
 
-Verify GREEN runs the same command:
+Run 1 of Verify GREEN repeats that command:
 
 ```bash
-npm test
+npm test src/cart/add-to-cart.test.ts
 ```
 
 The run passes:
@@ -198,6 +210,8 @@ PASS
 ```
 
 REFACTOR. If more fields need the same kind of check, extract the validation.
+
+The fix needs no second cycle, so run 2 follows.
 
 ## Code blocks you show
 
@@ -236,18 +250,9 @@ For each test:
 For the change as a whole:
 - [ ] Each new function or method has a test.
 - [ ] Edge cases and error paths have tests.
-- [ ] The whole suite is green, and its output holds no error or warning.
+- [ ] Run 2 is green, and its output holds no error or warning. A run 2 in CI that has not finished is reported as open.
 
 A box you cannot tick means the cycle never ran. Start the work again from RED.
-
-## Closing rule
-
-```
-Production code needs a test that existed first and failed first.
-Without that, the work is not TDD.
-```
-
-Ask your human partner before you make an exception.
 
 ## When you are stuck
 
@@ -257,43 +262,3 @@ Once a draft exists, read it as a design review:
 - It needs a mock for every collaborator. The code is too coupled, so inject its dependencies.
 - It is complicated. The design is complicated, so make the interface simpler.
 - Its setup runs long. Move the setup into helpers. If it stays long, simplify the design.
-
-## Rationalizations
-
-Each row pairs an excuse for skipping test-first with the fact that defeats it and the step you take instead.
-
-| Excuse | Why it fails | What you do |
-|---|---|---|
-| Tests after it works | The next regression can slip past a test that passed on its first run; that pass says nothing about whether it catches bugs. Edge cases you forgot stay untested. | Write the test before the code and watch it fail. |
-| Order does not matter | Your reviewer gets a coverage number but no evidence any test works, and each test may test the wrong thing or the implementation. Written after, tests record today's behavior and the cases you remember; written first, they state required behavior and make you find new cases. | Write the test first, so it states the behavior you need. |
-| Old code as a reference | Your tests end up shaped by the code you adapt from it, which turns the work back into testing after. | Delete the code. Keep no copy open. |
-| Too simple to test | Your next edit to simple code has no guard, and simple code breaks too. Its test takes about 30 seconds. | Write the test. |
-| Already checked by hand | After your next change nothing re-runs that check, because it left no record and covered only what you tried. Under pressure you forget cases; an automated test runs identically every time. | Turn the check into an automated test. |
-| Manual checking is faster | Every later change means redoing the check by hand, and the check never proves an edge case. | Automate the check once and rerun it after each change. |
-| Deleting hours of work | Code you cannot trust costs you on every later change. The hours are spent on either path, which makes them a sunk cost. | Redo it with TDD and trust the result. Keeping it means adding tests later and expecting bugs. |
-| TDD slows me down | Debugging in production costs more than any shortcut saves. TDD is faster overall: it catches bugs before commit, blocks regressions, and keeps refactoring safe. | Run the cycle. |
-| Exploring first | Nothing forbids exploring, as long as the exploration does not become the code you keep. | Explore, throw the exploration away, then start with TDD. |
-| Hard to test | Your callers will find hard-to-test code hard to use as well. The difficulty is feedback on the design. | Treat it as design feedback and change the design. |
-| No tests existed before | You are changing that code now, and your change lands on code nothing protects. | Add tests for the existing code you are improving. |
-
-Whatever the excuse, only the test-first order gives you a failure you observed.
-
-## Red flags: stop and start over
-
-When any of these is true, delete the production code you wrote in this task and restart with TDD.
-
-The order of events shows it:
-- Code was written before its test.
-- A test was written after the implementation.
-- You cannot say why a test failed.
-
-You catch yourself thinking it:
-- "I'll add the tests later."
-- "Just this once."
-- "I already tested it manually."
-- "Testing afterwards gets the same result."
-- "The spirit counts, not the ritual."
-- "I'll keep it to look at" or "I'll adapt what is there."
-- "I sank X hours into this, and deleting wastes them."
-- "TDD is dogma. I'm being practical."
-- "This one is a special case, so the rule bends."
