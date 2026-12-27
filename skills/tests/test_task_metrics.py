@@ -235,7 +235,8 @@ class CommandTest(MetricsCase):
         attempts = ["Task 1: opencode attempt 1 started (BASE a)", first,
                     "Task 1: opencode attempt 2 started (BASE a)", check.format(1, 3, 3)]
         cases = (([first], 1), ([first, second], 2), ([fix_one, second], 2), ([first, fix_two], 2),
-                 ([first, first], 1), (["Task 1: fix round 2 dispatched (FIX_BASE b1)", fix_two], 1), (attempts, 2),
+                 ([first, first], 1), (["Task 1: fix round 2 dispatched (FIX_BASE b1)", second], 2),
+                 (["Task 1: fix round 1/2 dispatched (FIX_BASE b1)", fix_one], 1), (attempts, 2),
                  (attempts + ["Task 1: fallback to sonnet — two attempts failed", fix_one], 3),
                  (["Task 1: red check failed: unproven at b1 (1 red, 0 born green)"], 0))
         for lines, expected in cases:
