@@ -8,9 +8,9 @@ MKTEMP_PATH = "/nonexistent/tl-relay-mktemp"
 GIT_ENV = ("GIT_DIR", "GIT_WORK_TREE")
 SKIPPED = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "builtin", "command"}
 RUNNERS = {"env", "exec", "nice", "nohup", "sudo", "timeout", "xargs"}
-ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\+?=)(.*)$")
+ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\+?=)(.*)\Z", re.DOTALL)
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
-IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
 UNKNOWN = object()
 
 
@@ -22,11 +22,12 @@ class GitCall(NamedTuple):
 
 
 class Word:
-    __slots__ = ("text", "subs")
+    __slots__ = ("text", "subs", "dropped")
 
-    def __init__(self, text, subs):
+    def __init__(self, text, subs, dropped=False):
         self.text = text
         self.subs = subs
+        self.dropped = dropped
 
 
 def unknown(text: str) -> bool:
@@ -148,6 +149,8 @@ class ShellScanner:
                 return
             if drop_next_word:
                 drop_next_word = False
+                if subs:
+                    tokens.append(Word("".join(word_chars), subs, True))
             else:
                 tokens.append(Word("".join(word_chars), subs))
             word_chars, subs, word_started = [], [], False
@@ -261,7 +264,7 @@ class ShellScanner:
                 self.i = j + 1 if j < n and text[j] == ">" else j
                 continue
             if c == "(":
-                if word_started and not subs and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=$", "".join(word_chars)):
+                if word_started and not subs and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=\Z", "".join(word_chars)):
                     word_chars.append(PLACEHOLDER)
                     self.i = self._skip_array(self.i)
                     continue
@@ -359,7 +362,12 @@ class _Reader:
         return self.expand_vars(text).replace(PLACEHOLDER, "$")
 
     def resolve_all(self, words):
-        return [self.resolve(w) for w in words]
+        resolved = []
+        for word in words:
+            text = self.resolve(word)
+            if not word.dropped:
+                resolved.append(text)
+        return resolved
 
     def assignment_value(self, match, resolved):
         return expand_home(resolved[len(match.group(1)) + len(match.group(2)):])
@@ -432,18 +440,20 @@ class _Reader:
         if not words:
             return
         idx = 0
-        while idx < len(words) and (words[idx].text in SKIPPED or ASSIGN_RE.match(words[idx].text)):
+        while idx < len(words) and (words[idx].dropped or words[idx].text in SKIPPED or ASSIGN_RE.match(words[idx].text)):
             idx += 1
         if idx == len(words):
             for word in words:
                 resolved = self.resolve(word)
                 match = ASSIGN_RE.match(word.text)
-                if match:
+                if match and not word.dropped:
                     self.assign(match, resolved)
             return
         prefix_env = {}
         for word in words[:idx]:
             resolved = self.resolve(word)
+            if word.dropped:
+                continue
             match = ASSIGN_RE.match(word.text)
             if match and match.group(1) in GIT_ENV:
                 prefix_env[match.group(1)] = UNKNOWN if match.group(2) == "+=" else self.assignment_value(match, resolved)
@@ -455,6 +465,8 @@ class _Reader:
         elif cmd in ("export", "declare", "local", "readonly", "typeset"):
             for word in rest:
                 resolved = self.resolve(word)
+                if word.dropped:
+                    continue
                 match = ASSIGN_RE.match(word.text)
                 if match:
                     self.assign(match, resolved, export=(cmd == "export"))
@@ -499,7 +511,11 @@ class _Reader:
                 if target is not None:
                     self.source(target)
         elif cmd in RUNNERS:
-            resolved = [(w, self.resolve(w)) for w in rest]
+            resolved = []
+            for word in rest:
+                text = self.resolve(word)
+                if not word.dropped:
+                    resolved.append((word, text))
             git_at = next((i for i, (raw, text) in enumerate(resolved)
                            if not ASSIGN_RE.match(raw.text) and text.rsplit("/", 1)[-1] == "git"), None)
             if git_at is None:
