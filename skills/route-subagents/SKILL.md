@@ -74,6 +74,11 @@ The gate checks every `**Implementer:**` mark both ways, against "Implementer li
 - A task that changes a repo missing from the plan's `affects:`. The repo is added to `affects:`, then the rules above apply.
 - `**Implementer:** opencode` outside a listed repo. The mark becomes `sonnet`.
 
+The gate also checks each code task against "Test-first line" in `write-plan`, in every repo. One question decides: does the task change behaviour that a caller or a user can observe? Each of these is a finding:
+
+- An exempt `**Test-first:**` line on a task that changes such behaviour, even when most of the task is a refactor. The line goes and the task opens with a red test, or the task is split.
+- No `**Test-first:**` line on a task that changes source code and no such behaviour. The line is added, with its reason. A task that changes only documentation, tests, or configuration outside the source code needs no line.
+
 ## Implementer readiness and escalation
 
 - A task is ready only when it names the files to touch, the change in each, and the command that proves it. A task short of that goes back to the planner.

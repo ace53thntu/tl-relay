@@ -64,3 +64,34 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 - Turn off both OpenCode console privacy settings. tl-relay cannot check them:
   - "Allow free endpoints that train on request data"
   - "Allow paid endpoints that train on request data"
+
+## Red check
+
+`run-plan` proves from the commits of a task that a new test failed on an assertion before its code. The optional key `red_check` turns this on, with one entry per repository. A repository matches by the last segment of its `origin` URL, with `.git` stripped. Without an entry, `run-plan` skips the check for that repository and says so in its ledger.
+
+```yaml
+red_check:
+  example-service:
+    runner: vitest
+    command: [nice, -n, "19", env, CI=1, node, node_modules/vitest/vitest.mjs, run, --config, vitest.unit.config.ts,
+              --maxWorkers=1, --cache=false, --reporter=json, "--outputFile={report}", "{files}"]
+    source: ["src/**/*.ts", "!**/*.d.ts"]
+    tests: ["**/*.test.ts", "**/__mocks__/**", "test/**"]
+    run: ["src/**/*.test.ts"]
+    skip: ["**/*.integration.*"]
+```
+
+| Key | Meaning |
+|---|---|
+| `runner` | `vitest`, the only runner the script reads |
+| `command` | The test command as a list. `{report}` is the path of the JSON report, and `{files}` is the test files |
+| `source` | Files whose change needs a failing test first, minus the `tests` files. A `!` pattern excludes files without runtime behaviour |
+| `tests` | Every file that a commit of failing tests may add or change, helpers and fixtures included |
+| `run` | The test files the command can run |
+| `skip` | Optional. Files matched by `run` that it cannot run, such as tests that need Docker |
+
+- Keep `env, CI=1`. It makes Vitest refuse `it.only` and a missing snapshot, which would else hide a broken test.
+- Start the runner from `node_modules` by its file. `npx` can fetch another version from the network.
+- Keep `--cache=false`. The run shares `node_modules` with the worktree, and a cache would write into it.
+- Patterns are relative to the repository root and take `*`, `**`, `?` and a leading `!`. The script refuses braces.
+- A repository joins only when its root holds the one `node_modules` and no package link in it points into the worktree.

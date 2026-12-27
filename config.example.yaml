@@ -34,3 +34,15 @@ operator_language: en
 #   opencode:
 #     model: opencode-go/deepseek-v4.1-flash#high   # provider/model#variant
 #     repos: []                                      # exact repo names from the origin URL; each must also be in the plan's affects:
+
+# run-plan red check: proves that a new test failed on an assertion before its code. Unset: the check is skipped.
+# One entry per repository, named by the last segment of its origin URL. Keys: skills/using-tl-relay/config.md.
+# red_check:
+#   example-service:
+#     runner: vitest
+#     command: [nice, -n, "19", env, CI=1, node, node_modules/vitest/vitest.mjs, run, --config, vitest.unit.config.ts,
+#               --maxWorkers=1, --cache=false, --reporter=json, "--outputFile={report}", "{files}"]
+#     source: ["src/**/*.ts", "!**/*.d.ts"]                          # files whose change needs a failing test first
+#     tests: ["**/*.test.ts", "**/__mocks__/**", "test/**"]          # test files, helpers and fixtures
+#     run: ["src/**/*.test.ts"]                                      # test files the command can run
+#     skip: ["**/*.integration.*"]                                   # those it cannot run

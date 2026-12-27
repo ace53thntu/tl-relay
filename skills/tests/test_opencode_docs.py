@@ -25,7 +25,7 @@ class OpenCodePromptTest(unittest.TestCase):
             line = pad + "End the report file with a line of its own: `**Status:** <token>`, the token your reply gives. Only a later fix report follows it."
             self.assertNotIn("| Status | `**Status:**", t, rel)
             self.assertIn(line, t, rel)
-            self.assertLess(t.index("passing output captured after."), t.index(line), rel)
+            self.assertLess(t.index("with the test command and its passing output."), t.index(line), rel)
             self.assertIn("with a `**Status:** <token>` line, the token your fix reply gives.", t, rel)
             self.assertIn(pad + "3. Append a fix report to the report file. It starts with a\n"
                           + pad + "   `## Fix round <R>` heading, with the round number the controller\n"
