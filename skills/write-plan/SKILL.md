@@ -60,11 +60,16 @@ Steps follow the table: one action per row, each with its own check, in this ord
 
 | Step | Action | You can check |
 |------|--------|---------------|
-| 1 | Red test | The new test exists and asserts the expected result |
-| 2 | Red run | The run reports the test failing |
-| 3 | Minimal code | The change adds only what the test needs |
-| 4 | Green run | The run reports the tests passing |
-| 5 | Commit | The commit holds the test and the code |
+| 1 | Red test | The new test exists and asserts the expected result. A new source file exists only as a stub, whose return value no new test expects |
+| 2 | Red run | The test fails on its assertion, not on an import or a thrown error |
+| 3 | Red commit | The commit holds the new tests, each existing test whose expected value changes, and any new stub. It changes no existing source file |
+| 4 | Minimal code | The change adds only what the test needs |
+| 5 | Green run | The run reports the tests passing |
+| 6 | Code commit | The commit holds the code and no test |
+
+An existing file gets no stub and no type declaration before the code step. The test reaches a new function or field there through a cast. For a function, it asserts first that the function exists.
+
+An exempt task has four steps: run the existing tests, change the code, run them again, commit. "Test-first line" says which task is exempt.
 
 ## Plan header
 
@@ -129,7 +134,7 @@ Each entry's pinning test lands in the task that owns it, in that task's step st
 | `Consumes:` | Every symbol this task needs from earlier tasks (function, type, constant or property), each with its exact signature | The implementer reads only its own task |
 | `Produces:` | Every symbol later tasks need from this task: exact name, parameter types, return type | Those implementers also read only their own task, so this block carries the neighbours' names and types |
 
-Blocks inside a task run: heading, `**Files:**`, `**Interfaces:**`, `**Implementer:**`, steps. A four-backtick fence wraps the template so three-backtick code blocks fit inside.
+Blocks inside a task run: heading, `**Files:**`, `**Interfaces:**`, `**Implementer:**`, `**Test-first:**` on an exempt task, steps. A four-backtick fence wraps the template so three-backtick code blocks fit inside.
 
 ````markdown
 ### Task N: [Task Title]
@@ -145,34 +150,43 @@ Blocks inside a task run: heading, `**Files:**`, `**Interfaces:**`, `**Implement
 
 **Implementer:** opencode
 
-- [ ] **Step 1: Add a test that fails**
+- [ ] **Step 1: Add a test that fails, and a stub**
 
 ```python
-import src
+from src.slug import slugify
 
 
 def test_slugify_joins_words_with_hyphens():
-    assert src.slugify("Hello  World") == "hello-world"
+    assert slugify("Hello  World") == "hello-world"
 ```
+
+Stub in `src/slug.py`: `slugify(title: str) -> str` returns `""`.
 
 - [ ] **Step 2: Run the test and see it fail**
 
 Run: `python -m pytest tests/test_slugify.py::test_slugify_joins_words_with_hyphens -v`
-Expected: FAIL with "AttributeError: module 'src' has no attribute 'slugify'"
+Expected: FAIL with "AssertionError: assert '' == 'hello-world'"
 
-- [ ] **Step 3: Implement `slugify(title: str) -> str` in `src/slug.py`**
+- [ ] **Step 3: Commit the red test**
+
+```bash
+git add tests/test_slugify.py src/slug.py
+git commit -m "test: add failing slugify test"
+```
+
+- [ ] **Step 4: Implement `slugify(title: str) -> str` in `src/slug.py`**
 
 Pass the title through `normalize_whitespace`, lowercase it, then replace each space with a hyphen. Re-export it on line 2 of `src/__init__.py`: `from src.slug import slugify`.
 
-- [ ] **Step 4: Run the test and see it pass**
+- [ ] **Step 5: Run the test and see it pass**
 
 Run: `python -m pytest tests/test_slugify.py::test_slugify_joins_words_with_hyphens -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit the change**
+- [ ] **Step 6: Commit the code**
 
 ```bash
-git add tests/test_slugify.py src/slug.py src/__init__.py
+git add src/slug.py src/__init__.py
 git commit -m "feat: add slugify"
 ```
 ````
@@ -215,6 +229,20 @@ Cut a knowledge task this way:
 - Its proving command is the repo's knowledge lint.
 - Its brief names each page, the pinned SHAs and the code to read. It carries no verdict on any claim: the knowledge lane in `route-subagents` builds the fact sheets at run time.
 - A task that also changes code or tests is a code task, such as a sample payload file with its test. Split off each page that its test does not read.
+
+### Test-first line
+
+Ask of each code task: does it change behaviour that a caller or a user can observe? An exempt task carries this line, dash included:
+
+`**Test-first:** exempt — pure rename, covered by tests/test_slugify.py`
+
+| Answer | The task |
+|---|---|
+| No | Is exempt and carries the line after `**Implementer:**`. Examples are a refactor the existing tests cover, removal of unused code, generated files, types and wiring |
+| No, and it changes only configuration, documentation or tests | Carries no line |
+| Yes | Carries no line and opens with the red test |
+
+Judge the change itself, whatever name the request gives it. Split a task that holds both kinds.
 
 ## Step content
 
