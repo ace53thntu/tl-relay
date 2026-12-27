@@ -186,7 +186,7 @@ class CommandGuard(unittest.TestCase):
     def test_missing_values_are_empty(self):
         self.assertEqual(config.command_guard({"command_guard": {}}), {
             "limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}, "accounts": {},
-            "worktree_root": ""})
+            "worktree_root": "", "lint_before": {}})
 
     def test_a_wrong_value_names_its_key(self):
         for block, key in (([], "command_guard must be"), ({"limited_tests": "jest"}, "command_guard.limited_tests"),
@@ -194,7 +194,8 @@ class CommandGuard(unittest.TestCase):
                            ({"max_workers": "4"}, "command_guard.max_workers"), ({"confirm": ["acme-cli"]}, "command_guard.confirm"), ({"repo_scripts": ["a"]}, "command_guard.repo_scripts"),
                            ({"repo_scripts": {"a": "lint"}}, "command_guard.repo_scripts"), ({"test": []}, "command_guard.test"),
                            ({"accounts": ["a"]}, "command_guard.accounts"), ({"accounts": {"a": 1}}, "command_guard.accounts"),
-                           ({"worktree_root": 5}, "command_guard.worktree_root"), ({"worktree_root": "a/b"}, "command_guard.worktree_root")):
+                           ({"worktree_root": 5}, "command_guard.worktree_root"), ({"worktree_root": "a/b"}, "command_guard.worktree_root"),
+                           ({"lint_before": {"a push": "b.py"}}, "command_guard.lint_before"), ({"lint_before": []}, "command_guard.lint_before")):
             with self.subTest(block=block), self.assertRaisesRegex(config.ConfigError, key):
                 config.command_guard({"command_guard": block})
 

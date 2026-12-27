@@ -31,6 +31,8 @@ install:
 #   accounts:  # GitHub owner -> account whose token "gh" needs
 #     acme-org: work-user
 #   worktree_root: ~/worktrees  # "git worktree add" stays below this folder
+#   lint_before:  # a command -> a Python lint that runs on its paths first
+#     acme-cli conf push: /path/to/lint.py
 
 # neutrality:
 #   patterns: []  # PCRE regexes, matched case-insensitively against committed files; home config only

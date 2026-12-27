@@ -25,6 +25,7 @@ WORKERS = re.compile(r"--(?:maxWorkers|max-workers|maxThreads|maxForks|poolOptio
 JEST_WORKERS = re.compile(r"-w[= ]?(\S+)")
 ONE_WORKER = re.compile(r"--runInBand|--no-file-parallelism|--fileParallelism[= ]false|--poolOptions\.\w+\.single(?:Thread|Fork)(?:=true)?")
 KNOWN = re.compile(r"\b(?:yarn|npm|npx|pnpm|vitest|jest|gh|worktree)\b")
+SHOWN = 8
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
 UNKNOWN = "?"
 GH_LOCAL = {"auth", "version", "help", "completion", "config", "alias", "extension"}
@@ -143,7 +144,7 @@ def workers_in(name, args):
 
 class Checker:
     def __init__(self, rules):
-        self.rules, self.denied, self.asked, self.token = rules, [], [], None
+        self.rules, self.denied, self.asked, self.notes, self.token = rules, [], [], [], None
 
     def read(self, text, cwd, nice=0, seen=()):
         commands, calls = commands_in(text, cwd)
@@ -207,7 +208,7 @@ class Checker:
                 self.github(cwd, words[1:])
                 return
             else:
-                self.program(re.sub(r"\.[cm]?js$", "", name), words, nice)
+                self.program(re.sub(r"\.[cm]?js$", "", name), words, nice, cwd)
                 return
 
     def package_command(self, manager, cwd, words, nice, seen):
@@ -237,8 +238,27 @@ class Checker:
             extra = " ".join(shlex.quote(arg) for arg in args if arg != "--")
             self.read(text + " " + extra, folder, nice, (*seen, name))
 
-    def program(self, name, words, nice):
+    def lint(self, script, cwd, args):
+        paths = [os.path.join(cwd or "", shell_git.expand_home(arg)) for arg in args]
+        paths = [path for path in paths if os.path.isabs(path) and os.path.exists(path)]
+        if not paths:
+            if any(map(shell_git.unknown, args)):
+                self.notes.append("The lint did not run, because the hook cannot read the path")
+            return
+        result = subprocess.run([sys.executable, script, *paths], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        found = result.stdout.splitlines()
+        if result.returncode and not found:
+            self.denied.append("the lint %s could not run: %s" % (script, result.stderr.strip()[-200:]))
+        elif result.returncode:
+            more = ["%d more, from `python3 %s <path>`" % (len(found) - SHOWN, script)] if len(found) > SHOWN else []
+            self.denied.append("the lint found: " + "; ".join(found[:SHOWN] + more))
+
+    def program(self, name, words, nice, cwd):
         args = words[1:]
+        for command, script in self.rules["lint_before"].items():
+            program, *action = command.split()
+            if program in (name, *words[0].split("/")) and args[:len(action)] == action:
+                self.lint(script, cwd, args[len(action):])
         for program, flag in (item.split() for item in self.rules["confirm"]):
             if program in (name, *words[0].split("/")) and flag in args:
                 self.asked.append("`%s` with %s writes outside this machine" % (program, flag))
@@ -294,7 +314,7 @@ def main():
         answer("deny", "nothing ran, because the operator must approve this and a subagent cannot ask. %s. Do not run it in "
                "another form. Report it, and the main session runs it." % "; ".join(dict.fromkeys(checker.asked)))
     elif checker.asked:
-        answer("ask", "%s." % "; ".join(dict.fromkeys(checker.asked)))
+        answer("ask", "%s." % ". ".join(dict.fromkeys(checker.asked + checker.notes)))
 
 
 if __name__ == "__main__":
