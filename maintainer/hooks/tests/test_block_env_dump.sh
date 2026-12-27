@@ -69,6 +69,9 @@ security find-generic-password -a "$(basename $(pwd))" -s example -w
 echo "token=$(gh auth token)"
 echo "GH_TOKEN=$(gh auth token -u example)"
 echo $(GH_TOKEN=$(gh auth token -u example) gh auth token)
+echo "$(date | cut -c1-4)" "$(security find-generic-password -s example -w)"
+printf '%s %s\n' "$(ls | wc -l)" "$(gh auth token)"
+echo "$(date 2>&1): $(gh auth token)"
 EOF
 assert_deny "$H" "$(payload "$(printf 'cd /work\ngh auth token')")" "in token hoac mat khau keychain"
 
@@ -95,6 +98,8 @@ printf '%s\n' "$(GH_CONFIG_DIR=$(mktemp -d) GH_TOKEN=$(gh auth token -u example)
 echo "$(GH_TOKEN=$(GH_CONFIG_DIR=$(mktemp -d) gh auth token -u example) gh pr view 5)"
 echo "$(X=$(a $(b)) GH_TOKEN=$(gh auth token -u example) gh pr list)"
 X=$(security find-generic-password -a "$(whoami)" -s example -w)
+echo "$(date | cut -c1-4)" "$(GH_TOKEN=$(gh auth token -u example) gh pr view 5)"
+echo "$(ls | wc -l)"; GH_TOKEN=$(gh auth token -u example) gh pr list
 EOF
 
 report
