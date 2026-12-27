@@ -28,6 +28,9 @@ install:
 #   repo_scripts:  # package scripts that must not run in a repository
 #     acme-app: [lint, "format:*"]
 #   confirm: ["acme-cli --yes"]  # a program and the flag that needs an approval
+#   accounts:  # GitHub owner -> account whose token "gh" needs
+#     acme-org: work-user
+#   worktree_root: ~/worktrees  # "git worktree add" stays below this folder
 
 # neutrality:
 #   patterns: []  # PCRE regexes, matched case-insensitively against committed files; home config only

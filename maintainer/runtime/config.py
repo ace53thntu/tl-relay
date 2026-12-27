@@ -104,7 +104,7 @@ def command_guard(cfg):
         return None
     if not isinstance(block, dict):
         raise ConfigError("command_guard must be a mapping")
-    found = {"limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}}
+    found = {"limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}, "accounts": {}, "worktree_root": ""}
     for key, value in block.items():
         if key not in found:
             raise ConfigError("command_guard.%s is not a known key" % key)
@@ -118,6 +118,12 @@ def command_guard(cfg):
         raise ConfigError("command_guard.confirm must be a list of a program and a flag, such as 'acme-cli --yes'")
     if not isinstance(found["repo_scripts"], dict) or not all(_texts(names) for names in found["repo_scripts"].values()):
         raise ConfigError("command_guard.repo_scripts must map a repository to a list of texts")
+    if not isinstance(found["accounts"], dict) or not _texts(list(found["accounts"].values())):
+        raise ConfigError("command_guard.accounts must map a GitHub owner to an account")
+    root = found["worktree_root"]
+    if not isinstance(root, str) or root and not os.path.isabs(os.path.expanduser(root)):
+        raise ConfigError("command_guard.worktree_root must be an absolute path")
+    found["worktree_root"] = os.path.expanduser(root)
     return found
 
 
