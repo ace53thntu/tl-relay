@@ -22,6 +22,12 @@ install:
 #   translations: ["app/i18n/*.json"]  # JSON files in which an existing value must not change
 #   local_folders: [_notes]  # folders a PR description names only when the repository tracks them
 
+# command_guard:  # a hook checks test runs, package scripts and writes that need the operator
+#   limited_tests: [vitest, jest]  # a run needs "nice -n 19" and one worker
+#   repo_scripts:  # package scripts that must not run in a repository
+#     acme-app: [lint, "format:*"]
+#   confirm: ["acme-cli --yes"]  # a program and the flag that needs an approval
+
 # neutrality:
 #   patterns: []  # PCRE regexes, matched case-insensitively against committed files; home config only
 #   identity_allow: [you@example.invalid]  # exact author or committer emails that the range scan skips
