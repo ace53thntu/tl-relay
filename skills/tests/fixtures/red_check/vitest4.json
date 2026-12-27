@@ -1,0 +1,29 @@
+{
+  "numTotalTests": 5,
+  "numFailedTests": 3,
+  "success": false,
+  "testResults": [
+    {
+      "assertionResults": [
+        {"ancestorTitles": ["cart total"], "fullName": "cart total adds the lines", "status": "passed", "title": "adds the lines", "duration": 0.9, "failureMessages": [], "meta": {}, "tags": []},
+        {"ancestorTitles": ["cart total"], "fullName": "cart total applies the discount", "status": "failed", "title": "applies the discount", "duration": 3.4, "failureMessages": ["AssertionError: expected 100 to be 90 // Object.is equality\n    at /work/shop/src/cart/__tests__/total.test.ts:12:20"], "meta": {}, "tags": []},
+        {"ancestorTitles": ["cart total"], "fullName": "cart total rounds the tax", "status": "failed", "title": "rounds the tax", "duration": 1.1, "failureMessages": ["TypeError: __vi_import_0__.roundTax is not a function\n    at /work/shop/src/cart/__tests__/total.test.ts:18:9"], "meta": {}, "tags": []},
+        {"ancestorTitles": ["cart total"], "fullName": "cart total uses the mocked rate", "status": "failed", "title": "uses the mocked rate", "duration": 0.3, "failureMessages": ["Error: [vitest] No \"rate\" export is defined on the \"@/tax\" mock. Did you forget to return it from \"vi.mock\"?"], "meta": {}, "tags": []},
+        {"ancestorTitles": ["cart total"], "fullName": "cart total keeps the currency", "status": "skipped", "title": "keeps the currency", "failureMessages": [], "meta": {}, "tags": []}
+      ],
+      "startTime": 1798351530590,
+      "endTime": 1798351530600,
+      "status": "failed",
+      "message": "",
+      "name": "/work/shop/src/cart/__tests__/total.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1798351530590,
+      "endTime": 1798351530590,
+      "status": "failed",
+      "message": "Cannot find module '/src/cart/coupon' imported from /work/shop/src/cart/__tests__/coupon.test.ts",
+      "name": "/work/shop/src/cart/__tests__/coupon.test.ts"
+    }
+  ]
+}
