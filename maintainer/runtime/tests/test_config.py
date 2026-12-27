@@ -152,5 +152,28 @@ class ProtectedCheckouts(unittest.TestCase):
                 config.protected_checkouts({"protected_checkouts": value})
 
 
+class CommitGuard(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(hasattr(config, "commit_guard"))
+
+    def test_a_missing_or_null_block_is_none(self):
+        self.assertIsNone(config.commit_guard({}))
+        self.assertIsNone(config.commit_guard({"commit_guard": None}))
+
+    def test_missing_values_are_empty(self):
+        self.assertEqual(config.commit_guard({"commit_guard": {"owner": "acme-org"}}), {
+            "owner": "acme-org", "ticket_prefix": "", "cherry_pick_prefix": "", "other_subjects": [],
+            "protected_branches": [], "translations": [], "local_folders": []})
+
+    def test_a_wrong_value_names_its_key(self):
+        for block, key in (([], "commit_guard must be"), ({}, "commit_guard.owner"), ({"owner": ""}, "commit_guard.owner"),
+                           ({"owner": "a", "ticket_prefix": 1}, "commit_guard.ticket_prefix"),
+                           ({"owner": "a", "translations": "x"}, "commit_guard.translations"),
+                           ({"owner": "a", "local_folders": [1]}, "commit_guard.local_folders"),
+                           ({"owner": "a", "tiket": "x"}, "commit_guard.tiket")):
+            with self.subTest(block=block), self.assertRaisesRegex(config.ConfigError, key):
+                config.commit_guard({"commit_guard": block})
+
+
 if __name__ == "__main__":
     unittest.main()

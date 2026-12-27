@@ -252,6 +252,41 @@ Limits. The hook reads the command text once, from top to bottom, and does not r
 
 Each entry of the list must be the top folder of the checkout, or a symlink to it. A relative path counts as a list that cannot be read. For any other wrong entry, such as a subfolder, the hook denies a command only when its folder is not clear, and it names a path in the entry or the session stands there. The hook does not report such an entry.
 
+## Commit guard
+
+`guard-commits.py` checks `git commit`, `git push`, `gh pr create` and `gh pr edit` in the repositories of one GitHub owner. Set the values in `<home>/tl-relay.yaml`:
+
+```yaml
+commit_guard:
+  owner: acme-org
+  ticket_prefix: ABC
+  cherry_pick_prefix: "[CP]"
+  other_subjects: [acme-ui]
+  protected_branches: ["release/*"]
+  translations: ["app/i18n/*.json"]
+  local_folders: [_notes]
+```
+
+The hook reads the values for each command it checks, so a change needs no `install`. Without the block the hook does nothing. Only `owner` is required.
+
+| Key | The hook denies |
+|---|---|
+| `owner` alone | A block of three comment lines, or three or more comment lines above a tenth of the added code lines. A path below `/Users/<name>/` or `/Volumes/` in an added line. A PR description with such a path, `.npmrc`, "locally", "this machine", "worktree", a `claude.ai` link or an AI credit |
+| `ticket_prefix` | A commit subject or PR title that does not start with `ABC-<id>: `, or that has 72 characters or more. A commit message of more than one line |
+| `cherry_pick_prefix` | A cherry-pick PR into a protected branch without the prefix. A cherry-pick has a branch that ends in `-cp`, `(CP ` in the title, or the word at the start of the description |
+| `protected_branches` | A push to a branch that matches a pattern |
+| `translations` | A commit that changes the value of an existing key |
+| `local_folders` | A PR description that names the folder, unless the repository tracks it |
+
+- `other_subjects` turns the `ticket_prefix` and `cherry_pick_prefix` rows off for a repository. The cherry-pick prefix and a final `(#<number>)` do not count in the 72 characters.
+- In a pattern, `*` also matches `/`.
+- The hook repeats the `git add` of the command on a temporary index, so it sees the content of the commit. The real index does not change.
+- Comment directives, such as `eslint-disable`, and files below a `generated` folder do not count as comments.
+- During a merge, a cherry-pick, a revert or a rebase, the hook does not check a commit.
+- When the block is wrong, the hook denies the four commands in every repository and names the key.
+
+Limits. The hook reads the command text like the shared checkout guard, and has the same limits. It also does not see a file that the command itself writes, a text in a variable, or the message that `git cherry-pick` keeps.
+
 ## Configuration
 
 Config has two layers.
@@ -259,7 +294,7 @@ Config has two layers.
 | Layer | File | Holds |
 |---|---|---|
 | Repository | `maintainer/tl-relay.yaml` | `apiVersion` and `kind` only |
-| Local | `<home>/tl-relay.yaml` | Workspace root (`project.root`), Claude config directories (`install`), the shared checkouts (`protected_checkouts`), neutrality patterns, and the `operator_language` that `retro` reads |
+| Local | `<home>/tl-relay.yaml` | Workspace root (`project.root`), Claude config directories (`install`), the shared checkouts (`protected_checkouts`), the commit rules (`commit_guard`), neutrality patterns, and the `operator_language` that `retro` reads |
 
 `<home>` is `$TL_RELAY_HOME`, else the default home `~/.tl-relay`. `sdlc.py`, `install` and `retro` find the home this way. The guardrail hooks take it from `TL_RELAY_HOME` and use no default home. Choose it with `install --home`, which writes `TL_RELAY_HOME` into each user `settings.json`.
 
