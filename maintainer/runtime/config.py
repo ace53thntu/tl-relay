@@ -69,6 +69,31 @@ def load(repo, home):
     return merge(_read(pathlib.Path(repo) / "maintainer" / "tl-relay.yaml"), _read(home_file(home)))
 
 
+COMMIT_GUARD_TEXTS = ("owner", "ticket_prefix", "cherry_pick_prefix")
+COMMIT_GUARD_LISTS = ("other_subjects", "protected_branches", "translations", "local_folders")
+
+
+def commit_guard(cfg):
+    block = cfg.get("commit_guard")
+    if block is None:
+        return None
+    if not isinstance(block, dict):
+        raise ConfigError("commit_guard must be a mapping")
+    for key in block:
+        if key not in COMMIT_GUARD_TEXTS + COMMIT_GUARD_LISTS:
+            raise ConfigError("commit_guard.%s is not a known key" % key)
+    found = {}
+    for key in COMMIT_GUARD_TEXTS:
+        found[key] = "" if block.get(key) is None else block[key]
+        if not isinstance(found[key], str) or key == "owner" and not found[key]:
+            raise ConfigError("commit_guard.%s must be a text" % key)
+    for key in COMMIT_GUARD_LISTS:
+        found[key] = [] if block.get(key) is None else block[key]
+        if not isinstance(found[key], list) or not all(isinstance(item, str) and item for item in found[key]):
+            raise ConfigError("commit_guard.%s must be a list of texts" % key)
+    return found
+
+
 def protected_checkouts(cfg):
     paths = cfg.get("protected_checkouts")
     if paths is None:
