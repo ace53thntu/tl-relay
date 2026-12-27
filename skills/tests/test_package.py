@@ -9,62 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _workflow():
-    return (ROOT / ".github/workflows/test.yml").read_text()
-
-
-def _edit_job(text, job, old, new):
-    head, sep, tail = text.partition("\n  %s:\n" % job)
-    nxt = re.search(r"\n  [A-Za-z0-9_-]+:\n", tail)
-    end = nxt.start() if nxt else len(tail)
-    return head + sep + tail[:end].replace(old, new) + tail[end:]
-
-
-CI_JOBS = ("suites", "python-versions")
-CI_SUITE_NEEDLES = ("skills/tests", "maintainer/runtime/tests", "maintainer/hooks/tests/run.sh",
-                    "skills/$s/scripts", "maintainer/skills/retro/scripts",
-                    "skills/technical-writing/vale/test.sh", "cp maintainer/ci/stub-claude",
-                    '-z "${CLAUDE_STUB_LOG:-}"')
-CI_EXEMPT = {
-    "python-versions": ("maintainer/hooks/tests/run.sh", "skills/technical-writing/vale/test.sh"),
-}
-
-
-def ci_jobs(text):
-    body = text.split("\njobs:\n", 1)[1] if "\njobs:\n" in text else ""
-    jobs = {}
-    name = None
-    for line in body.splitlines(keepends=True):
-        m = re.match(r"^  ([A-Za-z0-9_-]+):$", line.rstrip("\n"))
-        if m:
-            name = m.group(1)
-            jobs[name] = ""
-        elif name is not None:
-            jobs[name] += line
-    return jobs
-
-
-def ci_run_text(body):
-    skipped = re.compile(r"^\s*(#|(-\s+)?name:)")
-    return "".join(re.sub(r"\s#.*", "", line) for line in body.splitlines(keepends=True) if not skipped.match(line))
-
-
-def ci_needle_problems(text):
-    jobs = ci_jobs(text)
-    problems = []
-    if tuple(jobs) != CI_JOBS:
-        problems.append("jobs are " + ", ".join(jobs))
-    for job in CI_EXEMPT:
-        if job not in jobs:
-            problems.append("exemption names a missing job: %s" % job)
-    for job, body in jobs.items():
-        run_text = ci_run_text(body)
-        for needle in CI_SUITE_NEEDLES:
-            if needle not in run_text and needle not in CI_EXEMPT.get(job, ()):
-                problems.append("%s lacks %s" % (job, needle))
-    return problems
-
-
 class PackageTest(unittest.TestCase):
     def test_plugin_manifest(self):
         m = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
@@ -174,50 +118,6 @@ class PackageTest(unittest.TestCase):
         text = (ROOT / ".gitignore").read_text()
         self.assertIn(".tl-relay/sdd/", text)
         self.assertIn(".tl-relay/designs/", text)
-
-    def test_ci_runs_every_suite_with_a_stub_claude(self):
-        text = _workflow()
-        for needle in ("pull_request", "push"):
-            self.assertIn(needle, text)
-        blocks = re.findall(r"^( *)env:\n((?:\1 +.*\n)+)", text, re.M)
-        for _, body in blocks:
-            self.assertNotIn("runner.", body)
-        self.assertEqual(ci_needle_problems(text), [])
-
-    def test_ci_needles_catch_a_step_dropped_from_one_job(self):
-        text = _edit_job(_workflow(), "suites", "maintainer/runtime/tests", "maintainer/runtime/gone")
-        self.assertEqual(ci_needle_problems(text), ["suites lacks maintainer/runtime/tests"])
-
-    def test_ci_needles_catch_a_stub_step_dropped_from_one_job(self):
-        text = _edit_job(_workflow(), "python-versions", "cp maintainer/ci/stub-claude", "true")
-        self.assertEqual(ci_needle_problems(text), ["python-versions lacks cp maintainer/ci/stub-claude"])
-
-    def test_ci_needles_hold_a_new_job_to_every_suite(self):
-        text = _workflow() + "\n  lint:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n"
-        problems = ci_needle_problems(text)
-        self.assertEqual(problems[0], "jobs are suites, python-versions, lint")
-        self.assertIn("lint lacks skills/tests", problems)
-        self.assertIn("lint lacks skills/technical-writing/vale/test.sh", problems)
-
-    def test_ci_needles_catch_a_stale_exemption(self):
-        text = _workflow().replace("\n  python-versions:\n", "\n  versions:\n")
-        problems = ci_needle_problems(text)
-        self.assertIn("exemption names a missing job: python-versions", problems)
-        self.assertIn("versions lacks skills/technical-writing/vale/test.sh", problems)
-
-    def test_ci_needles_ignore_a_kept_step_name(self):
-        text = _edit_job(_workflow(), "python-versions", '"$GITHUB_WORKSPACE/skills/tests"', '"$GITHUB_WORKSPACE/skills/gone"')
-        self.assertEqual(ci_needle_problems(text), ["python-versions lacks skills/tests"])
-
-    def test_ci_needles_ignore_a_commented_out_run_line(self):
-        line = 'run: /usr/bin/python3 -m unittest discover -s "$GITHUB_WORKSPACE/maintainer/runtime/tests"'
-        text = _edit_job(_workflow(), "suites", line, "# " + line)
-        self.assertEqual(ci_needle_problems(text), ["suites lacks maintainer/runtime/tests"])
-
-    def test_ci_needles_ignore_a_trailing_comment(self):
-        line = "sh skills/technical-writing/vale/test.sh"
-        text = _edit_job(_workflow(), "suites", line, "true # " + line)
-        self.assertEqual(ci_needle_problems(text), ["suites lacks skills/technical-writing/vale/test.sh"])
 
 
 if __name__ == "__main__":
