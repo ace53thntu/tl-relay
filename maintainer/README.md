@@ -235,9 +235,21 @@ The hook reads the list for each risky command, so a new path needs no `install`
 
 - The hook follows `cd`, `git -C`, variables and the `.sh` files that the command sources. A worktree has its own top folder, so the hook leaves it alone.
 - When the folder is not clear, the hook denies the command if it names a listed checkout or the session stands in one. A path counts in any spelling: absolute, relative, with `~` or a variable, through a symlink, or as a pattern such as `*/`. A `cd` to a folder that does not exist is not clear either. The reason asks for an absolute path or a simpler command. A `git checkout` of a word that the hook cannot read counts as a checkout of files.
-- When the list cannot be read, the hook denies the commands of the second column in every repository and names the error.
-- The hook reads the command text only. It does not follow a script that runs as its own program, `eval`, `bash -c`, `bash <<E`, `find -exec`, a command inside `trap`, or an alias. A shell function that hands `"$@"` to `git` also passes, and so does one written as `function name {`.
-- The hook misses `git -c rebase.autoStash=true` and the same setting in a Git config, a lone `--git-dir` and `time -p git`. It reads a sourced script only when the command itself holds `git` and a word such as `stash` or `commit`.
+- When the list cannot be read, the hook denies the commands of the second column in every repository and names the error. A command that cannot be parsed, and a `git checkout` of one word in an unclear folder, still run then.
+
+Limits. The hook reads the command text once, from top to bottom, and does not run it:
+
+- **Not followed:** a script that runs as its own program, `eval`, `bash -c`, `bash <<E`, `find -exec`, a command inside `trap`, an alias, `$(…)` in the body of a heredoc, and a runner other than `env`, `exec`, `nice`, `nohup`, `sudo`, `timeout` and `xargs`. `env -C` is ignored.
+- **Branches and functions:** both sides of an `if` count as run, in text order. The body of a function counts where it is written, not where it is called. A function that hands `"$@"` to `git` passes, and so does one written as `function name {`.
+- **Variables:** a Git action in a variable, such as `git $A`, and a Git command in an array pass.
+- **Sourced scripts:** the hook reads one only when the command itself holds `git` and a word such as `stash` or `commit`.
+- **Folders:** a loop over the output of a command, such as `ls <parent> | while read -r d`, passes when the text names no listed checkout. A `cd` that fails is noticed only when the session stands in a listed checkout, and not when the command also holds a word such as `mkdir`, `cp` or `init`.
+- **Other Git commands:** `rm -f`, `merge --abort`, `rebase --abort`, `checkout -m`, `switch -m`, `checkout-index -f` and `read-tree --reset -u` are allowed, and so are shortened options such as `reset --har`. `git -c rebase.autoStash=true` and the same setting in a Git config pass, as do a lone `--git-dir` and `time -p git`.
+- **Stashes:** all worktrees of a repository share one stash list. `git stash pop`, `drop` and `clear` in a worktree can take a stash that was made in the listed checkout.
+- **Quoting:** `$'it\'s'` is read wrongly, so a command with it can pass or be denied without cause.
+- **Time:** when Git takes over 5 seconds to answer, the command runs.
+
+Each entry of the list must be the top folder of the checkout, spelled as `git rev-parse --show-toplevel` prints it. Another entry protects nothing, and the hook does not report it.
 
 ## Configuration
 
