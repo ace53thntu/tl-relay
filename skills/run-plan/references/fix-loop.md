@@ -1,10 +1,11 @@
-Read this when a run-plan task review opens the fix loop. Open it again before every round.
+Read this when a run-plan task review or a failed red check opens the fix loop. Open it again before every round.
 
 | The loop opens on | Notes |
 |---|---|
 | A `scope` finding | Any severity |
 | A Critical or Important finding | Unless flagged `pre-existing` |
 | A "Cannot verify from diff" item | Once you confirm it as a real gap |
+| A red check that exits 1 | As a check round, see below |
 
 ## Cap
 
@@ -25,6 +26,29 @@ The cap above applies to an OpenCode task only after its `fallback to sonnet` li
 The escalation follows the escalation rule in `route-subagents`: Sonnet has failed the same task twice, so the task moves up.
 
 A batch from `batching.md` runs one fix loop for all its tasks. Its rounds, cap and escalation count once for the batch. Any fresh fixer, escalated or not, takes the whole batch, with every brief and the first task's report file. The batch counts as the one task that `route-subagents` escalates. `batching.md` limits which tasks join a batch at dispatch, not the fixer's model.
+
+## Check round
+
+A red check that exits 1 opens a check round before any review. Check rounds and fix rounds share the two rounds of the cap: `<R>` is 1 for the first round of either kind and 2 for the second. The fixer of the "Cap" table takes it. A second failed check counts as NOT ADDRESSED, so round 2 goes to the Opus fixer.
+
+1. Weigh each named test and reason, as for a review finding. Dismiss a wrong one with a `Ruling:` line. An example is an `unproven` test whose name comes from the new code, such as a case built from a value the code adds. When nothing stands, go on to the review package.
+2. Send the reasons and tests that stand, with the row of each reason from this table, and the red check command from Step 1:
+
+   | Reason | The fixer |
+   |---|---|
+   | `unproven` | Removes the code that this task added for the named tests, together with those tests, and commits. Code from before `BASE` stays. Then commits a new red mark, runs the red check command, writes the code and commits it apart |
+   | `no_mark`, `no_red` | Restores each file in `source_files` and each test file the task changed to its content at `BASE`, deletes the files the task created, and commits. Then goes on as for `unproven`, from the new red mark |
+   | `not_green` | Fixes the code and leaves the test alone |
+
+3. The message names the round and asks for a `## Check round <R>` heading. It says to keep the branch history: no reset, and no amend of a commit made before this round.
+4. When the fixer replies, write the check round line, then run `task` again on the whole `BASE..HEAD`, per Step 2 of `SKILL.md`.
+5. On a pass, the first `review-change` covers `BASE..HEAD`. When a check round follows a review, the next review starts at the head the last review saw.
+6. When round 1 was a check round, the round 2 marker of "Procedure" step 3 takes `<b7>` from the `check round 1/2` line.
+7. When the check still fails and both rounds are used, the task is at the cap. Its open findings are the reasons.
+
+After each fix round of the "Procedure" below, run `task` again on the whole `BASE..HEAD`, before step 9 packages the diff. A fix that adds a test commits the test apart from the code.
+
+A check round uses an OpenCode attempt's one fix round, so its first review is also its closing review. A check that fails again fails the attempt.
 
 ## Procedure
 
@@ -85,6 +109,12 @@ After each fix round R, write:
 
 ```
 Task <N>: fix round <R>/2 (<X> addressed, <Y> open — <finding one-liners>; commits <a7>..<b7>)
+```
+
+After each check round R, write this line and no `fix round` line. `<a7>` is the head that the failed run judged:
+
+```
+Task <N>: check round <R>/2 (<reasons>; commits <a7>..<b7>)
 ```
 
 When the cap is reached, write:

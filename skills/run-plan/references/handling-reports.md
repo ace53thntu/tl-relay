@@ -1,13 +1,13 @@
 Read this when a run-plan implementer reports DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED.
 
 1. Find the status in the reply.
-2. NEEDS_CONTEXT: give the implementer the missing context and re-dispatch.
+2. NEEDS_CONTEXT: give the implementer the missing context and re-dispatch. When it found no behaviour to test, decide between two answers, then resume it. Either write `Ruling: Task <N> exempt from test-first: <reason> — <why> — <cost>`, and pass that reason to `--exempt` later. Or name the behaviour to test.
 3. DONE_WITH_CONCERNS: read every concern before anything else, then sort each one.
 
    | Concern | Do |
    |---|---|
    | Correctness or scope | Settle it first, in every lane: resume the implementer, or rule on it in the ledger. Then continue as for an observation. |
-   | Observation only, such as "this file is getting large" | Note it. Then send the task to review, or to completion in the design-doc lane. |
+   | Observation only, such as "this file is getting large" | Note it. Then run the red check and send the task to review, or to completion in the design-doc lane. |
 
 4. BLOCKED: diagnose the blocker and match it to one row.
 
@@ -20,9 +20,9 @@ Read this when a run-plan implementer reports DONE_WITH_CONCERNS, NEEDS_CONTEXT 
 
 ## OpenCode tasks
 
-Write `Task <N>: opencode attempt <k> started (BASE <sha>)` before each attempt (k = 1, 2). Log the attempt's fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Each attempt has one task review, at most one fix round and one closing review. A capped rerun under [cannot-verify.md](cannot-verify.md) replaces its review and adds none. An OpenCode failure is `BLOCKED`, a `NEEDS_CONTEXT` the plan cannot answer, exit 4, or any open finding after the closing review (NOT ADDRESSED or new), which fails the attempt. Each writes `Task <N>: opencode attempt <k> failed — <reason>`.
+Write `Task <N>: opencode attempt <k> started (BASE <sha>)` before each attempt (k = 1, 2). Log the attempt's fix round as `Task <N>: opencode attempt <k> fix round (<X> addressed, <Y> open — <finding one-liners>)`. Each attempt has one task review, at most one fix round and one closing review. A capped rerun under [cannot-verify.md](cannot-verify.md) replaces its review and adds none. An OpenCode failure is `BLOCKED`, a `NEEDS_CONTEXT` that neither the plan nor your ruling on test-first can answer, a red check that fails again after the attempt's one fix or check round, exit 4, or any open finding after the closing review (NOT ADDRESSED or new), which fails the attempt. Each writes `Task <N>: opencode attempt <k> failed — <reason>`.
 
-- A `NEEDS_CONTEXT` the plan answers resumes the session. It is no failure. The resume command, and the fix-round command, is:
+- A `NEEDS_CONTEXT` that the plan or your ruling on test-first answers resumes the session. It is no failure. The resume command, and the fix-round command, is:
 
   ```
   python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree <worktree> --task <N> --brief <brief> --report <report> --model <model> --allow-repo … --affects … --session <id> --message-file <file>

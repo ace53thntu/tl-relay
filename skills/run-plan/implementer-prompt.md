@@ -29,17 +29,37 @@ Agent call, subagent_type general-purpose:
 
     ## Sequence
 
-    1. Build exactly what the task specifies.
-    2. Write the tests. Use TDD when the task asks for it.
-    3. Confirm the change works.
-    4. Commit.
-    5. Review your own diff.
-    6. Report back.
+    Build exactly what the task specifies. First find the kind of task:
+
+    | The task | Do |
+    |---|---|
+    | The brief says `**Test-first:** exempt`, or the context says the controller ruled it exempt | Run the existing tests, change the code, run them again, commit |
+    | It changes only configuration, documentation or tests | Make the change, prove it, commit |
+    | It changes source code and no behaviour, and neither text exempts it | With a red check command in the context, reply NEEDS_CONTEXT before any edit: no test can fail first. Without one, work as for an exempt task |
+    | Any other | Follow the steps below |
+
+    1. Write the test. A new source file joins it only as a stub, whose return value no new test expects. Leave each existing source file as it is, types included. Reach a new function or field there through a cast, and assert first that a new function exists.
+    2. Run the test. It must fail on that assertion, not on an import or a thrown error.
+    3. Commit the test and the stub alone. This commit is the red mark.
+    4. Run the red check command, when the context gives one. Act on the table below.
+    5. Write the code, and run the test until it passes.
+    6. Commit the code apart from any test.
+    7. Go back to step 1 for behaviour that no test covers yet. Then review your own diff and report.
+
+    | The red check prints | Do |
+    |---|---|
+    | `red` | Go on to step 5. A test under `skipped` is not red yet |
+    | `born_green` | The behaviour exists already. Write no code for it |
+    | `not_red` | Repair the test, or the stub of a new file. Amend the red mark with `git commit --amend` and run the command again. Write no code before it prints `red` or `born_green`. A second commit that edits the stub is no red mark |
+    | `unchecked` | Go on, and say so in the report |
+    | `error`, or no JSON | Run it once more. Then go on, and report it |
+
+    Give the red check command a timeout of 600 seconds. After a red mark, keep the name of each test in it.
 
     | Moment | Tests to run |
     |---|---|
     | After each edit | The one focused test for that change |
-    | Just before the commit | The full suite, once |
+    | Before the last commit | The full suite, once. Skip it when the context says that CI runs it |
 
     ## Work alone
 
@@ -118,7 +138,7 @@ Agent call, subagent_type general-purpose:
 
     Testing
     - [ ] Tests check real behaviour, not the behaviour of mocks.
-    - [ ] TDD was followed where the task required it.
+    - [ ] Each new test failed on its assertion before its code existed, or the task is exempt.
     - [ ] The tests cover the change thoroughly.
     - [ ] Test output is pristine: no stray warnings, no noise.
 
@@ -132,15 +152,16 @@ Agent call, subagent_type general-purpose:
     |---|---|
     | Work | What you built, or what you attempted if blocked |
     | Tests | What you tested and the results |
-    | TDD Evidence | Only when TDD was required; see below |
+    | TDD Evidence | See below |
     | Files | Every file changed |
     | Self-review | What the self-review found, if anything |
     | Concerns | Open issues or doubts |
 
-    **TDD Evidence** has two halves. RED: the command, the relevant
-    failing output captured before the implementation, and why that
-    failure was the expected one. GREEN: the command, and the relevant
-    passing output captured after.
+    **TDD Evidence** holds one line per red mark: its short SHA, the
+    assertion that failed and the red check's result, when one ran. Add
+    one line per born-green test that names the existing behaviour it
+    covers. End with the test command and its passing output. An exempt
+    task writes `exempt` and the reason.
 
     End the report file with a line of its own: `**Status:** <token>`, the token your reply gives. Only a later fix report follows it.
 
@@ -168,7 +189,8 @@ Agent call, subagent_type general-purpose:
 
     Outside the design-doc lane, the controller's task review can find
     issues. The controller then resumes you with them:
-    1. Fix each finding.
+    1. Fix each finding. A fix that adds a test commits the test first,
+       as a red mark, and the code apart.
     2. Re-run the tests covering the amended code.
     3. Append a fix report to the report file. It starts with a
        `## Fix round <R>` heading, with the round number the controller
@@ -176,6 +198,10 @@ Agent call, subagent_type general-purpose:
        the covering tests you ran, the command and its output. It ends
        with a `**Status:** <token>` line, the token your fix reply gives.
     4. Reply under the short status contract above, unchanged.
+
+    A failed red check comes back the same way, before any review. Follow
+    the message, keep the branch history, and head that report
+    `## Check round <R>`.
 
     Your fix report is the test evidence; no reviewer re-runs the tests.
 ```

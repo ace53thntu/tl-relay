@@ -21,7 +21,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 1. An irreversible or destructive operation.
 2. A security-sensitive action.
 3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first.
-4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
+4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones, or the red check still fails with both rounds used. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
 5. A plan so broken that each possible next step is a guess.
 6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).
 7. A resumed fix round or final review whose state neither the ledger nor git settles.
@@ -99,7 +99,7 @@ digraph run_plan {
     asks [label="Questions from the implementer?" shape=diamond];
     answer [label="Reply in full,\nadd missing context" shape=box];
     build [label="Subagent codes, tests, commits,\nre-reads its diff" shape=box];
-    round1 [label="Package the diff;\nreview-change, round 1" shape=box];
+    round1 [label="Red check, then package the diff;\nreview-change, round 1" shape=box];
     open [label="Nothing open,\npre-existing aside?" shape=diamond];
     fix [label="Fix loop: open\nreferences/fix-loop.md every round" shape=box];
     done [label="Write the completion line,\ntick the todo" shape=box];
@@ -139,7 +139,8 @@ Invoke every script this page names by absolute path, from the working tree runn
 7. **Spec.** A Spec named by the plan outranks the plan, and plan-internal conflicts resolve in its favour. Read it.
 8. **No spec.** Write a ledger note that none was reachable. Rulings made without a spec count as provisional.
 9. **Plan gate.** When the ledger header holds `Plan gate passed by caller: <path>`, skip the gate. Record `Ruling: plan gate skipped — caller gate record <path> — <cost>` unless the ledger already holds it. When the header holds `Own plan gate: ran`, skip the gate; it already ran. Otherwise run the gate the routing section prescribes, then write `Own plan gate: ran` in the ledger header. Whoever revises a plan after its gate removes `Own plan gate: ran` before resume.
-10. **Conflict scan.** Work through every step of [references/preflight.md](references/preflight.md). The ledger gets the scan's table and every ruling you make on it. Dispatch Task 1 only once steps 9 and 10 are done.
+10. **Conflict scan.** Work through every step of [references/preflight.md](references/preflight.md). The ledger gets the scan's table and every ruling you make on it. Dispatch Task 1 only once steps 9 to 11 are done.
+11. **Red check.** Look up the repository in `red_check` of the workspace config, by the last segment of its `origin` URL without `.git`, per [config.md](../using-tl-relay/config.md#red-check). Write its entry as JSON to `<workspace>/red-check.json`. Without an entry, write `Red check: none for <repo>` to the ledger. Each red check step below then drops out.
 
 ### Ledger and workspace
 
@@ -191,6 +192,7 @@ Every later turn re-reads them. Pass artifacts as files instead.
 3. Interfaces and decisions settled by earlier tasks, which the brief predates.
 4. How you resolved any ambiguity you saw in the brief.
 5. Where to write the report, and the report contract.
+6. Whether CI runs the full suite for this change, from the CI config. Then the red check command with this task's `BASE`, `python3 <abs>/scripts/red_check.py mark --worktree <worktree> --base <BASE> --profile <workspace>/red-check.json`, or the sentence "This repository has no red check". Name a ruling that exempts the task.
 
 Carry a pointer to the ledger entry when an earlier task deferred a finding near this one.
 The report file gets everything. The reply to you carries only the status, commits, one test line and concerns.
@@ -203,7 +205,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 - Before each attempt (k = 1, 2), write `Task <N>: opencode attempt <k> started (BASE <sha>)` to the ledger, with the `BASE` captured above.
 - Run it through Bash with `run_in_background: true`, then wait for the exit notification.
-- The context file holds what items 1, 3 and 4 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. In the run dir, the read rules allow only the brief and the report, and the edit rules allow only the report. The script inlines the context file into the prompt.
+- The context file holds what items 1, 3, 4 and 6 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. In the run dir, the read rules allow only the brief and the report, and the edit rules allow only the report. The script inlines the context file into the prompt.
 - Pass absolute `--worktree` and `--run-dir` paths and a plain `--task` number.
 - Without the `implementers.opencode` config key, every task goes to Sonnet.
 
@@ -218,7 +220,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 | Implementer returns | You do |
 |---|---|
-| DONE | In the design-doc lane, skip to Step 5 — Complete the task. Otherwise run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE BASE HEAD` and give `review-change` the unique path it prints. |
+| DONE | In the design-doc lane, skip to Step 5 — Complete the task. Otherwise run the red check below. Then run `bash scripts/review-package -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE BASE HEAD` and give `review-change` the unique path it prints. |
 | DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED | Follow [references/handling-reports.md](references/handling-reports.md), on every occurrence |
 | OpenCode exit 0 | Read the printed reply like a subagent reply, then follow the rows above |
 | OpenCode exit 2 | A plan or usage defect (relative path, empty task, glob characters in a path). A run before an attempt started (attempt 1's first run: no `--session`, k=1) ran nothing. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup. Then dispatch Sonnet. A run after an attempt started carries `--session` or is k=2. That covers a fix round, a NEEDS_CONTEXT resume and attempt 2. Its exit 2 is an attempt failure. Follow the failure and fallback rules in handling-reports.md, reset included |
@@ -231,6 +233,31 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 The `BASE` in that command is the commit captured before dispatch.
 `HEAD~1` would not do: on a task with three commits, review would see only the last one.
+
+**Red check.** With a `<workspace>/red-check.json`, and outside the design-doc lane, run this after each DONE or DONE_WITH_CONCERNS, before any review package:
+
+```
+python3 <abs>/scripts/red_check.py task --worktree <worktree> --base <BASE> --profile <workspace>/red-check.json [--exempt '<reason>']
+```
+
+- It judges every commit from the task's own `BASE` to `HEAD`. Give the call a timeout of 600 seconds.
+- `--exempt` carries the reason of the plan's `**Test-first:** exempt` line or of your own `Ruling:` line. An implementer's claim never sets it.
+- Write one ledger line per run, in one of these forms:
+
+  ```
+  Task <N>: red check proven at <head7> (<n> red, <m> born green)
+  Task <N>: red check unchecked at <head7> (<n> red, <m> born green)
+  Task <N>: red check failed: <reasons> at <head7> (<n> red, <m> born green)
+  Task <N>: red check exempt at <head7> — <reason>
+  Task <N>: red check error at <head7> — <message>
+  ```
+
+| Exit | Do |
+|---|---|
+| 0 | Go on to the review package |
+| 1 | Send no review package. Open a check round, per [references/fix-loop.md](references/fix-loop.md) |
+| 2, or no JSON | Repair the profile or the environment, then run the command again. After a second exit 2, follow the row for exit 3 |
+| 3 | Go on to the review package. Tell the reviewer that nothing proved the red step |
 
 ### Step 3 — Task review
 
@@ -259,6 +286,7 @@ All rounds pass `BASE` too, as round 1's base, and `review-change` judges `pre-e
 | Success criteria | The task's success criteria |
 | Global constraints | Those binding this task |
 | Prior findings | Every finding already reported |
+| Red check | The `born_green`, `changed_test_lines` and `not_run` lists of the last run, or the exemption with its reason, or "nothing proved the red step". With any of these, the table below too |
 | Spec and plan | One-task plan only: the path of the spec the plan names, marked binding, and the plan path. With no reachable spec, the plan path alone |
 
 The reviewer reads the global-constraints block most closely.
@@ -266,6 +294,15 @@ You fill that block from the plan's Global Constraints or the spec. Each binding
 Cover exact values and formats. Cover stated relationships between components too, such as "same layout as X" or "matches Y".
 
 Two things become `scope` findings in `review-change`: a change nobody requested, and a requirement nothing implements. In a one-task plan, also tell the reviewer: a spec requirement nothing implements is a `scope` finding.
+
+Copy this table into the review input when the red check row holds something. An entry blocks nothing alone:
+
+| Entry | Raise a finding when |
+|---|---|
+| Born-green test | It covers behaviour that the task adds, and no red test covers that behaviour. The code came first |
+| Removed or changed test line | The edit weakens an assertion. An import or a cast that changed once the function existed is no finding, and neither is a test that a check round deleted and wrote again |
+| Test file that did not run | The report gives no result for it |
+| Exemption | The diff changes behaviour that a caller or a user can observe |
 
 | Don't write into the reviewer prompt | Because |
 |---|---|
@@ -283,6 +320,7 @@ The loop opens on any of these:
 - a `scope` finding
 - a Critical or Important finding without the `pre-existing` flag
 - a "cannot verify" item that you confirmed as a real gap
+- a red check that exits 1, before any review
 
 The round cap, the stop at the cap and the per-round ledger line all live in [references/fix-loop.md](references/fix-loop.md).
 Compaction can wipe them from memory at any point. Open that file before each round, later rounds included, and follow it.
