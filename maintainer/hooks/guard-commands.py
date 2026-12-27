@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -24,10 +25,13 @@ NO_RUN = {"--version", "-v", "--help", "-h", "--listTests", "--showConfig", "--c
 WORKERS = re.compile(r"--(?:maxWorkers|max-workers|maxThreads|maxForks|poolOptions\.\w+\.max(?:Threads|Forks))[= ](\S+)")
 JEST_WORKERS = re.compile(r"-w[= ]?(\S+)")
 ONE_WORKER = re.compile(r"--runInBand|--no-file-parallelism|--fileParallelism[= ]false|--poolOptions\.\w+\.single(?:Thread|Fork)(?:=true)?")
-KNOWN = re.compile(r"\b(?:yarn|npm|npx|pnpm|vitest|jest|gh|worktree)\b")
+KNOWN = re.compile(r"\b(?:yarn|npm|npx|pnpm|vitest|jest|gh|worktree|docker|docker-compose|push)\b")
 SHOWN = 8
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
 UNKNOWN = "?"
+DOCKER_VALUES = {"-H", "--host", "-c", "--context", "--config", "-l", "--log-level"}
+COMPOSE_VALUES = {"-p", "--project-name", "-f", "--file", "--profile", "--env-file", "--project-directory", "--parallel", "--ansi", "--progress"}
+BRANCH_API = re.compile(r"/?repos/([^/]+)/([^/]+)/git/refs/heads/(.+)")
 GH_LOCAL = {"auth", "version", "help", "completion", "config", "alias", "extension"}
 GH_OWNER = re.compile(r"(?:https?://)?(?:api\.)?github\.com[/:](?:repos/)?([\w.-]+)/|/?(?:repos|orgs)/([\w.-]+)(?:/|$)|(?:org|user):([\w.-]+)$")
 
@@ -133,6 +137,41 @@ def gh_owner(cwd, args):
     return origin(cwd)[0] if cwd and os.path.isdir(cwd) else ""
 
 
+def folder_of(call):
+    folder = call.cwd or ""
+    for flag, value in zip(call.options, call.options[1:]):
+        if flag == "-C":
+            folder = os.path.join(folder, value)
+    return folder
+
+
+def open_pulls(owner, repo, branch, account):
+    """Return the numbers of the open pull requests of a branch, or None when GitHub does not answer."""
+    def gh(*args, **extra):
+        return subprocess.run(["gh", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=True,
+                              env={**os.environ, **extra}).stdout.strip()
+    try:
+        token = gh("auth", "token", "-u", account)
+        path = "repos/%s/%s/pulls?head=%s" % (owner, repo, urllib.parse.quote("%s:%s" % (owner, branch), safe=":"))
+        return gh("api", path, "--jq", ".[].number", GH_TOKEN=token).split()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def deletes_volumes(args):
+    """Tell whether the arguments of docker delete named or anonymous volumes for good."""
+    args = split_options(args, DOCKER_VALUES)[1]
+    action, rest = args[:1], args[1:]
+    if "--help" in rest:
+        return False
+    if action == ["volume"]:
+        return rest[:1] in (["rm"], ["remove"], ["prune"])
+    if action == ["compose"]:
+        rest = split_options(rest, COMPOSE_VALUES)[1]
+        return rest[:1] == ["down"] and bool({"-v", "--volumes"} & set(rest))
+    return action == ["system"] and rest[:1] == ["prune"] and "--volumes" in rest
+
+
 def workers_in(name, args):
     pairs = args + [" ".join(pair) for pair in zip(args, args[1:])]
     if any(ONE_WORKER.fullmatch(arg) or name == "jest" and arg == "-i" for arg in pairs):
@@ -148,18 +187,20 @@ class Checker:
 
     def read(self, text, cwd, nice=0, seen=()):
         commands, calls = commands_in(text, cwd)
+        self.gated = any("MERGED" in word for _, words, _ in commands if words[0] not in ("echo", "printf") for word in words)
         for folder, words, token in commands:
             self.token = token
             self.command(folder, words, nice, seen)
         for call in calls:
             if self.rules["worktree_root"] and call.args[:2] == ("worktree", "add"):
                 self.worktree(call)
+            elif call.args[:2] == ("worktree", "remove"):
+                self.worktree_removal(call)
+            elif call.args[:1] == ("push",):
+                self.push(call)
 
     def worktree(self, call):
-        words, target, folder = call.args[2:], "", call.cwd or ""
-        for flag, value in zip(call.options, call.options[1:]):
-            if flag == "-C":
-                folder = os.path.join(folder, value)
+        words, target, folder = call.args[2:], "", folder_of(call)
         while words and not target:
             words = split_options(words, {"-b", "-B", "--reason"})[1]
             target, words = (words[0], words[1:]) if words else ("", [])
@@ -169,6 +210,37 @@ class Checker:
         root = os.path.realpath(self.rules["worktree_root"])
         if not os.path.realpath(path).startswith(root + os.sep):
             self.denied.append("a worktree goes below %s/, and not to %s" % (self.rules["worktree_root"], target))
+
+    def worktree_removal(self, call):
+        if {"-f", "--force", "-ff"} & set(call.args[2:]):
+            self.denied.append("`git worktree remove --force` deletes uncommitted work. Run it without --force, and report a worktree "
+                               "that Git refuses to remove")
+        folder = folder_of(call)
+        repo = origin(folder)[1] if self.rules["keep_worktrees"] and os.path.isdir(folder) else ""
+        if repo and repo in self.rules["keep_worktrees"]:
+            self.denied.append("the worktrees of %s stay, also after a merge" % repo)
+
+    def push(self, call):
+        words = call.args[1:]
+        names = [word for word in words if not word.startswith("-")][1:]
+        if not {"-d", "--delete"} & set(words):
+            names = [name[1:] for name in names if name.startswith(":")]
+        folder = folder_of(call)
+        if names and os.path.isdir(folder):
+            owner, repo = origin(folder)
+            for name in names:
+                self.branch_deletion(owner, repo, name)
+
+    def branch_deletion(self, owner, repo, branch):
+        account, branch = self.rules["accounts"].get(owner), re.sub(r"^refs/heads/", "", branch)
+        if self.gated or not account or not branch or shell_git.unknown(repo + branch):
+            return
+        pulls = open_pulls(owner, repo, branch, account)
+        if pulls is None:
+            self.asked.append("GitHub did not say whether the branch %s of %s still has an open pull request" % (branch, repo))
+        elif pulls:
+            self.denied.append("the branch %s of %s still has the open pull request #%s, and a delete closes it. Delete it only after a "
+                               "test of the state, as in `[ \"$STATE\" = MERGED ] && git push origin --delete %s`" % (branch, repo, ", #".join(pulls), branch))
 
     def github(self, cwd, args):
         accounts = self.rules["accounts"]
@@ -206,6 +278,13 @@ class Checker:
                 words = self.package_command(name, cwd, words, nice, seen)
             elif name == "gh":
                 self.github(cwd, words[1:])
+                paths = [match for match in map(BRANCH_API.fullmatch, words) if match]
+                if paths and re.search(r"(?:-X|--method)[= ]?DELETE\b", " ".join(words), re.IGNORECASE):
+                    self.branch_deletion(*paths[0].groups())
+                return
+            elif name in ("docker", "docker-compose"):
+                if deletes_volumes(["compose"] * (name != "docker") + words[1:]):
+                    self.asked.append("`%s` deletes Docker volumes, and nothing can restore them" % " ".join(words))
                 return
             else:
                 self.program(re.sub(r"\.[cm]?js$", "", name), words, nice, cwd)

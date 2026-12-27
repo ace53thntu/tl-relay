@@ -17,6 +17,13 @@ SCRIPTS = {"test": "vitest run", "test:cov": "yarn check && jest --coverage", "c
            "lint:fix": "eslint . --fix", "format": "prettier --write .", "format:ts": "prettier --write ."}
 ENV = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 PATCH = "mcp__postman__patchCollection"
+GH = """#!/bin/sh
+case "$1 $2" in
+  "auth token") echo "token-of-$4" ;;
+  "api "*open*) [ "$GH_TOKEN" = token-of-work-user ] && echo 5 ;;
+  "api "*down*) echo "no network" >&2; exit 1 ;;
+esac
+"""
 
 
 class GuardCase(unittest.TestCase):
@@ -33,13 +40,18 @@ class GuardCase(unittest.TestCase):
         os.mkdir(self.home)
         pathlib.Path(self.home, "tl-relay.yaml").write_text(self.config, encoding="utf-8")
         pathlib.Path(self.repo, "package.json").write_text(json.dumps({"scripts": SCRIPTS}), encoding="utf-8")
+        tools = pathlib.Path(self.root, "bin")
+        tools.mkdir()
+        (tools / "gh").write_text(GH, encoding="utf-8")
+        (tools / "gh").chmod(0o755)
+        self.env = {**ENV, "TL_RELAY_HOME": self.home, "PATH": "%s:%s" % (tools, ENV["PATH"])}
         for args in (["init", "-q"], ["remote", "add", "origin", self.remote]):
             subprocess.run(["git", *args], cwd=self.repo, check=True, env=ENV)
 
     def hook(self, tool_input, tool="Bash", cwd=None, **extra):
         payload = {"tool_name": tool, "cwd": cwd or self.repo, "tool_input": tool_input, **extra}
         result = subprocess.run(["/usr/bin/python3", str(HOOK)], input=json.dumps(payload), capture_output=True, text=True,
-                                env={**ENV, "TL_RELAY_HOME": self.home})
+                                env=self.env)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         if not result.stdout:
             return "allow", ""
@@ -220,6 +232,82 @@ class Worktrees(GuardCase):
 
     def test_allows_an_unknown_target_and_other_actions(self):
         self.check("allow", "git worktree add $TARGET_NOBODY_SETS/a", "git worktree list", "git worktree remove a", "echo git worktree add a")
+
+
+class ForcedWorktreeRemoval(GuardCase):
+    def test_denies_a_forced_removal(self):
+        self.check("deny", "git worktree remove --force a", "git -C . worktree remove a -f && git branch -D a",
+                   "for w in a b; do git worktree remove --force $w; done")
+        self.assertIn("--force", self.hook({"command": "git worktree remove -f a"})[1])
+
+    def test_allows_a_plain_removal_and_other_forced_actions(self):
+        self.check("allow", "git worktree remove a", "git worktree add --force a", "git worktree prune",
+                   "echo git worktree remove --force a")
+
+
+class KeptWorktrees(GuardCase):
+    config = CONFIG + "  keep_worktrees: [acme-app]\n"
+
+    def test_denies_a_removal_in_a_listed_repository(self):
+        self.assertIn("acme-app stay", self.hook({"command": "git worktree remove ../a"})[1])
+        self.assertIn("acme-app stay", self.hook({"command": "git -C repo worktree remove /srv/a"}, cwd=self.root)[1])
+
+    def test_allows_other_actions(self):
+        self.check("allow", "git worktree add a", "git worktree list")
+
+
+class OtherKeptWorktrees(GuardCase):
+    config = CONFIG + "  keep_worktrees: [acme-web]\n"
+
+    def test_allows_a_removal(self):
+        self.check("allow", "git worktree remove ../a")
+
+
+class DockerVolumes(GuardCase):
+    DELETES = ("docker volume rm a", "docker volume prune -f", "docker --context x volume remove a",
+               "docker system prune -af --volumes", "docker compose -p x -f a.yml down -v",
+               "cd . && nice docker-compose down --volumes --remove-orphans")
+
+    def test_asks_in_the_main_session(self):
+        self.check("ask", *self.DELETES)
+
+    def test_denies_in_a_subagent(self):
+        self.check("deny", *self.DELETES, agent_id="a1")
+
+    def test_allows_commands_that_keep_volumes(self):
+        self.check("allow", "docker volume ls", "docker compose down", "docker system prune -f", "docker rm -f -v a",
+                   "docker run -v a:/b c", "docker compose -f down up -v", "docker volume rm --help", "echo docker volume rm a")
+
+
+class BranchDeletion(GuardCase):
+    config = CONFIG + "  accounts:\n    acme-org: work-user\n"
+    API = "GH_TOKEN=$(gh auth token -u work-user) gh api %s repos/acme-org/acme-app/git/refs/heads/%s"
+
+    def test_denies_the_branch_of_an_open_pull_request(self):
+        self.check("deny", "git push origin --delete open-a", "git push -q -d origin open-a",
+                   "git push origin :refs/heads/open-a", self.API % ("-X DELETE", "open-a"), self.API % ("--method=DELETE", "open-a"))
+        self.check("deny", "B=open-a; git -C repo push origin --delete done $B", "cd repo && git push origin --delete open-a",
+                   cwd=self.root)
+        self.assertIn("#5", self.hook({"command": "git push origin --delete open-a"})[1])
+
+    def test_allows_other_branches_and_pushes(self):
+        self.check("allow", "git push origin --delete done", "git push origin open-a", "git push -u origin HEAD:open-a", "git push",
+                   "git push origin --delete $NOBODY_SETS", self.API % ("", "open-a"), self.API % ("-X DELETE", "done"))
+
+    def test_allows_a_command_that_tests_for_the_merge(self):
+        self.check("allow", '[ "$S" = MERGED ] && git push origin --delete open-a',
+                   'case "$S" in MERGED*) git push origin --delete open-a;; esac',
+                   "echo $S | grep -q MERGED && git push origin --delete open-a")
+        self.check("deny", "echo MERGED; git push origin --delete open-a",
+                   self.API.split(" gh ")[0] + " gh pr merge 5 --squash; git push origin --delete open-a")
+
+    def test_asks_when_github_does_not_answer(self):
+        self.check("ask", "git push origin --delete down-a")
+        self.check("deny", "git push origin --delete down-a", agent_id="a1")
+
+    def test_allows_an_owner_without_an_account(self):
+        subprocess.run(["git", "remote", "set-url", "origin", "git@github.com:other/tool.git"], cwd=self.repo, check=True, env=ENV)
+        self.check("allow", "git push origin --delete open-a")
 
 
 class LintBefore(GuardCase):

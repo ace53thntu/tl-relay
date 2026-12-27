@@ -300,11 +300,12 @@ command_guard:
   accounts:
     acme-org: work-user
   worktree_root: ~/worktrees
+  keep_worktrees: [acme-tool]
   lint_before:
     acme-cli conf push: /path/to/lint.py
 ```
 
-The hook reads the values for each command, so a change needs no `install`. Without the block the hook does nothing, and an empty block `{}` turns on only the Postman check.
+The hook reads the values for each command, so a change needs no `install`. Without the block the hook does nothing, and an empty block `{}` turns on only the checks without a key.
 
 | Key | The hook acts on | Answer |
 |---|---|---|
@@ -314,7 +315,11 @@ The hook reads the values for each command, so a change needs no `install`. With
 | `confirm` | A command with the program and the flag | Asks the operator. In a subagent it denies, because nobody can answer there |
 | `accounts` | `gh` without `GH_TOKEN`, or with the token of another account than the one of the repository owner | Denies |
 | `worktree_root` | `git worktree add` with a target outside this folder | Denies |
+| `keep_worktrees` | `git worktree remove` in a repository with that name in the `origin` URL | Denies |
 | `lint_before` | A command that starts with the key. The hook runs the Python script on each argument that is an existing path | Denies when the script exits with a code other than 0, and shows its output |
+| `accounts` | The delete of a remote branch that has an open pull request. The hook asks GitHub, with the token of the account | Denies. When GitHub does not answer, the same as `confirm` |
+| None | `git worktree remove` with `--force` | Denies |
+| None | A `docker` command that deletes volumes: `volume rm`, `volume prune`, `compose down -v` and `system prune --volumes` | The same as `confirm` |
 | None | `patchCollection` with `variable`, which replaces the whole variable list | The same as `confirm` |
 
 - The hook reads the scripts of the nearest `package.json`, so `npm test` counts as the program that the script runs.
@@ -322,11 +327,12 @@ The hook reads the values for each command, so a change needs no `install`. With
 - A program also matches a folder in its path, so `node tools/acme-cli/bin/cli.mjs --yes` counts as `acme-cli`.
 - For `accounts`, the owner comes from `-R`, a GitHub URL, an `api repos/…` path or the `origin` of the folder. An owner that the table does not list passes. Without an owner, as in `gh search`, any token passes and a missing token is denied.
 - The hook knows the account only from `$(gh auth token -u <account>)`, also through a variable or `export`. Any other token passes. `gh auth`, `gh config`, `gh --version` and `--help` need no token.
+- The branch check covers `git push --delete`, `git push origin :<branch>` and `gh api -X DELETE …/git/refs/heads/<branch>`. It passes a command that names `MERGED` outside `echo` and `printf`, as in `[ "$STATE" = MERGED ] && git push origin --delete <branch>`.
 - `lint_before` also runs for a dry run. When the path is in a variable that the hook cannot read, the lint does not run. A question from `confirm` for the same command says so.
 - Commands that run no test pass, such as `vitest list` and `jest --listTests`.
-- When the block is wrong, the hook denies commands that name `yarn`, `npm`, `npx`, `pnpm`, `vitest`, `jest`, `gh` or `worktree`, and names the key.
+- When the block is wrong, the hook denies commands that name `yarn`, `npm`, `npx`, `pnpm`, `vitest`, `jest`, `gh`, `worktree`, `push`, `docker` or `docker-compose`, and names the key.
 
-Limits. The hook reads the command text once and does not run it. It does not see a script that runs as its own program, `eval`, `bash -c`, a package that `--filter` selects from another folder, or a worker limit in the test config. It does not check the account of `git push` and `git fetch`, and a worktree target in an unknown variable passes.
+Limits. The hook reads the command text once and does not run it. It does not see a script that runs as its own program, `eval`, `bash -c`, a package that `--filter` selects from another folder, or a worker limit in the test config. It does not check the account of `git push` and `git fetch`, and a worktree target or a branch in an unknown variable passes. It does not see `rm -rf` on a worktree, or a volume that a Docker client other than the command line deletes.
 
 ## Configuration
 
