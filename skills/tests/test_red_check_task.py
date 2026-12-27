@@ -219,6 +219,38 @@ class RedCheckTaskTest(unittest.TestCase):
         self.assertEqual(self.task(0, "proven")["changed_test_lines"],
                          [{"file": "src/drop.test.ts", "line": 1, "text": DROPS}])
 
+    def test_each_commit_that_weakens_a_test_is_listed(self):
+        drop, seven = {"src/drop.ts": "1", "src/drop.test.ts": DROPS}, "drops | src/drop.ts | 7"
+        grown = DROPS + "\n" + "".join(f"n{n} | src/drop.ts | 1\n" for n in range(12))
+        for name, start, steps, expected in (
+                ("a test that the mark added is deleted", {"src/drop.ts": "1"},
+                 [{SOURCE: "0", TEST: ADDS, "src/drop.test.ts": DROPS}, {SOURCE: "2", "src/drop.test.ts": None}], [(1, DROPS)]),
+                ("an edit of the mark is undone", drop,
+                 [{SOURCE: "0", TEST: ADDS, "src/drop.test.ts": seven}, {SOURCE: "2", "src/drop.test.ts": DROPS}], [(1, DROPS), (1, seven)]),
+                ("a line of a later mark is changed", {"src/other.ts": "1"},
+                 [{SOURCE: "0", TEST: ADDS}, {SOURCE: "2"}, {"src/drop.ts": "0", TEST: ADDS + "\n" + DROPS},
+                  {"src/drop.ts": "7", TEST: ADDS + "\n" + seven}], [(2, DROPS)]),
+                ("a line is changed before the first mark", drop,
+                 [{"src/drop.ts": "7", "src/drop.test.ts": seven}, {SOURCE: "0", "src/drop.test.ts": seven + "\n" + ADDS}, {SOURCE: "2"}], [(1, DROPS)]),
+                ("a test moves to a name that is no test", drop,
+                 [{SOURCE: "0", TEST: ADDS}, {SOURCE: "2", "src/drop.test.ts": None, "src/drop.test.ts.bak": DROPS}], [(1, DROPS)]),
+                ("a grown file is renamed and cut", drop,
+                 [{SOURCE: "0", TEST: ADDS, "src/drop.test.ts": grown}, {SOURCE: "2", "src/drop.test.ts": None, "src/new.test.ts": grown.replace("n11 | src/drop.ts | 1\n", "")}], [(13, "n11 | src/drop.ts | 1")])):
+            with self.subTest(name):
+                self.setUp()
+                self.start(start)
+                for step in steps:
+                    self.repo.commit(step)
+                rows = self.task(0, "proven")["changed_test_lines"]
+                self.assertEqual([(row["line"], row["text"]) for row in rows], expected)
+
+    def test_a_long_or_binary_line_stays_short(self):
+        self.start({"test/logo.png": "a\0b\nc", "test/long.json": "x" * 5000})
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2", "test/logo.png": None, "test/long.json": None})
+        self.assertEqual([(row["file"], row["text"]) for row in self.task(0, "proven")["changed_test_lines"]],
+                         [("test/logo.png", "binary file"), ("test/long.json", "x" * 300)])
+
     def test_errors(self):
         self.repo.commit({SOURCE: "silent", TEST: ADDS})
         self.assertIn("no report", self.task(2, "error")["message"])

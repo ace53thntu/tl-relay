@@ -165,7 +165,6 @@ def _mark_records(worktree: str, base: str, head: str, profile: red_profile.Prof
     marks = [commit for commit in commits if not mark_problem(worktree, commit, profile)]
     records = []
     unrun = []
-    touches = []
     for mark in marks:
         renamed = red_run.renames(worktree, mark, head)
         tests = _mark_tests(worktree, mark, profile)
@@ -182,35 +181,70 @@ def _mark_records(worktree: str, base: str, head: str, profile: red_profile.Prof
         cases = {(case.file, case.name): case for case in mapped_cases}
         head_files = sorted({renamed.get(path, path) for path in files})
         records.append((mark, head_files, mapped, cases))
-        touches.append({renamed.get(path, path): path for path in tests})
-    return marks, records, unrun, touches
+    return marks, records, unrun
+
+
+TEXT_LIMIT = 300
+
+
+def _is_binary(lines: list) -> bool:
+    return any("\x00" in line for line in lines)
+
+
+def _deleted_lines(older: list) -> list:
+    if _is_binary(older):
+        return [(1, "binary file")]
+    return [(index + 1, line.strip()[:TEXT_LIMIT]) for index, line in enumerate(older)]
 
 
 def _removed_lines(older: list, newer: list) -> list:
+    if older == newer:
+        return []
+    if _is_binary(older) or _is_binary(newer):
+        return [(1, "binary file")]
     matcher = difflib.SequenceMatcher(a=older, b=newer, autojunk=False)
     rows = []
     for tag, start, end, _, _ in matcher.get_opcodes():
         if tag in ("delete", "replace"):
-            rows.extend((index + 1, older[index].strip()) for index in range(start, end))
+            rows.extend((index + 1, older[index].strip()[:TEXT_LIMIT]) for index in range(start, end))
     return rows
 
 
-def _changed_test_lines(worktree: str, base: str, head: str, tests: list, base_renames: dict,
-                        records: list, touches: list) -> list:
-    base_paths = {new: old for old, new in base_renames.items()}
+def _commit_test_lines(worktree: str, commit: str, profile: red_profile.Profile) -> list:
+    parent = _parent(worktree, commit)
+    renamed = red_run.renames(worktree, parent, commit)
     rows = []
-    for path in tests:
-        older_commit = base
-        older_path = base_paths.get(path, path)
-        for record, touched in zip(records, touches):
-            if path in touched:
-                older_commit = record[0]
-                older_path = touched[path]
-                break
-        older_lines = red_run.file_lines(worktree, older_commit, older_path)
-        newer_lines = red_run.file_lines(worktree, head, path)
-        rows.extend({"file": path, "line": number, "text": text}
-                    for number, text in _removed_lines(older_lines, newer_lines))
+    for path, status in sorted(red_run.changed(worktree, parent, commit).items()):
+        if status == "M":
+            if profile.is_test(path):
+                older = red_run.file_lines(worktree, parent, path)
+                newer = red_run.file_lines(worktree, commit, path)
+                rows.extend({"file": path, "line": number, "text": text}
+                            for number, text in _removed_lines(older, newer))
+        elif status == "D":
+            if path in renamed:
+                new_path = renamed[path]
+                if profile.is_test(new_path):
+                    older = red_run.file_lines(worktree, parent, path)
+                    newer = red_run.file_lines(worktree, commit, new_path)
+                    rows.extend({"file": new_path, "line": number, "text": text}
+                                for number, text in _removed_lines(older, newer))
+                elif profile.is_test(path):
+                    older = red_run.file_lines(worktree, parent, path)
+                    rows.extend({"file": path, "line": number, "text": text}
+                                for number, text in _deleted_lines(older))
+            elif profile.is_test(path):
+                older = red_run.file_lines(worktree, parent, path)
+                rows.extend({"file": path, "line": number, "text": text}
+                            for number, text in _deleted_lines(older))
+    return sorted(rows, key=lambda row: (row["file"], row["line"]))
+
+
+def _changed_test_lines(worktree: str, base: str, head: str, profile: red_profile.Profile) -> list:
+    commits = red_run.git(worktree, "rev-list", "--reverse", "--first-parent", f"{base}..{head}").split()
+    rows = []
+    for commit in commits:
+        rows.extend(_commit_test_lines(worktree, commit, profile))
     return rows
 
 
@@ -278,7 +312,7 @@ def check_task(worktree: str, base: str, profile: red_profile.Profile, exempt: s
     old = {(base_renames.get(case.file, case.file), case.name): case.outcome for case in base_report.cases}
     base_load_failures = {base_renames.get(file, file): message
                           for file, message in base_report.load_failures.items()}
-    marks, records, unrun, touches = _mark_records(worktree, base_hash, head_hash, profile)
+    marks, records, unrun = _mark_records(worktree, base_hash, head_hash, profile)
     head_files = [path for path in tests if profile.is_runnable(path) and red_run.exists(worktree, head_hash, path)]
     not_run = sorted(set(unrun) | {path for path in tests
                                    if profile.is_unrun_test(path) and red_run.exists(worktree, head_hash, path)})
@@ -315,7 +349,7 @@ def check_task(worktree: str, base: str, profile: red_profile.Profile, exempt: s
             failing_before.append({"file": file})
         else:
             not_green.append({"file": file, "error": message})
-    changed_test_lines = _changed_test_lines(worktree, base_hash, head_hash, tests, base_renames, records, touches)
+    changed_test_lines = _changed_test_lines(worktree, base_hash, head_hash, profile)
     reasons = []
     if not marks:
         reasons.append("no_mark")
