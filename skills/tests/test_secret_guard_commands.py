@@ -28,6 +28,12 @@ def claude_text(command):
             "eval " + shlex.quote(command) + " < /dev/null && pwd -P >| /tmp/claude-1-cwd")
 
 
+def bash_check(versions):
+    return ("{ case \"${BASH_VERSINFO-}\" in " + versions + ") \\builtin printf '%s\\n' "
+            "'__CLAUDE_CODE_DID_NOT_RUN_BASH_TOO_OLD='\"${BASH_VERSION-}\" >&2; "
+            "\\builtin exit 126; \\exit 126;; esac; } && ")
+
+
 def git(root, *args):
     env = {key: value for key, value in os.environ.items() if key not in sg.REPO_GIT_VARS}
     subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
@@ -56,6 +62,18 @@ class ExtractTest(unittest.TestCase):
     def test_hook_command_is_unchanged(self):
         text = "/usr/bin/python3 '/work/hooks/x.py'"
         self.assertEqual(sc.extract_command(text), text)
+
+    def test_bash_version_check_before_source_is_skipped(self):
+        for versions in ("'2'|'3'", "'2'|'3'|'4'"):
+            self.assertEqual(sc.extract_command(bash_check(versions) + claude_text("pnpm install")), "pnpm install",
+                             versions)
+
+    def test_changed_bash_version_check_is_not_skipped(self):
+        check = bash_check("'2'|'3'")
+        for changed in (check.replace("esac; }", "esac; cat x; }"), check.replace("\\exit 126;;", "cat x;;"),
+                        check.replace("'2'|'3'", "$(cat x)"), "cat x; " + check, check + "cat x; "):
+            text = changed + claude_text("pnpm install")
+            self.assertEqual(sc.extract_command(text), text, changed)
 
     def test_unrecognised_claude_text_gives_none(self):
         self.assertIsNone(sc.extract_command("source /home-dir/s.sh && echo a"))

@@ -35,8 +35,9 @@ def choose_shell(text):
 
         return shutil.which(shell) or shell
     import shlex
+    import secret_guard_commands
 
-    words = shlex.shlex(text, posix=True)
+    words = shlex.shlex(secret_guard_commands.skip_bash_check(text), posix=True)
     words.whitespace_split = True
     words.commenters = ""
     try:

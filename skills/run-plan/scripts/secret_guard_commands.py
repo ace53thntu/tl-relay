@@ -7,6 +7,9 @@ from secret_guard import GuardError, Settings
 
 WRAP_PREFIX = ("trap '__cc_rc=$?; [ \"$__cc_rc\" -eq 0 ] || printf \"\\n[exit code %s]\\n\" \"$__cc_rc\"; "
                "exit 0' EXIT\n")
+BASH_CHECK = re.compile(r"""\A\{ case "\$\{BASH_VERSINFO-\}" in '[0-9]'(?:\|'[0-9]')*\) \\builtin printf '%s\\n' """
+                        r"""'__CLAUDE_CODE_DID_NOT_RUN_BASH_TOO_OLD='"\$\{BASH_VERSION-\}" >&2; """
+                        r"""\\builtin exit 126; \\exit 126;; esac; \} && (?=source )""")
 EVAL_TAILS = (["<", "/dev/null", "&&", "pwd", "-P", ">|"], ["&&", "pwd", "-P", ">|"])
 EVAL_PATH = re.compile(r"\A/[A-Za-z0-9._/+@=, -]+\Z")
 LEADING = re.compile(r"\A(cd [^\s;&|<>()$`\\'\"]+ && )?(GH_TOKEN=\$\(gh auth token -u [A-Za-z0-9][A-Za-z0-9-]*\) )?")
@@ -132,7 +135,12 @@ def _unwrap(command: str) -> str:
     return command[len(WRAP_PREFIX):] if command.startswith(WRAP_PREFIX) else command
 
 
+def skip_bash_check(text: str) -> str:
+    return BASH_CHECK.sub("", text)
+
+
 def extract_command(text: str) -> Optional[str]:
+    text = skip_bash_check(text)
     if not text.startswith("source "):
         return _unwrap(text)
     start = text.find("eval ")
