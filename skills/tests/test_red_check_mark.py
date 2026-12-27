@@ -77,6 +77,12 @@ class RedCheckMarkTest(unittest.TestCase):
         self.repo.commit({"src/old.test.ts": None, TEST: old})
         self.assertEqual([row["name"] for row in self.mark(0, "born_green")["failing_before"]], ["fails"])
 
+    def test_a_file_that_the_profile_skipped_at_the_base_does_not_run_there(self):
+        self.base = self.repo.commit({SOURCE: "0", "src/total.integration.test.ts": "adds | src/total.ts | 2"})
+        self.repo.commit({"src/total.integration.test.ts": None, TEST: "adds | src/total.ts | 2"})
+        out = self.mark(0, "red")
+        self.assertEqual(([row["name"] for row in out["red"]], out["failing_before"]), (["adds"], []))
+
     def test_the_base_itself_is_no_red_mark(self):
         self.base = self.repo.commit({SOURCE: "0", TEST: "adds | src/total.ts | 2"})
         self.assertEqual(self.mark(1, "not_red")["problems"], [{"error": "HEAD is the base, so no red mark is committed"}])

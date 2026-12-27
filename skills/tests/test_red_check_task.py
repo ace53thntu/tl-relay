@@ -186,6 +186,39 @@ class RedCheckTaskTest(unittest.TestCase):
         out = self.task(0, "exempt", args=("--exempt", "rename only"))
         self.assertEqual((out["reason"], out["source_files"]), ("rename only", ["src/sum.ts", SOURCE]))
 
+    def test_a_renamed_test_file_keeps_its_old_names_and_its_red_run(self):
+        old = "keeps | src/drop.ts | 1\nstays | src/drop.ts | 1\nholds | src/drop.ts | 1\n"
+        self.start({"src/drop.ts": "1", "src/old.test.ts": old})
+        self.repo.commit({SOURCE: "0", "src/old.test.ts": old + ADDS})
+        self.repo.commit({SOURCE: "2", "src/old.test.ts": None, TEST: old + ADDS})
+        out = self.task(0, "proven")
+        self.assertEqual((self.names(out, "red"), out["born_green"], out["changed_test_lines"]), (["adds"], [], []))
+
+    def test_a_renamed_file_that_the_profile_skipped_at_the_base_does_not_run_there(self):
+        self.start({SOURCE: "0", INTEGRATION: ADDS})
+        self.repo.commit({INTEGRATION: None, TEST: ADDS})
+        self.repo.commit({SOURCE: "2"})
+        self.assertEqual(self.names(self.task(0, "proven"), "red"), ["adds"])
+
+    def test_a_line_that_changed_after_the_red_run_is_listed(self):
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "3", TEST: "adds | src/total.ts | 3"})
+        self.assertEqual(self.task(0, "proven")["changed_test_lines"], [{"file": TEST, "line": 1, "text": ADDS}])
+
+    def test_an_old_test_edited_with_the_code_is_listed(self):
+        self.start({"src/drop.ts": "1", "src/drop.test.ts": DROPS})
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2", "src/drop.ts": "3", "src/drop.test.ts": "drops | src/drop.ts | 3"})
+        self.assertEqual(self.task(0, "proven")["changed_test_lines"],
+                         [{"file": "src/drop.test.ts", "line": 1, "text": DROPS}])
+
+    def test_a_deleted_test_file_is_listed(self):
+        self.start({"src/drop.ts": "1", "src/drop.test.ts": DROPS})
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2", "src/drop.test.ts": None})
+        self.assertEqual(self.task(0, "proven")["changed_test_lines"],
+                         [{"file": "src/drop.test.ts", "line": 1, "text": DROPS}])
+
     def test_errors(self):
         self.repo.commit({SOURCE: "silent", TEST: ADDS})
         self.assertIn("no report", self.task(2, "error")["message"])
