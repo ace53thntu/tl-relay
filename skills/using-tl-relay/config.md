@@ -31,6 +31,7 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 | `plans/load-tests/YYYY-MM-DD-<slug>.md` | `write-load-test` |
 | `audits/` | `technical-writing` |
 | `plan-runs/<plan>/` | `run-plan` |
+| `metrics/run-plan-tasks.jsonl` | `run-plan` |
 | `verify-app/<repo>.md` | `verify-app` |
 
 - `<design root>` is the directory that holds `designs/`: `<runtime>`, or the parent of `designs/` in a `CLAUDE.md` override.

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -231,6 +232,42 @@ class CommandTest(MetricsCase):
         code, out, err = self.run_main()
         self.assertEqual((code, out), (1, ""))
         self.assertIn("run-plan-tasks.jsonl", err)
+
+
+class SkillCommandTest(MetricsCase):
+    LINE = "Task {}: complete (commits 1a2b3c4..5d6e7f8, review clean)"
+
+    def setUp(self):
+        super().setUp()
+        (self.run_dir / "progress.md").write_text("# SDD ledger\n")
+        self.runtime = self.run_dir.parent.parent
+
+    def complete(self, *tasks):
+        text = (SCRIPT.parents[1] / "SKILL.md").read_text()
+        [call] = [line for line in text.splitlines() if line.startswith("metrics=")]
+        [write] = [line for line in text.splitlines() if line.startswith("printf ")]
+        command = "\n".join([call, *(write.replace("<completion line>", self.LINE.format(task)) for task in tasks)])
+        for name, value in (("<abs>", SCRIPT.parents[1]), ("<N>", ",".join(map(str, tasks))),
+                            ("<workspace>", self.run_dir), ("<runtime>", self.runtime), ("<lane>", "design-doc")):
+            command = command.replace(name, str(value))
+        subprocess.run(["/bin/sh", "-c", command], env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.config)},
+                       stderr=subprocess.DEVNULL, check=True)
+        return (self.run_dir / "progress.md").read_text().splitlines()[1:]
+
+    def test_the_command_in_the_skill_ends_the_completion_line(self):
+        self.agent("a", prompt(0, self.build_prompt(1)), reply(5, "m1", (1, 0, 0, 1)))
+        self.assertEqual(self.complete(1),
+                         [self.LINE.format(1) + " — build sonnet-5 5s 1 in 1 out; fixes 0; wall 5s"])
+
+    def test_a_batch_writes_one_line_per_task_and_one_record(self):
+        self.agent("a", prompt(0, self.build_prompt(3, 4)), reply(5, "m1", (1, 0, 0, 1)))
+        end = " — build sonnet-5 5s 1 in 1 out; fixes 0; wall 5s"
+        self.assertEqual(self.complete(3, 4), [self.LINE.format(3) + end, self.LINE.format(4) + end])
+        self.assertEqual(len((self.runtime / "metrics" / "run-plan-tasks.jsonl").read_text().splitlines()), 1)
+
+    def test_the_completion_line_goes_in_when_the_script_fails(self):
+        (self.runtime / "metrics" / "run-plan-tasks.jsonl").mkdir(parents=True)
+        self.assertEqual(self.complete(1), [self.LINE.format(1)])
 
 
 if __name__ == "__main__":

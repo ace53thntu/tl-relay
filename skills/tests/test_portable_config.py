@@ -15,6 +15,7 @@ NEEDLES = (
     "Two workspace roots with the same basename share one `<runtime>`",
     "`<design root>`",
     "`plan-runs/<plan>/`",
+    "| `metrics/run-plan-tasks.jsonl` | `run-plan` |",
     "the `CLAUDE.md` section \"Worktree location\", else `$WORKTREE_ROOT`, else `worktree_dir`, else `<state_dir>/worktrees`",
     "`<root>/<repo>/<branch>`",
     "`knowledge_dir` has no default",
