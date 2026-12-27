@@ -138,6 +138,44 @@ class RedCheckTaskTest(unittest.TestCase):
         self.repo.commit({SOURCE: "2"})
         self.task(3, "unchecked")
 
+    def test_a_skip_in_a_later_cycle_does_not_undo_a_born_green_test(self):
+        self.start({"src/drop.ts": "1"})
+        self.repo.commit({SOURCE: "0", TEST: ADDS + "\n" + DROPS})
+        self.repo.commit({SOURCE: "2"})
+        third = "\nthird | src/third.ts | 5"
+        self.repo.commit({"src/third.ts": "0", TEST: "adds | src/total.ts | skip\ndrops | src/drop.ts | skip" + third})
+        self.repo.commit({"src/third.ts": "5", TEST: ADDS + "\n" + DROPS + third})
+        out = self.task(0, "proven")
+        self.assertEqual((self.names(out, "red"), self.names(out, "born_green")), (["adds", "third"], ["drops"]))
+
+    def test_a_new_file_in_the_commit_that_corrects_a_test_is_no_code_change(self):
+        self.repo.commit({SOURCE: "2"})
+        self.repo.commit({TEST: "adds | src/total.ts | 9"})
+        self.repo.commit({"src/drop.ts": "1", TEST: ADDS})
+        self.task(1, "failed", "no_red")
+
+    def test_a_mark_that_changes_only_a_helper_is_unchecked_and_listed(self):
+        self.repo.commit({SOURCE: "0", "test/cases.ts": "x"})
+        self.start({TEST: "keeps | README.md | shop"})
+        self.repo.commit({"test/cases.ts": "y"})
+        code, out = self.repo.check("mark", "--base", self.base)
+        self.assertEqual((code, out.get("result"), out.get("not_run")), (3, "unchecked", ["test/cases.ts"]))
+        self.repo.commit({SOURCE: "2"})
+        self.assertEqual(self.task(3, "unchecked")["not_run"], ["test/cases.ts"])
+
+    def test_a_file_that_never_loaded_changes_no_verdict(self):
+        self.start({"src/drop.test.ts": "drops | src/gone.ts | 1"})
+        self.repo.commit({SOURCE: "0", TEST: ADDS})
+        self.repo.commit({SOURCE: "2", "src/drop.test.ts": "drops | src/gone.ts | 2"})
+        self.assertEqual(self.task(0, "proven")["failing_before"], [{"file": "src/drop.test.ts"}])
+
+    def test_an_old_test_that_threw_without_a_message_is_unproven(self):
+        self.repo.runner.write_text(red_fixture.FAKE_VITEST.replace('["TypeError: total is not a function"]', "[None]"))
+        self.start({"src/drop.ts": "1", TEST: DROPS})
+        self.repo.commit({SOURCE: "0", "src/tax.ts": "throw", TEST: ADDS + "\ndrops | src/tax.ts | 1"})
+        self.repo.commit({SOURCE: "2", "src/tax.ts": "1"})
+        self.assertEqual(self.names(self.task(1, "failed", "unproven"), "unproven"), ["drops"])
+
     def test_a_task_without_source_changes_is_exempt(self):
         self.repo.commit({"docs/a.md": "a", "src/types.d.ts": "x", TEST: "a | README.md | b"})
         self.assertEqual(self.task(0, "exempt")["reason"], "no changed source file")

@@ -103,6 +103,7 @@ def check_mark(worktree: str, base: str, profile: red_profile.Profile) -> dict:
         return output
     runnable = [path for path in changed_tests if profile.is_runnable(path)]
     if not runnable:
+        output["not_run"] = [path for path in changed_tests if red_run.exists(worktree, head_hash, path)]
         output["result"] = "unchecked"
         return output
     report = red_run.run_tests(worktree, head_hash, runnable, profile)
@@ -143,22 +144,29 @@ def _changed_tests(worktree: str, old: str, new: str, profile: red_profile.Profi
     return sorted(path for path in red_run.changed(worktree, old, new) if profile.is_test(path))
 
 
+def _parent(worktree: str, commit: str) -> str:
+    return red_run.git(worktree, "rev-parse", f"{commit}^").strip()
+
+
 def _mark_tests(worktree: str, commit: str, profile: red_profile.Profile) -> list:
-    parent = red_run.git(worktree, "rev-parse", f"{commit}^").strip()
-    changes = red_run.changed(worktree, parent, commit)
+    changes = red_run.changed(worktree, _parent(worktree, commit), commit)
     return sorted(path for path, status in changes.items()
-                  if profile.is_test(path) and status in ("A", "M") and profile.is_runnable(path))
+                  if profile.is_test(path) and status in ("A", "M"))
 
 
 def _mark_records(worktree: str, base: str, head: str, profile: red_profile.Profile) -> tuple:
     commits = red_run.git(worktree, "rev-list", "--reverse", "--first-parent", f"{base}..{head}").split()
     marks = [commit for commit in commits if not mark_problem(worktree, commit, profile)]
     records = []
+    unrun = []
     for mark in marks:
-        files = _mark_tests(worktree, mark, profile)
+        tests = _mark_tests(worktree, mark, profile)
+        files = [path for path in tests if profile.is_runnable(path)]
+        if not files:
+            unrun.extend(path for path in tests if red_run.exists(worktree, head, path))
         report = red_run.run_tests(worktree, mark, files, profile)
         records.append((mark, files, report, {(case.file, case.name): case for case in report.cases}))
-    return marks, records
+    return marks, records, unrun
 
 
 def _source_changed(worktree: str, old: str, new: str, profile: red_profile.Profile) -> bool:
@@ -174,35 +182,35 @@ def _has_red_run(worktree: str, records: list, head: str, key: tuple, profile: r
         for later, _, _, later_cases in records[index + 1:]:
             passed = later_cases.get(key)
             if passed is not None and passed.outcome == "passed":
-                target = later
+                target = _parent(worktree, later)
                 break
         if _source_changed(worktree, mark, target, profile):
             return True
     return False
 
 
-def _touch_error(records: list, key: tuple) -> str:
+def _touch_error(records: list, key: tuple) -> str | None:
     file, _ = key
     last = None
     for record in records:
         if file in record[1]:
             last = record
     if last is None:
-        return ""
+        return None
     _, _, report, cases = last
     if file in report.load_failures:
         return report.load_failures[file]
     case = cases.get(key)
     if case is not None and case.outcome == "thrown":
         return case.message
-    return ""
+    return None
 
 
 def _last_ran_passed(records: list, key: tuple) -> bool:
     last = None
     for _, _, _, cases in records:
         case = cases.get(key)
-        if case is not None:
+        if case is not None and case.outcome != "skipped":
             last = case
     return last is not None and last.outcome == "passed"
 
@@ -217,9 +225,10 @@ def check_task(worktree: str, base: str, profile: red_profile.Profile, exempt: s
     base_files = [path for path in tests if profile.is_runnable(path) and red_run.exists(worktree, base_hash, path)]
     base_report = red_run.run_tests(worktree, base_hash, base_files, profile)
     old = {(case.file, case.name): case.outcome for case in base_report.cases}
-    marks, records = _mark_records(worktree, base_hash, head_hash, profile)
+    marks, records, unrun = _mark_records(worktree, base_hash, head_hash, profile)
     head_files = [path for path in tests if profile.is_runnable(path) and red_run.exists(worktree, head_hash, path)]
-    not_run = [path for path in tests if profile.is_unrun_test(path) and red_run.exists(worktree, head_hash, path)]
+    not_run = sorted(set(unrun) | {path for path in tests
+                                   if profile.is_unrun_test(path) and red_run.exists(worktree, head_hash, path)})
     head_report = red_run.run_tests(worktree, head_hash, head_files, profile)
     red = []
     born_green = []
@@ -238,7 +247,7 @@ def check_task(worktree: str, base: str, profile: red_profile.Profile, exempt: s
             red.append(row)
         else:
             error = _touch_error(records, key)
-            if error:
+            if error is not None:
                 unproven.append({**row, "error": error})
             elif key in old:
                 pass
@@ -249,7 +258,10 @@ def check_task(worktree: str, base: str, profile: red_profile.Profile, exempt: s
         if case.outcome in ("assertion", "thrown") and not failed_before:
             not_green.append({**row, "error": case.message})
     for file, message in sorted(head_report.load_failures.items()):
-        not_green.append({"file": file, "error": message})
+        if file in base_report.load_failures:
+            failing_before.append({"file": file})
+        else:
+            not_green.append({"file": file, "error": message})
     reasons = []
     if not marks:
         reasons.append("no_mark")
