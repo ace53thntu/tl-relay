@@ -337,6 +337,16 @@ class Install(unittest.TestCase):
             self.assertTrue(path.is_file(), path)
         self.assertNotIn("{home}", (home / "hooks" / "user-fragment.json").read_text())
 
+    def test_installed_settings_deny_a_subagent_prompt(self):
+        home = make(self.tmp.name)
+        run_cli(home)
+        settings = json.loads((pathlib.Path(self.tmp.name) / "claude-a" / "settings.json").read_text())
+        payload = json.dumps({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "agent_id": "agent-1",
+                              "permission_mode": "bypassPermissions", "tool_input": {"command": "echo hi"}})
+        answers = [subprocess.run(["/bin/sh", "-c", h["command"]], input=payload, capture_output=True, text=True).stdout
+                   for g in settings["hooks"].get("PermissionRequest", []) if g["matcher"] == "Bash" for h in g["hooks"]]
+        self.assertEqual([json.loads(a)["hookSpecificOutput"]["decision"]["behavior"] for a in answers], ["deny"])
+
     def test_missing_home_config_exits_1(self):
         home = pathlib.Path(self.tmp.name) / "empty"
         home.mkdir()
