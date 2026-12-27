@@ -15,21 +15,41 @@ from runtime import config, shared_checkout, shell_git
 RISKY = re.compile(r"\bgit\b.*(?:\b(?:stash|restore|checkout|switch|reset|clean|commit)\b|--autostash)", re.S)
 CREATOR = re.compile(r"\b(?:worktree\s+add|mkdir|mktemp|clone|init|cp)\b")
 WORKTREE_ADD = re.compile(r"\bworktree\s+add\b")
+BRACE_LIST = re.compile(r"\{[^{}]*,[^{}]*\}")
 WORD_SPLIT = re.compile(r'''[\s'"`;&|()<>=]+''')
 UNCLEAR = (
     "The folder of this git command is not clear, and it may be a checkout that several sessions share. "
     "Write the folder as an absolute path in `git -C <path>`, or split the command into simpler ones, then run it again."
 )
 
+
+def without_folder_options(options):
+    kept, i = [], 0
+    while i < len(options):
+        if options[i] == "-C":
+            i += 2 if i + 1 < len(options) else 1
+        else:
+            kept.append(options[i])
+            i += 1
+    return kept
+
+
 def ask_git(call, *args):
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env.update(call.env)
-    folder = call.cwd if call.cwd and os.path.isdir(call.cwd) else "/"
+    folder = call.cwd
+    options = list(call.options)
+    if not folder or not os.path.isdir(folder):
+        folder = call_folder(call)
+        if folder is None or not os.path.isdir(folder):
+            return None
+        options = without_folder_options(options)
     try:
-        return subprocess.run(["git", *call.options, *args], cwd=folder, env=env,
+        return subprocess.run(["git", *options, *args], cwd=folder, env=env,
                               capture_output=True, text=True, timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
+
 
 def call_folder(call):
     folder, i = call.cwd, 0
@@ -41,6 +61,7 @@ def call_folder(call):
             i += 1
     return os.path.normpath(folder) if folder is not None else None
 
+
 def call_folder_known(call, folder):
     if folder is None or call.cwd is None:
         return False
@@ -49,15 +70,26 @@ def call_folder_known(call, folder):
         return False
     return not any(char in folder for char in "*?[{") or os.path.exists(folder)
 
+
 def is_within(path, root):
     path, root = os.path.normpath(path), os.path.normpath(root)
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
 
 def origin_inside(origin, protected):
     if not origin:
         return False
     real = os.path.realpath(origin)
-    return any(is_within(real, os.path.realpath(path)) for path in protected)
+    return any(real != os.path.realpath(path) and is_within(real, os.path.realpath(path))
+               for path in protected)
+
+
+def origin_is_parent(origin, protected):
+    if not origin or not os.path.isabs(origin):
+        return False
+    real = os.path.realpath(origin)
+    return any(is_within(os.path.realpath(path), real) for path in protected)
+
 
 def rev_parse_match(result, protected):
     if result is None or result.returncode != 0 or not result.stdout.strip():
@@ -65,30 +97,43 @@ def rev_parse_match(result, protected):
     real = os.path.realpath(result.stdout.strip())
     return next((path for path in protected if os.path.realpath(path) == real), None)
 
+
 def top_match(call, protected):
     return rev_parse_match(ask_git(call, "rev-parse", "--show-toplevel"), protected)
+
 
 def payload_top_is_protected(cwd, protected):
     if not isinstance(cwd, str) or not os.path.isdir(cwd):
         return False
     return top_match(shell_git.GitCall(cwd, (), {}, ()), protected) is not None
 
-def tracked_file(call, word):
+
+def ls_file(call, word):
+    listed = ask_git(call, "ls-files", "--error-unmatch", "--", word)
+    return listed is not None and listed.returncode == 0
+
+
+def tracked_file(call, word, subfolders=False):
     verify = ask_git(call, "rev-parse", "--verify", "--quiet", word + "^{commit}")
     if verify is None or verify.returncode == 0:
         return False
-    listed = ask_git(call, "ls-files", "--error-unmatch", "--", word)
-    return listed is not None and listed.returncode == 0
+    if ls_file(call, word):
+        return True
+    return subfolders and ls_file(call, ":(top,glob)**/" + word)
+
 
 def is_path(word, call, protected):
     if word == "-":
         return False
+    if BRACE_LIST.search(word):
+        return True
     if shell_git.unknown(word):
         return True
     folder = call_folder(call)
     if folder is not None and call_folder_known(call, folder) and os.path.exists(folder):
         return tracked_file(call, word)
-    return any(tracked_file(shell_git.GitCall(path, (), {}, ()), word) for path in protected)
+    return any(tracked_file(shell_git.GitCall(path, (), {}, ()), word, True) for path in protected)
+
 
 def existing_parent(folder):
     current = folder
@@ -99,8 +144,10 @@ def existing_parent(folder):
         current = parent
     return current
 
+
 def text_holds_protected(command, protected):
     return any(re.search(re.escape(path) + r"(?![\w.-])", command) for path in protected)
+
 
 def word_reaches(word, origin, protected):
     if not word:
@@ -113,25 +160,35 @@ def word_reaches(word, origin, protected):
     real = os.path.realpath(text)
     return any(is_within(real, os.path.realpath(path)) for path in protected)
 
-def raw_words_reach(command, cwd, protected):
-    return any(word and word_reaches(word, cwd, protected) for word in WORD_SPLIT.split(command))
 
-def brace_expand(text):
-    match = re.search(r"\{([^{}]*)\}", text)
-    if not match or "," not in match.group(1):
-        return [text]
-    expanded = []
-    for option in match.group(1).split(","):
-        expanded.extend(brace_expand(text[:match.start()] + option + text[match.end():]))
-    return expanded
+def raw_words_reach(command, origins, protected):
+    for word in WORD_SPLIT.split(command):
+        if word and any(word_reaches(word, origin, protected) for origin in origins):
+            return True
+    return False
+
+
+def brace_candidates(text):
+    if any(char.isspace() for char in text):
+        return []
+    match = re.search(r"\{([^{}]*,[^{}]*)\}", text)
+    if not match or any(char.isspace() for char in match.group(1)):
+        return []
+    return [text[:match.start()] + part + text[match.end():] for part in match.group(1).split(",")]
+
 
 def word_candidates(word):
     candidates = []
-    for base in [word] + brace_expand(word):
-        for text in [base] + base.split():
-            if text and text not in candidates:
-                candidates.append(text)
+    for text in [word] + word.split():
+        if not text:
+            continue
+        if text not in candidates:
+            candidates.append(text)
+        for candidate in brace_candidates(text):
+            if candidate not in candidates:
+                candidates.append(candidate)
     return candidates
+
 
 def pattern_reaches(pattern, protected):
     parts = pattern.split(os.sep)
@@ -147,6 +204,7 @@ def pattern_reaches(pattern, protected):
             return True
     return False
 
+
 def candidate_reaches(candidate, origin, protected):
     if not candidate:
         return False
@@ -161,6 +219,7 @@ def candidate_reaches(candidate, origin, protected):
     real = os.path.realpath(full)
     return any(is_within(real, os.path.realpath(path)) for path in protected)
 
+
 def named_words_reach(entries, cwd, protected):
     for folder, word in entries:
         origin = folder if folder is not None else cwd
@@ -168,15 +227,27 @@ def named_words_reach(entries, cwd, protected):
             return True
     return False
 
+
 def absolute_start(value):
-    if value.startswith(("$", "`", "{")):
-        return None
     cut = next((i for i, char in enumerate(value) if char in "$`*?[{"), len(value))
-    slash = value.rfind("/", 0, cut)
-    if slash < 0:
-        return None
-    start = value[:slash] or "/"
-    return start if os.path.isabs(start) else None
+    if cut == len(value):
+        start = value
+    else:
+        slash = value.rfind("/", 0, cut)
+        if slash < 0:
+            return None
+        start = value[:slash] or "/"
+    return os.path.normpath(start) if os.path.isabs(start) else None
+
+
+def named_origins(entries, protected):
+    origins = []
+    for folder, word in entries:
+        for origin in (folder, absolute_start(word)):
+            if origin and origin not in origins and origin_is_parent(origin, protected):
+                origins.append(origin)
+    return origins
+
 
 def call_outside_protected(call, protected):
     if call.env or len(call.options) != 2 or call.options[0] != "-C":
@@ -188,18 +259,25 @@ def call_outside_protected(call, protected):
     return not any(is_within(real, os.path.realpath(path)) or is_within(os.path.realpath(path), real)
                    for path in protected)
 
+
 def may_be_protected(command, call, cwd, protected):
     if call is not None and call_outside_protected(call, protected):
         return False
     if payload_top_is_protected(cwd, protected) or text_holds_protected(command, protected):
         return True
-    if raw_words_reach(command, cwd, protected):
-        return True
     try:
         entries = shell_git.named_paths(command, cwd, os.environ)
     except ValueError:
+        entries = None
+    origins = [cwd]
+    if entries is not None:
+        origins.extend(named_origins(entries, protected))
+    if raw_words_reach(command, origins, protected):
+        return True
+    if entries is None:
         return False
     return named_words_reach(entries, cwd, protected)
+
 
 def blocked_text(name, listed):
     return (
@@ -208,6 +286,7 @@ def blocked_text(name, listed):
         "`git pull --ff-only` still works here. When this command must run here, ask the operator to run it."
         % (name, listed)
     )
+
 
 def reason(command, cwd, protected):
     try:
@@ -238,6 +317,7 @@ def reason(command, cwd, protected):
             return UNCLEAR
     return None
 
+
 def first_loss_name(command, cwd):
     try:
         calls = shell_git.git_calls(command, cwd, os.environ)
@@ -249,10 +329,12 @@ def first_loss_name(command, cwd):
             return name
     return None
 
+
 def deny(text):
     out = {"hookEventName": "PreToolUse", "permissionDecision": "deny",
            "permissionDecisionReason": "tl-relay: " + text}
     json.dump({"hookSpecificOutput": out}, sys.stdout)
+
 
 def main():
     payload = json.load(sys.stdin)
@@ -273,6 +355,7 @@ def main():
         text = reason(command, cwd, protected)
         if text:
             deny(text)
+
 
 if __name__ == "__main__":
     try:

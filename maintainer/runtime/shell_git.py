@@ -552,7 +552,17 @@ class _Reader:
                 parts = args[0][1].split()
                 args = [(part, part) for part in parts] + args[1:]
             args = [text for _, text in args]
-            if base == "xargs" or any(text.rsplit("/", 1)[-1] == "xargs" for _, text in resolved[:git_at]):
+            xargs = base == "xargs" or any(text.rsplit("/", 1)[-1] == "xargs" for _, text in resolved[:git_at])
+            mark = None
+            if xargs:
+                before = [text for _, text in resolved[:git_at]]
+                for i, text in enumerate(before):
+                    if text.startswith("-I"):
+                        mark = text[2:] if len(text) > 2 else before[i + 1] if i + 1 < len(before) else None
+                        if mark:
+                            break
+                if mark:
+                    args = [text.replace(mark, "$") for text in args]
                 args.append("$")
             self.handle_git(args, prefix_env)
         else:
