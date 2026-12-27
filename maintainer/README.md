@@ -14,11 +14,10 @@ This folder holds the operator's tooling. Claude Code never loads it, though the
 | `maintainer/skills/` | The operator-only skills `write-skill` and `retro` |
 | `maintainer/tl-relay.yaml` | Repository config. It holds only `apiVersion` and `kind` |
 | `maintainer/tl-relay.example.yaml` | The template for the local config |
-| `maintainer/ci/stub-claude` | The stub `claude` that CI puts first on `PATH` |
+| `maintainer/ci/stub-claude` | The stub `claude` for a local test run, put first on `PATH` |
 | `skills/`, `agents/`, `hooks/` | The public plugin content. Root `hooks/` holds the bootstrap hook and the lesson hook |
 | `.claude-plugin/` | `plugin.json` and `marketplace.json` |
 | `config.example.yaml` | The template for a workspace's `.tl-relay/config.yaml` |
-| `.github/workflows/test.yml` | CI: every suite below plus the Vale gate, on push and pull request |
 
 ## Requirements
 
@@ -443,11 +442,11 @@ From the checkout root, the first command skips up to four slow test groups when
 
 Copy `maintainer/ci/stub-claude` to a folder first on `PATH` as `claude`, and set `CLAUDE_STUB_LOG` to an empty file. No suite may call the real `claude`, so the log stays empty.
 
-`run_tests.py` runs every suite in one pool, one unit per Python test method and one unit per shell suite. Without `--all`, it skips `test_final_run` and `test_triggers` when the diff from `origin/main` touches none of their inputs. Without `--all`, it skips `skills/write-contract/scripts` when the diff touches nothing under `skills/write-contract/`, and `maintainer/runtime/tests` when it touches nothing under `maintainer/`. A diff that changes `skills/tests/run_tests.py` itself disables those two directory skips. `--all` disables every skip. Nothing skips when `run_tests.py` cannot resolve `origin/main`. CI runs the suites from `.github/workflows/test.yml`, most as their own step, and five skill script suites in one step.
+`run_tests.py` runs every suite in one pool, one unit per Python test method and one unit per shell suite. Without `--all`, it skips `test_final_run` and `test_triggers` when the diff from `origin/main` touches none of their inputs. Without `--all`, it skips `skills/write-contract/scripts` when the diff touches nothing under `skills/write-contract/`, and `maintainer/runtime/tests` when it touches nothing under `maintainer/`. A diff that changes `skills/tests/run_tests.py` itself disables those two directory skips. `--all` disables every skip. Nothing skips when `run_tests.py` cannot resolve `origin/main`. The repository has no CI, so run `--all` before a merge.
 
 ## Trigger suite
 
-`skills/tests/run-triggers.sh` runs each prompt in `skills/tests/prompts/` against a real `claude` and checks which skill loads. It stays a local run and is not part of CI. `TL_RELAY_TRIGGER_AGENT`, `TL_RELAY_TRIGGER_PROMPTS` and `TL_RELAY_TRIGGER_TIMEOUT` override the agent, the prompt folder and the per-prompt timeout.
+`skills/tests/run-triggers.sh` runs each prompt in `skills/tests/prompts/` against a real `claude` and checks which skill loads. It stays a separate local run. `TL_RELAY_TRIGGER_AGENT`, `TL_RELAY_TRIGGER_PROMPTS` and `TL_RELAY_TRIGGER_TIMEOUT` override the agent, the prompt folder and the per-prompt timeout.
 
 ## Pre-push gate
 
