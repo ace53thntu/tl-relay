@@ -49,7 +49,7 @@ Follow the `CLAUDE.md` section "Handoffs" when there is one. It adds to this sha
 - **Next step that waits on the user:** say what it waits for, and tell the next agent not to start it.
 - **Content that a file, commit or pull request holds:** link it, and copy none of it.
 - **Scratchpad files:** they disappear with the session. Copy each one the next session needs into the handoff's folder. Name it `<the handoff's timestamp>-<slug>-<what it is>.<ext>`, and list the copy under "Read these, do not re-derive them".
-- **Secrets and personal data:** leave them out, and say where to get them.
+- **Secrets and personal data:** leave them out of the handoff and of each copied file, and say where to get them. A value that tool output shows as `[REDACTED]` can still be raw in the file, so replace it in the copy too.
 
 ## Last message
 
