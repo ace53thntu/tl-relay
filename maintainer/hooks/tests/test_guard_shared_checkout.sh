@@ -132,6 +132,12 @@ denies "a placeholder of xargs apart"         'absolute path'      "printf '%s\n
 JSON=$(jq -nc '[range(10) | {a: 1, b: 2, c: 3}]'); START=$(date +%s)
 allows "a long JSON text"                     "$UNKNOWN && echo '$JSON' > f.json && git commit -am x" "$WT"
 [ $(( $(date +%s) - START )) -lt 5 ] && ok "a long JSON text takes no time" || bad "a long JSON text took 5 s or more"
+JSON=$(/usr/bin/python3 -c 'print("{\"ids\":[%s],\"x\":{\"a\":1}}" % ",".join(map(str, range(20000))))'); START=$(date +%s)
+allows "a long list in braces"                "$UNKNOWN && echo '$JSON' > f.json && git commit -am x" "$WT"
+[ $(( $(date +%s) - START )) -lt 5 ] && ok "a long list in braces takes no time" || bad "a long list in braces took 5 s or more"
+TEXT=$(/usr/bin/python3 -c 'print("cat > f.txt <<E\n" + "git log --oneline\n" * 8000 + "E")'); START=$(date +%s)
+allows "many lines with git"                  "$TEXT" "$WT"
+[ $(( $(date +%s) - START )) -lt 5 ] && ok "many lines with git take no time" || bad "many lines with git took 5 s or more"
 
 echo two > "$UP/a.md"; g -C "$UP" commit -qam two
 allows "a fast-forward pull"                  "git -C $HUB pull --ff-only origin main"

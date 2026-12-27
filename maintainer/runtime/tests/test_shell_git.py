@@ -212,6 +212,20 @@ class ShellText(unittest.TestCase):
                     'M="a b"; git commit -m "$M"': [("/w", (), ("commit", "-m", "a b"))],
                     'K="/my hub"; git -C $K stash': [("/w", ("-C", "/my hub"), ("stash",))]})
 
+    def test_an_arrow_and_a_bracket_in_quotes_are_text(self):
+        self.check({'echo "a >( b"; git -C /hub stash; echo "c )"': [("/w", ("-C", "/hub"), ("stash",))]})
+
+    def test_a_runner_with_a_path_is_skipped(self):
+        self.check({"/usr/bin/env git -C /hub stash": [("/w", ("-C", "/hub"), ("stash",))]})
+
+    def test_the_array_of_read_is_unknown(self):
+        self.check_unknown_folder("K=/a; read -a K; git -C $K stash")
+
+    def test_a_sourced_script_that_cannot_be_parsed_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "x.sh").write_text("echo 'x\n")
+            self.assertEqual(calls(". ./x.sh; git -C /tree commit", cwd=tmp), [(tmp, ("-C", "/tree"), ("commit",))])
+
 
 if __name__ == "__main__":
     unittest.main()
