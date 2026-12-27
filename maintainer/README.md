@@ -240,17 +240,17 @@ The hook reads the list for each risky command, so a new path needs no `install`
 
 Limits. The hook reads the command text once, from top to bottom, and does not run it:
 
-- **Not followed:** a script that runs as its own program, `eval`, `bash -c`, `bash <<E`, `find -exec`, a command inside `trap`, an alias, `$(…)` in the body of a heredoc, and a runner other than `env`, `exec`, `nice`, `nohup`, `sudo`, `timeout` and `xargs`. `env -C` is ignored.
+- **Not followed:** a script that runs as its own program, `eval`, `bash -c`, `bash <<E`, `find -exec`, a command inside `trap`, an alias, `$(…)` in the body of a heredoc, and a runner other than `builtin`, `command`, `env`, `exec`, `nice`, `nohup`, `sudo`, `time`, `timeout` and `xargs`. `command -p` and `time -p` are not followed either. `env -C` is ignored.
 - **Branches and functions:** both sides of an `if` count as run, in text order. The body of a function counts where it is written, not where it is called. A function that hands `"$@"` to `git` passes, and so does one written as `function name {`.
-- **Variables:** a Git action in a variable, such as `git $A`, and a Git command in an array pass.
+- **Variables:** a Git command in an array passes. So does a Git action in a variable, such as `A=stash; git $A`, unless the command sets the variable and holds a risky word after its first `git`. The hook therefore denies `git status; A=stash; git $A`.
 - **Sourced scripts:** the hook reads one only when the command itself holds `git` and a word such as `stash` or `commit`.
 - **Folders:** a loop over the output of a command, such as `ls <parent> | while read -r d`, passes when the text names no listed checkout. A `cd` that fails is noticed only when the session stands in a listed checkout, and not when the command also holds a word such as `mkdir`, `cp` or `init`.
-- **Other Git commands:** `rm -f`, `merge --abort`, `rebase --abort`, `checkout -m`, `switch -m`, `checkout-index -f` and `read-tree --reset -u` are allowed, and so are shortened options such as `reset --har`. `git -c rebase.autoStash=true` and the same setting in a Git config pass, as do a lone `--git-dir` and `time -p git`.
+- **Other Git commands:** `rm -f`, `merge --abort`, `rebase --abort`, `checkout -m`, `switch -m`, `checkout-index -f` and `read-tree --reset -u` are allowed, and so are shortened options such as `reset --har`. `git -c rebase.autoStash=true` and the same setting in a Git config pass. A lone `--git-dir` or `GIT_DIR` passes too, except for `git stash pop`, `drop`, `clear` and `branch`.
 - **Stashes:** `git reflog delete`, `git reflog expire` and `git update-ref -d` on `refs/stash` pass. In a worktree, so do an action in a variable whose value the hook does not know, a command that the hook cannot parse, and a stash command in a worktree that the same command adds. A stash command in an unclear folder also passes when the known start of its `git -C` path is outside the listed checkout, as in a loop over worktrees. It passes as well when the command names only worktrees and the session stands in neither. `git stash apply` can bring the changes of another session into the worktree, but the stash stays.
 - **Quoting:** `$'it\'s'` is read wrongly, so a command with it can pass or be denied without cause.
 - **Time:** when Git takes over 5 seconds to answer, the command runs.
 
-Each entry of the list must be the top folder of the checkout, spelled as `git rev-parse --show-toplevel` prints it. Another entry protects nothing, and the hook does not report it.
+Each entry of the list must be the top folder of the checkout, or a symlink to it. For any other entry, such as a subfolder, the hook denies only a command that names the entry and whose folder is not clear. The hook does not report such an entry.
 
 ## Configuration
 
