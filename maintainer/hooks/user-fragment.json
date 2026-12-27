@@ -32,6 +32,12 @@
         ]
       },
       {
+        "matcher": "Bash|Monitor|mcp__.*__patchCollection",
+        "hooks": [
+          { "type": "command", "command": "TL_RELAY_HOME='{home}' /usr/bin/python3 '{repo}/maintainer/hooks/guard-commands.py'" }
+        ]
+      },
+      {
         "matcher": "*",
         "hooks": [
           { "type": "command", "command": "TL_RELAY_HOME='{home}' /bin/sh '{repo}/maintainer/hooks/require-guardrails.sh'" }

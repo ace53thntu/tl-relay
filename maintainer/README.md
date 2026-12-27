@@ -287,6 +287,37 @@ The hook reads the values for each command it checks, so a change needs no `inst
 
 Limits. The hook reads the command text like the shared checkout guard, and has the same limits. It also does not see a file that the command itself writes, a text in a variable, or the message that `git cherry-pick` keeps.
 
+## Command guard
+
+`guard-commands.py` checks shell commands in every repository, and the Postman tool `patchCollection`. Set the values in `<home>/tl-relay.yaml`:
+
+```yaml
+command_guard:
+  limited_tests: [vitest, jest]
+  max_workers: 2
+  repo_scripts:
+    acme-app: [lint, "format:*"]
+  confirm: ["acme-cli --yes"]
+```
+
+The hook reads the values for each command, so a change needs no `install`. Without the block the hook does nothing, and an empty block `{}` turns on only the Postman check.
+
+| Key | The hook acts on | Answer |
+|---|---|---|
+| `limited_tests` | A run of the program without `nice -n 19`, or without a flag that limits the workers, such as `--maxWorkers=2` or `--runInBand` | Denies |
+| `max_workers` | A higher number of workers. The default is 1, and a percentage counts as no limit | Denies |
+| `repo_scripts` | A package script that matches a pattern, in the repository with that name in the `origin` URL | Denies |
+| `confirm` | A command with the program and the flag | Asks the operator. In a subagent it denies, because nobody can answer there |
+| None | `patchCollection` with `variable`, which replaces the whole variable list | The same as `confirm` |
+
+- The hook reads the scripts of the nearest `package.json`, so `npm test` counts as the program that the script runs.
+- It follows `npx`, `corepack`, `node`, `yarn`, `npm` and `pnpm` with a folder option, and runners such as `env`, `timeout` and `xargs`.
+- A program also matches a folder in its path, so `node tools/acme-cli/bin/cli.mjs --yes` counts as `acme-cli`.
+- Commands that run no test pass, such as `vitest list` and `jest --listTests`.
+- When the block is wrong, the hook denies commands that name `yarn`, `npm`, `npx`, `pnpm`, `vitest` or `jest`, and names the key.
+
+Limits. The hook reads the command text once and does not run it. It does not see a script that runs as its own program, `eval`, `bash -c`, a package that `--filter` selects from another folder, or a worker limit in the test config.
+
 ## Configuration
 
 Config has two layers.
@@ -294,7 +325,7 @@ Config has two layers.
 | Layer | File | Holds |
 |---|---|---|
 | Repository | `maintainer/tl-relay.yaml` | `apiVersion` and `kind` only |
-| Local | `<home>/tl-relay.yaml` | Workspace root (`project.root`), Claude config directories (`install`), the shared checkouts (`protected_checkouts`), the commit rules (`commit_guard`), neutrality patterns, and the `operator_language` that `retro` reads |
+| Local | `<home>/tl-relay.yaml` | Workspace root (`project.root`), Claude config directories (`install`), the shared checkouts (`protected_checkouts`), the commit rules (`commit_guard`), the command rules (`command_guard`), neutrality patterns, and the `operator_language` that `retro` reads |
 
 `<home>` is `$TL_RELAY_HOME`, else the default home `~/.tl-relay`. `sdlc.py`, `install` and `retro` find the home this way. The guardrail hooks take it from `TL_RELAY_HOME` and use no default home. Choose it with `install --home`, which writes `TL_RELAY_HOME` into each user `settings.json`.
 

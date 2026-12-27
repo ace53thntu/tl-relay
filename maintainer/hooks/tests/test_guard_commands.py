@@ -1,0 +1,190 @@
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+HOOK = pathlib.Path(__file__).resolve().parents[1] / "guard-commands.py"
+CONFIG = """command_guard:
+  limited_tests: [vitest, jest]
+  repo_scripts:
+    acme-app: [lint, "lint:*", format, "format:*"]
+  confirm: ["acme-cli --yes"]
+"""
+SCRIPTS = {"test": "vitest run", "test:cov": "yarn check && jest --coverage", "check": "node ./bin/check", "slow": "yarn test",
+           "test:one": "nice -n 19 vitest run --maxWorkers=1", "loop": "yarn loop", "lint": "eslint . --fix",
+           "lint:fix": "eslint . --fix", "format": "prettier --write .", "format:ts": "prettier --write ."}
+ENV = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+PATCH = "mcp__postman__patchCollection"
+
+
+class GuardCase(unittest.TestCase):
+    config = CONFIG
+    remote = "https://github.com/acme-org/acme-app.git"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = os.path.realpath(folder.name)
+        self.repo = os.path.join(self.root, "repo")
+        self.home = os.path.join(self.root, "home")
+        os.mkdir(self.repo)
+        os.mkdir(self.home)
+        pathlib.Path(self.home, "tl-relay.yaml").write_text(self.config, encoding="utf-8")
+        pathlib.Path(self.repo, "package.json").write_text(json.dumps({"scripts": SCRIPTS}), encoding="utf-8")
+        for args in (["init", "-q"], ["remote", "add", "origin", self.remote]):
+            subprocess.run(["git", *args], cwd=self.repo, check=True, env=ENV)
+
+    def hook(self, tool_input, tool="Bash", cwd=None, **extra):
+        payload = {"tool_name": tool, "cwd": cwd or self.repo, "tool_input": tool_input, **extra}
+        result = subprocess.run(["/usr/bin/python3", str(HOOK)], input=json.dumps(payload), capture_output=True, text=True,
+                                env={**ENV, "TL_RELAY_HOME": self.home})
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        if not result.stdout:
+            return "allow", ""
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        return output["permissionDecision"], output["permissionDecisionReason"]
+
+    def check(self, decision, *commands, **extra):
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertEqual(self.hook({"command": command}, **extra)[0], decision)
+
+
+class TestRuns(GuardCase):
+    def test_denies_a_run_without_nice(self):
+        self.check("deny", "npx vitest run a.test.ts --maxWorkers=1", "nice npx jest --runInBand", "nice -n 5 jest -i",
+                   "node node_modules/jest/bin/jest.js -w 1", "cd src && ../node_modules/.bin/vitest run --maxWorkers=1")
+
+    def test_denies_a_run_without_a_worker_limit(self):
+        self.check("deny", "nice -n 19 npx vitest run a.test.ts", "nice -n 19 jest --maxWorkers=50%",
+                   "nice -n 19 pnpm -C . exec vitest run --maxWorkers 4", "nice -n 19 vitest -w 1")
+
+    def test_names_what_is_missing(self):
+        reason = self.hook({"command": "npx vitest run"})[1]
+        self.assertIn("nice -n 19", reason)
+        self.assertIn("--maxWorkers=1", reason)
+        self.assertNotIn("without `nice", self.hook({"command": "nice -n 19 npx vitest run"})[1])
+
+    def test_allows_a_run_with_both(self):
+        self.check("allow", "nice -n 19 npx vitest run a.test.ts --maxWorkers=1", "CI=1 nice -n19 npx -y jest --runInBand a",
+                   "nice -19 yarn jest -i", "timeout 60 nice -n 19 env A=1 pnpm exec vitest run --maxWorkers 1 2>&1 | tail",
+                   "nice -n 19 node --no-warnings node_modules/vitest/vitest.mjs run --no-file-parallelism",
+                   "nice -n 19 corepack pnpm@9.0.0 --dir . jest -w 1", "W=1; nice -n 19 jest --maxWorkers=$W")
+
+    def test_reads_the_script_of_package_json(self):
+        self.check("deny", "yarn test", "npm run test:cov -- --maxWorkers=1", "nice -n 19 npm test", "pnpm slow",
+                   "nice -n 19 yarn test:cov a.test.ts")
+        self.check("allow", "nice -n 19 yarn test --maxWorkers=1", "nice -n 19 npm test -- --maxWorkers=1", "yarn test:one",
+                   "nice -n 19 pnpm run slow --maxWorkers=1", "yarn check", "yarn loop", "yarn install", "npm run missing")
+
+    def test_reads_the_script_in_the_folder_of_the_option(self):
+        self.check("deny", *("%s %s test" % (tool, self.repo) for tool in ("npm --prefix", "pnpm -C", "pnpm --dir", "yarn --cwd")),
+                   "cd %s && npm test" % self.repo, cwd=self.root)
+
+    def test_reads_a_command_inside_a_loop_and_a_substitution(self):
+        self.check("deny", "for f in a b; do npx jest $f; done", "out=$(npx vitest run)", "if true; then jest; fi")
+
+    def test_allows_a_command_that_runs_no_test(self):
+        self.check("allow", "npx vitest --version", "jest --listTests", "vitest list", "grep -rn jest .", "echo 'npx vitest run'",
+                   "cat jest.config.js", "npm view vitest version", "git commit -m 'run jest'", "cat <<E\nnpx vitest run\nE",
+                   "yarn add -D jest", "npm install vitest")
+
+    def test_checks_a_monitor(self):
+        self.check("deny", "npx vitest run", tool="Monitor")
+
+
+class MoreWorkers(GuardCase):
+    config = CONFIG.replace("  repo_scripts:", "  max_workers: 4\n  repo_scripts:")
+
+    def test_allows_up_to_the_limit(self):
+        self.check("allow", *("nice -n 19 %s" % run for run in (
+            "npx vitest run --maxWorkers=4", "jest --maxWorkers 2", "jest -w 3", "jest -i", "vitest run --no-file-parallelism",
+            "npx vitest run --maxWorkers=9 --maxWorkers=4")))
+
+    def test_denies_more_than_the_limit(self):
+        self.check("deny", *("nice -n 19 %s" % run for run in (
+            "npx vitest run --maxWorkers=5", "jest --maxWorkers=40", "jest -w 0", "jest --maxWorkers=50%", "vitest run",
+            "npx vitest run --maxWorkers=4 --maxWorkers=9")))
+
+    def test_names_the_limit(self):
+        self.assertIn("--maxWorkers=4", self.hook({"command": "nice -n 19 jest"})[1])
+
+
+class RepoScripts(GuardCase):
+    def test_denies_a_listed_script(self):
+        self.check("deny", "yarn lint", "yarn run format:ts", "nice -n 19 npm run lint:fix", "yarn lint app/a.ts",
+                   "yarn install && yarn format")
+
+    def test_allows_a_run_on_named_files(self):
+        self.check("allow", "yarn eslint app/a.ts", "npx prettier --write app/a.ts", "yarn lint-staged", "yarn check")
+
+    def test_finds_the_repository_from_a_subfolder(self):
+        os.mkdir(os.path.join(self.repo, "app"))
+        self.check("deny", "yarn lint", cwd=os.path.join(self.repo, "app"))
+        self.check("deny", "yarn --cwd repo lint", cwd=self.root)
+
+
+class OtherRepo(GuardCase):
+    remote = "git@host:acme-org/acme-web.git"
+
+    def test_allows_the_script(self):
+        self.check("allow", "yarn lint", "yarn format:fix")
+
+
+class Confirm(GuardCase):
+    WRITES = ("acme-cli conf push a.md --yes", "node scripts/acme-cli/bin/cli.mjs jira comment K --yes",
+              "for f in a b; do nice -n 19 acme-cli push $f --yes; done")
+
+    def test_asks_in_the_main_session(self):
+        self.check("ask", *self.WRITES)
+
+    def test_denies_in_a_subagent(self):
+        self.check("deny", *self.WRITES, agent_id="a1")
+        self.assertIn("main session", self.hook({"command": self.WRITES[0]}, agent_id="a1")[1])
+
+    def test_allows_a_dry_run_and_other_programs(self):
+        self.check("allow", "acme-cli conf push a.md", "npx --yes cowsay", "echo 'acme-cli push --yes'", "grep -- --yes acme-cli")
+
+    def test_a_denial_wins_over_a_question(self):
+        self.check("deny", "acme-cli push --yes && yarn lint")
+
+
+class Postman(GuardCase):
+    VARIABLES = {"collectionId": "1", "collection": {"variable": [{"key": "a", "value": "1"}]}}
+
+    def test_asks_for_a_variable_list(self):
+        self.assertEqual(self.hook(self.VARIABLES, PATCH)[0], "ask")
+        self.assertEqual(self.hook({"collection": json.dumps(self.VARIABLES["collection"])}, PATCH)[0], "ask")
+
+    def test_denies_a_variable_list_in_a_subagent(self):
+        self.assertEqual(self.hook(self.VARIABLES, PATCH, agent_id="a1")[0], "deny")
+
+    def test_allows_other_fields(self):
+        self.assertEqual(self.hook({"collection": {"info": {"name": "variable"}}}, PATCH)[0], "allow")
+        self.assertEqual(self.hook(self.VARIABLES, "mcp__postman__putCollection")[0], "allow")
+
+
+class NoConfig(GuardCase):
+    config = "project:\n  name: x\n"
+
+    def test_does_nothing(self):
+        self.check("allow", "npx vitest run", "yarn lint", "acme-cli push --yes")
+        self.assertEqual(self.hook(Postman.VARIABLES, PATCH)[0], "allow")
+
+
+class BrokenConfig(GuardCase):
+    config = "command_guard:\n  limited_tests: 5\n"
+
+    def test_denies_a_package_command_and_names_the_key(self):
+        decision, reason = self.hook({"command": "yarn install"})
+        self.assertEqual(decision, "deny")
+        self.assertIn("command_guard.limited_tests", reason)
+
+    def test_allows_other_commands(self):
+        self.check("allow", "git status")
+
+
+if __name__ == "__main__":
+    unittest.main()

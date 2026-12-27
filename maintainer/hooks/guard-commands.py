@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+# PreToolUse: checks test runs, package scripts and writes that need the operator, with the values of command_guard.
+import fnmatch
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from runtime import config, shell_git
+
+MANAGERS = {"yarn", "npm", "pnpm"}
+FOLDER_FLAGS = {"-C", "--dir", "--cwd", "--prefix"}
+MANAGER_VALUES = FOLDER_FLAGS | {"--filter", "-F", "-w", "--workspace"}
+RUNNER_VALUES = {"env": {"-u", "-S", "-C"}, "timeout": {"-k", "-s"}, "xargs": {"-n", "-P", "-I", "-L", "-s", "-d", "-E"},
+                 "sudo": {"-u", "-g"}, "exec": {"-a"}, "nohup": set(), "time": set(), "command": set(),
+                 "cross-env": set(), "env-cmd": {"-f", "-e", "-r"}}
+NODE_VALUES = {"-r", "--require", "--import", "--loader", "--experimental-loader"}
+NO_RUN = {"--version", "-v", "--help", "-h", "--listTests", "--showConfig", "--clearCache", "--init"}
+WORKERS = re.compile(r"--(?:maxWorkers|max-workers|maxThreads|maxForks|poolOptions\.\w+\.max(?:Threads|Forks))[= ](\S+)")
+JEST_WORKERS = re.compile(r"-w[= ]?(\S+)")
+ONE_WORKER = re.compile(r"--runInBand|--no-file-parallelism|--fileParallelism[= ]false|--poolOptions\.\w+\.single(?:Thread|Fork)(?:=true)?")
+KNOWN = re.compile(r"\b(?:yarn|npm|npx|pnpm|vitest|jest)\b")
+
+
+class Reader(shell_git._Reader):
+    def __init__(self, cwd):
+        super().__init__(cwd, os.environ)
+        self.commands = []
+
+    def run_command(self, words, allow_source=True):
+        texts = self.resolve_all(words)
+        if texts:
+            self.commands.append((self.cwd, texts))
+        super().run_command(words, allow_source)
+
+
+def commands_in(text, cwd):
+    try:
+        reader = Reader(cwd)
+        reader.run_tokens(shell_git.ShellScanner(text).scan(), False)
+    except ValueError:
+        return []
+    return reader.commands
+
+
+def split_options(words, valued):
+    values, i = {}, 0
+    while i < len(words) and words[i].startswith("-") and words[i] != "--":
+        name, _, value = words[i].partition("=")
+        if name in valued and not value:
+            i += 1
+            value = words[i] if i < len(words) else ""
+        values[name] = value
+        i += 1
+    return values, words[i + 1:] if words[i:i + 1] == ["--"] else words[i:]
+
+
+def nice_level(words):
+    match = re.match(r"(?:-n ?|--adjustment[= ]|-)(\d+)(?: |$)", " ".join(words[:2]))
+    if not match:
+        return 10, words
+    return int(match.group(1)), words[1 if re.search(r"\d", words[0]) else 2:]
+
+
+def package(folder):
+    path = pathlib.Path(folder)
+    for parent in (path, *path.parents):
+        try:
+            scripts = json.loads((parent / "package.json").read_text(encoding="utf-8")).get("scripts")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, AttributeError):
+            return str(parent), {}
+        return str(parent), scripts if isinstance(scripts, dict) else {}
+    return folder, {}
+
+
+def repo_name(folder):
+    url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=folder, stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True).stdout.strip()
+    return re.sub(r"\.git$", "", re.split(r"[/:]", url.rstrip("/"))[-1])
+
+
+def workers_in(name, args):
+    pairs = args + [" ".join(pair) for pair in zip(args, args[1:])]
+    if any(ONE_WORKER.fullmatch(arg) or name == "jest" and arg == "-i" for arg in pairs):
+        return 1
+    found = [WORKERS.fullmatch(arg) or name == "jest" and JEST_WORKERS.fullmatch(arg) for arg in pairs]
+    counts = [match.group(1) for match in found if match]
+    return int(counts[-1]) if counts and counts[-1].isdecimal() else 0
+
+
+class Checker:
+    def __init__(self, rules):
+        self.rules, self.denied, self.asked = rules, [], []
+
+    def read(self, text, cwd, nice=0, seen=()):
+        for folder, words in commands_in(text, cwd):
+            self.command(folder, words, nice, seen)
+
+    def command(self, cwd, words, nice, seen):
+        while words:
+            name = re.sub(r"(?<=.)@.*", "", words[0].rsplit("/", 1)[-1])
+            if words[0] in shell_git.SKIPPED or shell_git.ASSIGN_RE.match(words[0]) or name == "corepack":
+                words = words[1:]
+            elif name == "nice":
+                level, words = nice_level(words[1:])
+                nice = max(nice, level)
+            elif name in RUNNER_VALUES:
+                words = split_options(words[1:], RUNNER_VALUES[name])[1][name == "timeout":]
+            elif name == "npx":
+                words = split_options(words[1:], {"-p", "--package"})[1]
+            elif name == "node":
+                words = split_options(words[1:], NODE_VALUES)[1]
+            elif name in MANAGERS:
+                values, words = split_options(words[1:], MANAGER_VALUES)
+                folder = next((value for flag, value in values.items() if flag in FOLDER_FLAGS), "")
+                cwd = os.path.join(cwd, shell_git.expand_home(folder)) if cwd else None
+                words = self.package_command(name, cwd, words, nice, seen)
+            else:
+                self.program(re.sub(r"\.[cm]?js$", "", name), words, nice)
+                return
+
+    def package_command(self, manager, cwd, words, nice, seen):
+        action, rest = words[0] if words else "", words[1:]
+        if action in ("exec", "dlx", "x"):
+            return split_options(rest, set())[1]
+        named = action in ("run", "run-script")
+        if named:
+            rest = split_options(rest, set())[1]
+            action, rest = rest[0] if rest else "", rest[1:]
+        elif action == "t":
+            action = "test"
+        if cwd and os.path.isdir(cwd):
+            folder, scripts = package(cwd)
+            if isinstance(scripts.get(action), str) and (named or manager != "npm" or action == "test"):
+                self.script(folder, action, scripts[action], rest, nice, seen)
+                return []
+        return [] if named or manager == "npm" else [action, *rest]
+
+    def script(self, folder, name, text, args, nice, seen):
+        if any(fnmatch.fnmatchcase(name, pattern) for names in self.rules["repo_scripts"].values() for pattern in names):
+            repo = repo_name(folder)
+            if any(fnmatch.fnmatchcase(name, pattern) for pattern in self.rules["repo_scripts"].get(repo, [])):
+                self.denied.append("the script '%s' covers all of %s. Name the files, as in `yarn eslint <file>` or "
+                                   "`npx prettier --write <file>`" % (name, repo))
+        if name not in seen:
+            extra = " ".join(shlex.quote(arg) for arg in args if arg != "--")
+            self.read(text + " " + extra, folder, nice, (*seen, name))
+
+    def program(self, name, words, nice):
+        args = words[1:]
+        for program, flag in (item.split() for item in self.rules["confirm"]):
+            if program in (name, *words[0].split("/")) and flag in args:
+                self.asked.append("`%s` with %s writes outside this machine" % (program, flag))
+        if name not in self.rules["limited_tests"] or NO_RUN & set(args) or args[:1] in (["list"], ["init"]):
+            return
+        limit = self.rules["max_workers"]
+        missing = ["`nice -n 19` before the command"] * (nice < 19)
+        if not 1 <= workers_in(name, args) <= limit:
+            missing.append("`--maxWorkers=%d`%s" % (limit, " or fewer" if limit > 1 else ""))
+        if missing:
+            self.denied.append("a %s run needs %s. Run only the test files that the change needs"
+                               % (name, " and ".join(missing)))
+
+
+def answer(decision, text):
+    out = {"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": "tl-relay: " + text}
+    json.dump({"hookSpecificOutput": out}, sys.stdout)
+
+
+def changes_variables(payload):
+    collection = (payload.get("tool_input") or {}).get("collection")
+    if isinstance(collection, str):
+        try:
+            collection = json.loads(collection)
+        except ValueError:
+            return False
+    return isinstance(collection, dict) and "variable" in collection
+
+
+def main():
+    payload = json.load(sys.stdin)
+    postman = str(payload.get("tool_name")).endswith("__patchCollection")
+    command = (payload.get("tool_input") or {}).get("command")
+    if not os.environ.get("TL_RELAY_HOME") or not (changes_variables(payload) if postman else isinstance(command, str)):
+        return
+    try:
+        rules = config.command_guard(config.load(config.default_repo(), config.default_home()))
+    except config.ConfigError as exc:
+        if postman or KNOWN.search(command):
+            answer("deny", "the command guard cannot read its config, so nothing ran. %s" % exc)
+        return
+    if rules is None:
+        return
+    checker = Checker(rules)
+    if postman:
+        checker.asked.append("`variable` replaces the whole variable list of the collection. Read the current list first, and "
+                             "send the old and the new variables together")
+    else:
+        checker.read(command, payload.get("cwd"))
+    if checker.denied:
+        answer("deny", "nothing ran. %s." % "; ".join(dict.fromkeys(checker.denied)))
+    elif checker.asked and payload.get("agent_id"):
+        answer("deny", "nothing ran, because the operator must approve this and a subagent cannot ask. %s. Do not run it in "
+               "another form. Report it, and the main session runs it." % "; ".join(dict.fromkeys(checker.asked)))
+    elif checker.asked:
+        answer("ask", "%s." % "; ".join(dict.fromkeys(checker.asked)))
+
+
+if __name__ == "__main__":
+    main()
