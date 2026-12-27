@@ -1,0 +1,2 @@
+expect: check-wiki
+Several of our internal reference pages on the parcel-router and label-printer services run out this week, and both services have been refactored since those pages were written. I don't want new joiners picking up wrong queue names, defaults or endpoints from them. Can you get those pages trustworthy again, and tell me which ones you couldn't settle on your own?

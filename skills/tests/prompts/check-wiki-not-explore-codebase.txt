@@ -1,0 +1,2 @@
+expect: explore-codebase
+Our wiki has no page at all on how expired gift vouchers get cleaned up, and I'm not asking for one. I just need the answer from the current source code: which job marks a voucher as stale, where its expiry window is configured, and which other modules read that setting? I don't know which repository any of this lives in.

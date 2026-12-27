@@ -29,6 +29,7 @@ SUITES: Tuple[Suite, ...] = (
     Suite("maintainer/runtime/tests", "py", "maintainer/"),
     Suite("skills/ingest-sources/scripts", "py", None),
     Suite("skills/review-requested-prs/scripts", "py", None),
+    Suite("skills/check-wiki/scripts", "py", None),
     Suite("skills/tl-design/scripts", "py", None),
     Suite("skills/write-plan/scripts", "py", None),
     Suite("skills/write-contract/scripts", "py", "skills/write-contract/"),

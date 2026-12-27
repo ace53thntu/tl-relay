@@ -171,6 +171,7 @@ With `npx skills`, no hook loads `using-tl-relay`. The skill runs only when the 
 | Process | `review-change` | Reviews a finished task or feature against its requirements |
 | Process | `verify-done` | Runs the check behind a claim of done, fixed or passing |
 | Process | `verify-app` | Starts the app behind a change and uses it as a caller or user would |
+| Process | `check-wiki` | Checks the knowledge hub pages that expire first against the code and corrects them |
 | Workflow | `tl-design` | Takes a feature from source documents to a signed design set and its tickets |
 | Workflow | `tl-implement` | Builds one breakdown row of a signed design set into one pull request |
 | Workflow | `ingest-sources` | Snapshots design inputs, converts them to Markdown and records what changed between revisions |
