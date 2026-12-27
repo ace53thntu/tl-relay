@@ -58,6 +58,9 @@ security find-internet-password -s example -g
 security find-internet-password -s example -w
 /usr/bin/security find-generic-password -ws example
 security dump-keychain -d
+security find-generic-password -a "$(whoami)" -s example -w
+X=$(dirname $(pwd)) gh auth token
+echo $(GH_CONFIG_DIR=$(mktemp -d) gh auth token)
 EOF
 assert_deny "$H" "$(payload "$(printf 'cd /work\ngh auth token')")" "in token hoac mat khau keychain"
 
@@ -79,6 +82,8 @@ security find-generic-password -s example
 X=$(security find-generic-password -s example -w)
 security find-certificate -a
 security dump-keychain
+echo "$(GH_CONFIG_DIR=$(mktemp -d) GH_TOKEN=$(gh auth token -u example) python3 /work/s.py)"
+printf '%s\n' "$(GH_CONFIG_DIR=$(mktemp -d) GH_TOKEN=$(gh auth token -u example) gh pr view 5)"
 EOF
 
 report
