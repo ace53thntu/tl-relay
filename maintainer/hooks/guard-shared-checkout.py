@@ -113,10 +113,33 @@ def top_match(call, protected):
     return rev_parse_match(ask_git(call, "rev-parse", "--show-toplevel"), protected)
 
 
-def payload_top_is_protected(cwd, protected):
+def common_folder(call):
+    result = ask_git(call, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if result is None or result.returncode != 0 or not result.stdout.strip():
+        return None
+    return os.path.realpath(result.stdout.strip())
+
+
+def shared_stash_match(name, call, protected):
+    if name not in shared_checkout.STASH_DELETIONS:
+        return None
+    common = common_folder(call)
+    if common is None:
+        return None
+    for path in protected:
+        listed = shell_git.GitCall(path, (), {}, ())
+        if top_match(listed, (path,)) is None:
+            continue
+        if common_folder(listed) == common:
+            return path
+    return None
+
+
+def stands_in_protected(name, cwd, protected):
     if not isinstance(cwd, str) or not os.path.isdir(cwd):
         return False
-    return top_match(shell_git.GitCall(cwd, (), {}, ()), protected) is not None
+    call = shell_git.GitCall(cwd, (), {}, ())
+    return top_match(call, protected) is not None or shared_stash_match(name, call, protected) is not None
 
 
 def ls_file(call, word):
@@ -260,10 +283,10 @@ def call_outside_protected(call, protected):
                    for path in protected)
 
 
-def may_be_protected(command, call, cwd, protected):
+def may_be_protected(command, call, name, cwd, protected):
     if call is not None and call_outside_protected(call, protected):
         return False
-    if payload_top_is_protected(cwd, protected) or text_holds_protected(command, protected):
+    if stands_in_protected(name, cwd, protected) or text_holds_protected(command, protected):
         return True
     try:
         entries = shell_git.named_paths(command, cwd, os.environ)
@@ -288,11 +311,29 @@ def blocked_text(name, listed):
     )
 
 
+def shared_stash_text(name, listed):
+    return (
+        "`%s` is blocked in this worktree. All worktrees of %s share one stash list, and the command can delete "
+        "the stash of another session. Use a temporary commit on your branch, or `git stash apply`, which keeps the "
+        "stash. When this command must run here, ask the operator to run it." % (name, listed)
+    )
+
+
+def denial(name, call, protected):
+    listed = top_match(call, protected)
+    if listed:
+        return blocked_text(name, listed)
+    listed = shared_stash_match(name, call, protected)
+    if listed:
+        return shared_stash_text(name, listed)
+    return None
+
+
 def reason(command, cwd, protected):
     try:
         calls = shell_git.git_calls(command, cwd, os.environ)
     except ValueError:
-        return UNCLEAR if may_be_protected(command, None, cwd, protected) else None
+        return UNCLEAR if may_be_protected(command, None, None, cwd, protected) else None
     for call in calls:
         name = shared_checkout.loses_work(
             call.args, lambda word, call=call: is_path(word, call, protected))
@@ -300,20 +341,20 @@ def reason(command, cwd, protected):
             continue
         folder = call_folder(call)
         if not call_folder_known(call, folder):
-            if may_be_protected(command, call, cwd, protected):
+            if may_be_protected(command, call, name, cwd, protected):
                 return UNCLEAR
             continue
         if os.path.exists(folder):
-            listed = top_match(call, protected)
-            if listed:
-                return blocked_text(name, listed)
+            text = denial(name, call, protected)
+            if text:
+                return text
             continue
         if not WORKTREE_ADD.search(command):
             parent = existing_parent(folder)
-            listed = parent and top_match(shell_git.GitCall(parent, (), call.env, ()), protected)
-            if listed:
-                return blocked_text(name, listed)
-        if not call.options and not CREATOR.search(command) and payload_top_is_protected(cwd, protected):
+            text = parent and denial(name, shell_git.GitCall(parent, (), call.env, ()), protected)
+            if text:
+                return text
+        if not call.options and not CREATOR.search(command) and stands_in_protected(name, cwd, protected):
             return UNCLEAR
     return None
 

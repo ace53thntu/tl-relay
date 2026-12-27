@@ -92,6 +92,32 @@ allows "an unclear folder below another path" "git -C $HUB log -1; for f in a b;
 allows "a worktree that the command adds"     "git worktree add -q -b new $TMP/new && cd $TMP/new && git commit -m x" "$HUB"
 allows "a new repository"                     "T=\$(mktemp -d); cd \$T && git init -q && git commit -m x" "$HUB"
 
+allows "stash commands that keep every stash" "git -C $WT stash; git -C $WT stash push -m x; git -C $WT stash apply; git -C $WT stash list; git -C $WT stash show"
+allows "a stash action in a variable"         "git -C $WT stash \$A"
+for a in pop drop clear 'branch x'; do
+  denies "stash $a in a worktree"             "git stash ${a%% *}" "git -C $WT stash $a"
+  allows "stash $a in another repository"     "git -C $OTHER stash $a"
+done
+denies "a push and a pop in a worktree"       'git stash pop'      "git stash -q; true; git stash pop -q" "$WT"
+denies "a pop in a worktree after cd"         'git stash pop'      "cd $WT/sub && git stash pop"
+denies "a pop in a new folder of a worktree"  'git stash pop'      "mkdir -p $WT/fresh && cd $WT/fresh && git stash pop"
+denies "a pop in a worktree from a script"    'git stash pop'      ". $TMP/env.sh; git -C \"\$KH\" stash pop"
+ln -s "$WT" "$TMP/wtlink"
+denies "a pop through a symlink to a worktree" 'git stash pop'     "git -C $TMP/wtlink stash pop"
+denies "the shared list as the cause"         'share one stash list' "git -C $WT stash pop"
+denies "the way out of a pop"                 'git stash apply'    "git -C $WT stash pop"
+denies "the checkout before the shared list"  'uncommitted work'   "git -C $HUB stash pop"
+g -C "$OTHER" worktree add -q -b far "$TMP/far"
+allows "a pop in a worktree of another repository" "git -C $TMP/far stash pop"
+denies "a pop in an unclear folder"           'absolute path'      "$UNKNOWN && git stash pop" "$WT"
+denies "a pop after a cd to a folder that is gone" 'absolute path' "cd $TMP/gone
+git stash pop" "$WT"
+allows "a push in an unclear folder"          "$UNKNOWN && git stash push" "$WT"
+allows "a pop in an unclear folder elsewhere" "$UNKNOWN && git stash pop" "$OTHER"
+allows "a pop below another folder"           "for d in a b; do git -C $OTHER/\$d stash pop; done" "$WT"
+printf 'protected_checkouts:\n  - %s\n' "$OTHER/sub" > "$HOME_DIR/tl-relay.yaml"
+allows "a pop when the list names a subfolder" "git -C $OTHER stash pop"
+printf 'protected_checkouts:\n  - %s\n' "$HUB" > "$HOME_DIR/tl-relay.yaml"
 LOOP='do git -C "$d" stash; done'
 denies "a loop from another repository"       'absolute path'      "for d in $HUB $OTHER; $LOOP" "$OTHER"
 denies "a loop from a worktree"               'absolute path'      "for d in $HUB $OTHER; $LOOP" "$WT"

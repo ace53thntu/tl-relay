@@ -1,6 +1,8 @@
 """Decide whether a Git command can lose uncommitted work."""
 from typing import Callable, Optional, Sequence
 
+STASH_DELETIONS = frozenset(("git stash pop", "git stash drop", "git stash clear", "git stash branch"))
+
 
 def _scan(args, short_values=(), long_values=()):
     short = set()
