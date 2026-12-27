@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import pathlib
 import re
+import sys
 from datetime import datetime
 from typing import Sequence
 
@@ -263,3 +266,190 @@ def usage_rows(entries: Sequence[dict]) -> list:
             row[name] = group["tokens"][name]
         rows.append(row)
     return rows
+
+
+def _parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="task_metrics")
+    parser.add_argument("--run-dir", required=True)
+    parser.add_argument("--task", required=True)
+    parser.add_argument("--lane", required=True, choices=("code", "design-doc", "knowledge"))
+    parser.add_argument("--out", required=True)
+    return parser.parse_args(list(argv))
+
+
+def _projects_dir() -> pathlib.Path:
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    base = pathlib.Path(config) if config else pathlib.Path.home() / ".claude"
+    return base / "projects"
+
+
+def _read_usage_entries(run_dir: pathlib.Path, tasks: Sequence[str]) -> list:
+    path = run_dir / "opencode" / "usage.jsonl"
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    wanted = set(tasks)
+    entries = []
+    for index, raw in enumerate(data.splitlines()):
+        line = _parse_line(raw)
+        if line is None or str(line.get("task")) not in wanted:
+            continue
+        session = line.get("session")
+        agent = session if isinstance(session, str) and session else ("line", index)
+        tokens = {name: int(line.get(name) or 0) for name, _ in BUCKETS}
+        start = line.get("start", 0)
+        end = line.get("end", start)
+        entries.append(
+            {
+                "role": "build",
+                "model": str(line.get("model") or ""),
+                "agent": agent,
+                "tokens": tokens,
+                "stretches": [(start, end)],
+            }
+        )
+    return entries
+
+
+def _ledger_facts(run_dir: pathlib.Path, task: str) -> dict:
+    path = run_dir / "progress.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = ""
+    escaped = re.escape(task)
+    fix_pattern = re.compile(rf"^Task {escaped}: fix round (\d+)/")
+    attempt_fix_pattern = re.compile(rf"^Task {escaped}: opencode attempt (\d+) fix round")
+    attempt_pattern = re.compile(rf"^Task {escaped}: opencode attempt (\d+) started")
+    fallback_prefix = f"Task {task}: fallback to sonnet"
+    pid_pattern = re.compile(rf"^OpenCode pid: (\S+) \(task {escaped}\)")
+    session_pattern = re.compile(rf"^OpenCode session: (\S+) \(task {escaped}\)")
+
+    highest_fix = 0
+    attempt_fixes = set()
+    attempts = set()
+    pids = set()
+    sessions = set()
+    fallback = False
+    for raw in text.splitlines():
+        line = raw.lstrip("#-*> ")
+        match = fix_pattern.match(line)
+        if match:
+            highest_fix = max(highest_fix, int(match.group(1)))
+        match = attempt_fix_pattern.match(line)
+        if match:
+            attempt_fixes.add(match.group(1))
+        match = attempt_pattern.match(line)
+        if match:
+            attempts.add(match.group(1))
+        if line.startswith(fallback_prefix):
+            fallback = True
+        match = pid_pattern.match(line)
+        if match:
+            pids.add(match.group(1))
+        match = session_pattern.match(line)
+        if match:
+            sessions.add(match.group(1))
+    return {
+        "fix_rounds": highest_fix + len(attempt_fixes),
+        "opencode_attempts": len(attempts),
+        "fallback": fallback,
+        "started_runs": max(len(pids), len(sessions)),
+    }
+
+
+def _wall_seconds(entries: Sequence[dict]) -> int:
+    stretches = [stretch for entry in entries for stretch in entry["stretches"]]
+    if not stretches:
+        return 0
+    earliest = min(start for start, _ in stretches)
+    latest = max(end for _, end in stretches)
+    return int(round(latest - earliest))
+
+
+def _format_model(model: str) -> str:
+    name = model.rsplit("/", 1)[-1]
+    if name.startswith("claude-"):
+        name = name[len("claude-") :]
+    return name
+
+
+def _format_duration(seconds: int) -> str:
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes, rest = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m{rest}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h{minutes}m"
+
+
+def _format_count(value: int) -> str:
+    if value < 1000:
+        return str(value)
+    if value < 1_000_000:
+        return f"{value / 1000:.1f}k"
+    return f"{value / 1_000_000:.1f}M"
+
+
+def _short_form(record: dict) -> str:
+    parts = []
+    for row in record["usage"]:
+        total_in = row["input"] + row["cache_write"] + row["cache_read"]
+        parts.append(
+            f"{row['role']} {_format_model(row['model'])} {_format_duration(row['active_s'])} "
+            f"{_format_count(total_in)} in {_format_count(row['output'])} out"
+        )
+    parts.append(f"fixes {record['fix_rounds']}")
+    parts.append(f"wall {_format_duration(record['wall_s'])}")
+    if record["incomplete"]:
+        parts.append("metrics incomplete: " + ", ".join(record["incomplete"]))
+    return " — " + "; ".join(parts)
+
+
+def main(argv: Sequence[str]) -> int:
+    args = _parse_args(argv)
+    run_dir = pathlib.Path(args.run_dir)
+    out = pathlib.Path(args.out)
+    tasks = args.task.split(",")
+    try:
+        transcript_entries = agent_entries(_projects_dir(), run_dir, tasks)
+        opencode_entries = _read_usage_entries(run_dir, tasks)
+        facts = _ledger_facts(run_dir, tasks[0])
+        entries = transcript_entries + opencode_entries
+        rows = usage_rows(entries)
+        build_present = any(entry["role"] == "build" for entry in transcript_entries) or (
+            not facts["fallback"] and bool(opencode_entries)
+        )
+        review_present = any(entry["role"] == "review" for entry in transcript_entries)
+        incomplete = []
+        if not build_present:
+            incomplete.append("build")
+        if args.lane != "design-doc" and not review_present:
+            incomplete.append("review")
+        if facts["started_runs"] > len(opencode_entries):
+            incomplete.append("opencode")
+        record = {
+            "plan": run_dir.name,
+            "tasks": tasks,
+            "lane": args.lane,
+            "fix_rounds": facts["fix_rounds"],
+            "opencode_attempts": facts["opencode_attempts"],
+            "fallback": facts["fallback"],
+            "wall_s": _wall_seconds(entries),
+            "incomplete": incomplete,
+            "usage": rows,
+        }
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+    except OSError as error:
+        print(f"task_metrics: {out}: {error}", file=sys.stderr)
+        return 1
+    print(_short_form(record))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
