@@ -297,6 +297,9 @@ command_guard:
   repo_scripts:
     acme-app: [lint, "format:*"]
   confirm: ["acme-cli --yes"]
+  accounts:
+    acme-org: work-user
+  worktree_root: ~/worktrees
 ```
 
 The hook reads the values for each command, so a change needs no `install`. Without the block the hook does nothing, and an empty block `{}` turns on only the Postman check.
@@ -307,15 +310,19 @@ The hook reads the values for each command, so a change needs no `install`. With
 | `max_workers` | A higher number of workers. The default is 1, and a percentage counts as no limit | Denies |
 | `repo_scripts` | A package script that matches a pattern, in the repository with that name in the `origin` URL | Denies |
 | `confirm` | A command with the program and the flag | Asks the operator. In a subagent it denies, because nobody can answer there |
+| `accounts` | `gh` without `GH_TOKEN`, or with the token of another account than the one of the repository owner | Denies |
+| `worktree_root` | `git worktree add` with a target outside this folder | Denies |
 | None | `patchCollection` with `variable`, which replaces the whole variable list | The same as `confirm` |
 
 - The hook reads the scripts of the nearest `package.json`, so `npm test` counts as the program that the script runs.
 - It follows `npx`, `corepack`, `node`, `yarn`, `npm` and `pnpm` with a folder option, and runners such as `env`, `timeout` and `xargs`.
 - A program also matches a folder in its path, so `node tools/acme-cli/bin/cli.mjs --yes` counts as `acme-cli`.
+- For `accounts`, the owner comes from `-R`, a GitHub URL, an `api repos/…` path or the `origin` of the folder. An owner that the table does not list passes. Without an owner, as in `gh search`, any token passes and a missing token is denied.
+- The hook knows the account only from `$(gh auth token -u <account>)`, also through a variable or `export`. Any other token passes. `gh auth`, `gh config`, `gh --version` and `--help` need no token.
 - Commands that run no test pass, such as `vitest list` and `jest --listTests`.
-- When the block is wrong, the hook denies commands that name `yarn`, `npm`, `npx`, `pnpm`, `vitest` or `jest`, and names the key.
+- When the block is wrong, the hook denies commands that name `yarn`, `npm`, `npx`, `pnpm`, `vitest`, `jest`, `gh` or `worktree`, and names the key.
 
-Limits. The hook reads the command text once and does not run it. It does not see a script that runs as its own program, `eval`, `bash -c`, a package that `--filter` selects from another folder, or a worker limit in the test config.
+Limits. The hook reads the command text once and does not run it. It does not see a script that runs as its own program, `eval`, `bash -c`, a package that `--filter` selects from another folder, or a worker limit in the test config. It does not check the account of `git push` and `git fetch`, and a worktree target in an unknown variable passes.
 
 ## Configuration
 

@@ -24,18 +24,47 @@ NO_RUN = {"--version", "-v", "--help", "-h", "--listTests", "--showConfig", "--c
 WORKERS = re.compile(r"--(?:maxWorkers|max-workers|maxThreads|maxForks|poolOptions\.\w+\.max(?:Threads|Forks))[= ](\S+)")
 JEST_WORKERS = re.compile(r"-w[= ]?(\S+)")
 ONE_WORKER = re.compile(r"--runInBand|--no-file-parallelism|--fileParallelism[= ]false|--poolOptions\.\w+\.single(?:Thread|Fork)(?:=true)?")
-KNOWN = re.compile(r"\b(?:yarn|npm|npx|pnpm|vitest|jest)\b")
+KNOWN = re.compile(r"\b(?:yarn|npm|npx|pnpm|vitest|jest|gh|worktree)\b")
+TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
+UNKNOWN = "?"
+GH_LOCAL = {"auth", "version", "help", "completion", "config", "alias", "extension"}
+GH_OWNER = re.compile(r"(?:https?://)?(?:api\.)?github\.com[/:](?:repos/)?([\w.-]+)/|/?(?:repos|orgs)/([\w.-]+)(?:/|$)|(?:org|user):([\w.-]+)$")
 
 
 class Reader(shell_git._Reader):
     def __init__(self, cwd):
         super().__init__(cwd, os.environ)
         self.commands = []
+        self.tokens = {}
+        self.active = next((UNKNOWN for name in TOKENS if os.environ.get(name)), None)
+
+    def account(self, word, value):
+        if value == shell_git.PLACEHOLDER and word.subs:
+            texts = self.resolve_all([token for token in word.subs[0] if isinstance(token, shell_git.Word)])
+            if [text.rsplit("/", 1)[-1] for text in texts[:3]] != ["gh", "auth", "token"]:
+                return UNKNOWN
+            user = split_options(texts[3:], {"-u", "--user", "-h", "--hostname"})[0]
+            found = user.get("-u") or user.get("--user") or ""
+            return UNKNOWN if shell_git.unknown(found) else found
+        variable = shell_git.VAR_RE.fullmatch(value)
+        if variable:
+            return self.tokens.get(variable.group(1) or variable.group(2), UNKNOWN)
+        return UNKNOWN if value else None
 
     def run_command(self, words, allow_source=True):
-        texts = self.resolve_all(words)
+        texts, token, export = self.resolve_all(words), self.active, False
+        for word in words:
+            match = shell_git.ASSIGN_RE.match(word.text)
+            if match and not word.dropped:
+                self.tokens[match.group(1)] = found = self.account(word, match.group(3))
+                token = found if match.group(1) in TOKENS else token
+            export = export or word.text == "export"
+            if export and word.text in TOKENS:
+                token = self.tokens.get(word.text)
+        if export:
+            self.active = token
         if texts:
-            self.commands.append((self.cwd, texts))
+            self.commands.append((self.cwd, texts, token))
         super().run_command(words, allow_source)
 
 
@@ -44,8 +73,8 @@ def commands_in(text, cwd):
         reader = Reader(cwd)
         reader.run_tokens(shell_git.ShellScanner(text).scan(), False)
     except ValueError:
-        return []
-    return reader.commands
+        return [], []
+    return reader.commands, reader.calls
 
 
 def split_options(words, valued):
@@ -80,10 +109,27 @@ def package(folder):
     return folder, {}
 
 
-def repo_name(folder):
+def origin(folder):
     url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=folder, stdin=subprocess.DEVNULL,
                          capture_output=True, text=True).stdout.strip()
-    return re.sub(r"\.git$", "", re.split(r"[/:]", url.rstrip("/"))[-1])
+    return ["", "", *re.split(r"[/:]", re.sub(r"\.git$", "", url.rstrip("/")))][-2:]
+
+
+def gh_owner(cwd, args):
+    values = [arg.split("=", 1)[1] if re.match(r"--(?:repo|owner)=", arg) else value if arg in ("-R", "--repo", "--owner") else ""
+              for arg, value in zip(args, [*args[1:], ""])]
+    named = next((value for value in values if value), "")
+    if not named and args[0] == "repo" and len(args) > 2 and re.fullmatch(r"[\w.-]+/[\w.-]+", args[2]):
+        named = args[2]
+    if named:
+        return "" if shell_git.unknown(named.split("/")[0]) else re.sub(r"^(?:https?://)?github\.com/", "", named).split("/")[0]
+    for arg in args[1:]:
+        match = GH_OWNER.match(arg)
+        if match:
+            return next(filter(None, match.groups()))
+    if args[0] in ("search", "gist") or args[0] == "api" and not any("{owner}" in arg for arg in args):
+        return ""
+    return origin(cwd)[0] if cwd and os.path.isdir(cwd) else ""
 
 
 def workers_in(name, args):
@@ -97,11 +143,46 @@ def workers_in(name, args):
 
 class Checker:
     def __init__(self, rules):
-        self.rules, self.denied, self.asked = rules, [], []
+        self.rules, self.denied, self.asked, self.token = rules, [], [], None
 
     def read(self, text, cwd, nice=0, seen=()):
-        for folder, words in commands_in(text, cwd):
+        commands, calls = commands_in(text, cwd)
+        for folder, words, token in commands:
+            self.token = token
             self.command(folder, words, nice, seen)
+        for call in calls:
+            if self.rules["worktree_root"] and call.args[:2] == ("worktree", "add"):
+                self.worktree(call)
+
+    def worktree(self, call):
+        words, target, folder = call.args[2:], "", call.cwd or ""
+        for flag, value in zip(call.options, call.options[1:]):
+            if flag == "-C":
+                folder = os.path.join(folder, value)
+        while words and not target:
+            words = split_options(words, {"-b", "-B", "--reason"})[1]
+            target, words = (words[0], words[1:]) if words else ("", [])
+        path = os.path.join(folder, shell_git.expand_home(target))
+        if not target or not os.path.isabs(path) or shell_git.unknown(path):
+            return
+        root = os.path.realpath(self.rules["worktree_root"])
+        if not os.path.realpath(path).startswith(root + os.sep):
+            self.denied.append("a worktree goes below %s/, and not to %s" % (self.rules["worktree_root"], target))
+
+    def github(self, cwd, args):
+        accounts = self.rules["accounts"]
+        if not accounts or not args or args[0] in GH_LOCAL or args[0].startswith("--") or {"--help", "-h"} & set(args):
+            return
+        owner = gh_owner(cwd, args)
+        account = accounts.get(owner)
+        if self.token == UNKNOWN or owner and not account or self.token and self.token == (account or self.token):
+            return
+        form = "`GH_TOKEN=$(gh auth token -u %s) gh …`"
+        if account:
+            self.denied.append("`gh` for %s needs the token of its account: " % owner + form % account)
+        else:
+            self.denied.append("`gh` needs the token of the account that owns the repository: "
+                               + ", ".join("%s for %s" % (form % user, name) for name, user in accounts.items()))
 
     def command(self, cwd, words, nice, seen):
         while words:
@@ -122,6 +203,9 @@ class Checker:
                 folder = next((value for flag, value in values.items() if flag in FOLDER_FLAGS), "")
                 cwd = os.path.join(cwd, shell_git.expand_home(folder)) if cwd else None
                 words = self.package_command(name, cwd, words, nice, seen)
+            elif name == "gh":
+                self.github(cwd, words[1:])
+                return
             else:
                 self.program(re.sub(r"\.[cm]?js$", "", name), words, nice)
                 return
@@ -145,7 +229,7 @@ class Checker:
 
     def script(self, folder, name, text, args, nice, seen):
         if any(fnmatch.fnmatchcase(name, pattern) for names in self.rules["repo_scripts"].values() for pattern in names):
-            repo = repo_name(folder)
+            repo = origin(folder)[1]
             if any(fnmatch.fnmatchcase(name, pattern) for pattern in self.rules["repo_scripts"].get(repo, [])):
                 self.denied.append("the script '%s' covers all of %s. Name the files, as in `yarn eslint <file>` or "
                                    "`npx prettier --write <file>`" % (name, repo))

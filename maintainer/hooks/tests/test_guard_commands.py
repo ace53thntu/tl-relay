@@ -166,11 +166,67 @@ class Postman(GuardCase):
         self.assertEqual(self.hook(self.VARIABLES, "mcp__postman__putCollection")[0], "allow")
 
 
+class Accounts(GuardCase):
+    config = CONFIG + "  accounts:\n    acme-org: work-user\n    me: home-user\n"
+    WORK, HOME = ("GH_TOKEN=$(gh auth token -u %s) " % user for user in ("work-user", "home-user"))
+
+    def test_denies_gh_without_a_token(self):
+        self.check("deny", "gh pr view 5", "nice gh pr list | head", "gh search prs --author me", "gh api graphql -f query=x",
+                   "for n in 1 2; do gh pr view $n; done", "S=$(gh pr view 5 --json state)", "GH_TOKEN= gh pr view 5",
+                   "GH_TOKEN=x; gh pr view 5")
+
+    def test_names_the_account_of_the_repository(self):
+        for command, user in (("gh pr view 5", "work-user"), ("gh pr view 5 -R me/tool", "home-user"),
+                              ("gh api repos/me/tool/pulls", "home-user"), ("gh repo clone me/tool", "home-user"),
+                              ("R=me/tool; gh pr view 5 --repo=$R", "home-user"),
+                              ("gh pr view https://github.com/me/tool/pull/5", "home-user")):
+            with self.subTest(command=command):
+                self.assertIn("GH_TOKEN=$(gh auth token -u %s)" % user, self.hook({"command": command})[1])
+
+    def test_denies_the_token_of_another_account(self):
+        self.check("deny", self.HOME + "gh pr view 5", self.WORK + "gh pr view 5 -R me/tool", "GH_TOKEN=$(gh auth token) gh pr view 5",
+                   "T=$(gh auth token --user home-user); GH_TOKEN=$T gh pr view 5",
+                   "export GH_TOKEN=$(gh auth token -u home-user); gh pr view 5")
+
+    def test_allows_the_right_token(self):
+        self.check("allow", self.WORK + "gh pr view 5", self.HOME + "gh pr view 5 -R me/tool", self.WORK + "nice gh pr view 5",
+                   "T=$(gh auth token -u work-user 2>/dev/null)\nGH_TOKEN=$T gh pr view 5", "env GH_TOKEN=abc gh pr view 5",
+                   "export GH_TOKEN=$(gh auth token -u work-user); gh pr view 5 && gh pr list",
+                   self.HOME + "gh search prs --author me", "GH_TOKEN=$TOKEN gh pr view 5")
+
+    def test_allows_gh_that_needs_no_account(self):
+        self.check("allow", "gh auth token -u work-user", "gh auth status", "gh --version", "gh pr view --help", "echo 'gh pr view'",
+                   "gh api repos/other/tool/releases", "gh pr view 5 -R other/tool", "git log --grep gh")
+
+    def test_reads_the_repository_of_the_folder(self):
+        self.check("deny", "cd repo && " + self.HOME + "gh pr view 5", cwd=self.root)
+
+
+class Worktrees(GuardCase):
+    config = CONFIG + "  worktree_root: /srv/trees\n"
+
+    def test_denies_a_worktree_outside_the_root(self):
+        self.check("deny", "git worktree add .worktrees/a", "git worktree add -b x ../a origin/main", "git worktree add /srv/trees-old/a",
+                   "git -C /srv/trees/a worktree add b/../../../c", "W=/tmp/a; git worktree add --detach $W main",
+                   "git worktree add -q --reason r /srv/trees", "cd /srv && git worktree add a")
+
+    def test_names_the_root(self):
+        self.assertIn("/srv/trees/", self.hook({"command": "git worktree add a"})[1])
+
+    def test_allows_a_worktree_below_the_root(self):
+        self.check("allow", "git worktree add /srv/trees/a", "git worktree add -q -b x /srv/trees/shop/a origin/main",
+                   "W=/srv/trees; git worktree add --detach \"$W/a\" main", "cd /srv/trees && git worktree add a",
+                   "git -C /srv/trees worktree add ./a")
+
+    def test_allows_an_unknown_target_and_other_actions(self):
+        self.check("allow", "git worktree add $TARGET_NOBODY_SETS/a", "git worktree list", "git worktree remove a", "echo git worktree add a")
+
+
 class NoConfig(GuardCase):
     config = "project:\n  name: x\n"
 
     def test_does_nothing(self):
-        self.check("allow", "npx vitest run", "yarn lint", "acme-cli push --yes")
+        self.check("allow", "npx vitest run", "yarn lint", "acme-cli push --yes", "gh pr view 5", "git worktree add a")
         self.assertEqual(self.hook(Postman.VARIABLES, PATCH)[0], "allow")
 
 
