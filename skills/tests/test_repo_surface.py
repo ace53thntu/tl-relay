@@ -40,7 +40,7 @@ class RepoSurfaceTest(unittest.TestCase):
         import subprocess
         tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files"], stdout=subprocess.PIPE,
                                  check=True).stdout.decode().splitlines()
-        kept = {"__init__.py", "neutral.py", "install.py", "config.py", "yamlio.py"}
+        kept = {"__init__.py", "neutral.py", "install.py", "config.py", "yamlio.py", "shell_git.py", "shared_checkout.py"}
         self.assertEqual({p.split("/")[2] for p in tracked if p.startswith("maintainer/runtime/")
                           and p.count("/") == 2 and p.endswith(".py")}, kept)
         for gone in ("design/", "evals/", "workflows/", "lessons/", "repos/"):

@@ -211,6 +211,46 @@ Set `remove` for the profile in `install.secret_guard`. Run `/usr/bin/python3 ma
 | `remove` and a chained prefix | `remove` keeps a `CLAUDE_CODE_SHELL_PREFIX` that chains another program with the guard script and deletes the mode; the guard then denies. Edit that value by hand. |
 | `remove` and `TL_RELAY_HOME` | `remove` leaves `TL_RELAY_HOME` in the profile's `env`. |
 
+## Shared checkouts
+
+`guard-shared-checkout.py` denies a Git command that can lose uncommitted work in a checkout that several sessions share. List each checkout in `<home>/tl-relay.yaml`:
+
+```yaml
+protected_checkouts:
+  - /path/to/shared/checkout
+```
+
+The hook reads the list for each risky command, so a new path needs no `install`. Without a list the hook does nothing.
+
+| Command | Denied | Allowed |
+|---|---|---|
+| `git stash` | Every other action | `list`, `show` |
+| `git restore` | Any restore that writes files | `--staged` alone |
+| `git checkout` | With paths, `-f`, `-p`, `--ours` or `--theirs` | A branch switch |
+| `git switch` | `-f`, `--discard-changes` | A branch switch |
+| `git reset` | `--hard`, `--merge` | Any other reset |
+| `git clean` | Any clean that deletes | `-n`, `--dry-run` |
+| `git commit` | Always | |
+| Any Git command | `--autostash` | `pull --ff-only`, `fetch`, `merge --ff-only` |
+
+- The hook follows `cd`, `git -C`, variables and the `.sh` files that the command sources. A worktree has its own top folder, so the hook leaves it alone.
+- When the folder is not clear, the hook denies the command if it names a listed checkout or the session stands in one. A path counts in any spelling: absolute, relative, with `~` or a variable, through a symlink, or as a pattern such as `*/`. A `cd` to a folder that does not exist is not clear either. The reason asks for an absolute path or a simpler command. A `git checkout` of a word that the hook cannot read counts as a checkout of files.
+- When the list cannot be read, the hook denies the commands of the second column in every repository and names the error. A command that cannot be parsed, and a `git checkout` of one word in an unclear folder, still run then.
+
+Limits. The hook reads the command text once, from top to bottom, and does not run it:
+
+- **Not followed:** a script that runs as its own program, `eval`, `bash -c`, `bash <<E`, `find -exec`, a command inside `trap`, an alias, `$(…)` in the body of a heredoc, and a runner other than `env`, `exec`, `nice`, `nohup`, `sudo`, `timeout` and `xargs`. `env -C` is ignored.
+- **Branches and functions:** both sides of an `if` count as run, in text order. The body of a function counts where it is written, not where it is called. A function that hands `"$@"` to `git` passes, and so does one written as `function name {`.
+- **Variables:** a Git action in a variable, such as `git $A`, and a Git command in an array pass.
+- **Sourced scripts:** the hook reads one only when the command itself holds `git` and a word such as `stash` or `commit`.
+- **Folders:** a loop over the output of a command, such as `ls <parent> | while read -r d`, passes when the text names no listed checkout. A `cd` that fails is noticed only when the session stands in a listed checkout, and not when the command also holds a word such as `mkdir`, `cp` or `init`.
+- **Other Git commands:** `rm -f`, `merge --abort`, `rebase --abort`, `checkout -m`, `switch -m`, `checkout-index -f` and `read-tree --reset -u` are allowed, and so are shortened options such as `reset --har`. `git -c rebase.autoStash=true` and the same setting in a Git config pass, as do a lone `--git-dir` and `time -p git`.
+- **Stashes:** all worktrees of a repository share one stash list. `git stash pop`, `drop` and `clear` in a worktree can take a stash that was made in the listed checkout.
+- **Quoting:** `$'it\'s'` is read wrongly, so a command with it can pass or be denied without cause.
+- **Time:** when Git takes over 5 seconds to answer, the command runs.
+
+Each entry of the list must be the top folder of the checkout, spelled as `git rev-parse --show-toplevel` prints it. Another entry protects nothing, and the hook does not report it.
+
 ## Configuration
 
 Config has two layers.
@@ -218,7 +258,7 @@ Config has two layers.
 | Layer | File | Holds |
 |---|---|---|
 | Repository | `maintainer/tl-relay.yaml` | `apiVersion` and `kind` only |
-| Local | `<home>/tl-relay.yaml` | Workspace root (`project.root`), Claude config directories (`install`), neutrality patterns, and the `operator_language` that `retro` reads |
+| Local | `<home>/tl-relay.yaml` | Workspace root (`project.root`), Claude config directories (`install`), the shared checkouts (`protected_checkouts`), neutrality patterns, and the `operator_language` that `retro` reads |
 
 `<home>` is `$TL_RELAY_HOME`, else the default home `~/.tl-relay`. `sdlc.py`, `install` and `retro` find the home this way. The guardrail hooks take it from `TL_RELAY_HOME` and use no default home. Choose it with `install --home`, which writes `TL_RELAY_HOME` into each user `settings.json`.
 
