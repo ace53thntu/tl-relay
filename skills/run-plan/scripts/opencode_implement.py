@@ -636,6 +636,22 @@ class TrackedSecrets(Exception):
     pass
 
 
+class ClosedNpmrc(Exception):
+    pass
+
+
+def _is_closed_npmrc(path: str) -> bool:
+    if os.path.basename(path).casefold() != ".npmrc":
+        return False
+    try:
+        with open(path, "rb"):
+            return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 def guard_profile(worktree: str) -> str | None:
     if not secret_guard.supported():
         if sys.platform == "darwin":
@@ -650,7 +666,10 @@ def guard_profile(worktree: str) -> str | None:
     secret_guard.self_check(home, tl_home)
     tracked = secret_guard.blocking_files(worktree, home, settings)
     if tracked:
-        raise TrackedSecrets([os.path.relpath(path, worktree) for path in tracked])
+        names = [os.path.relpath(path, worktree) for path in tracked]
+        if all(_is_closed_npmrc(path) for path in tracked):
+            raise ClosedNpmrc(names)
+        raise TrackedSecrets(names)
     return secret_guard.build_profile(home, readable=secret_guard.readable_files([worktree], home, settings),
                                       temp=secret_guard.temp_roots(os.environ),
                                       settings_path=os.path.join(tl_home, secret_guard.SETTINGS_FILE))
@@ -792,6 +811,12 @@ def main(argv: list[str]) -> int:
     except TrackedSecrets as exc:
         print("\n".join(f"tracked protected file: {path}" for path in exc.args[0]), file=sys.stderr)
         return 8
+    except ClosedNpmrc as exc:
+        print("\n".join(f"cannot read {path}: the secret guard keeps it closed" for path in exc.args[0]),
+              file=sys.stderr)
+        print("Put the worktree path in the Bash command, as in: W=<worktree> bash <script>\n"
+              "If the path is already there, .npmrc may hold a credential.", file=sys.stderr)
+        return 10
     except secret_guard.GuardError as exc:
         print(f"secret guard: {exc}", file=sys.stderr)
         return 9
