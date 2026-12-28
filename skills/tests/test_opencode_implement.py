@@ -2178,6 +2178,46 @@ class GuardTest(StubCase):
         self.assertEqual(self.all_calls(), [])
         self.assertNotIn("OpenCode pid", self.ledger_text())
 
+    def close(self, name):
+        path = self.worktree / name
+        path.parent.mkdir(exist_ok=True)
+        self.track(name)
+        path.chmod(0)
+        self.addCleanup(lambda: path.exists() and path.chmod(0o600))
+
+    def test_closed_npmrc_exits_10(self):
+        self.enable()
+        self.close(".npmrc")
+        self.close("sub/.npmrc")
+        code, _ = self.run_main()
+        self.assertEqual(code, 10)
+        self.assertIn("cannot read .npmrc: the secret guard keeps it closed\n", self.err)
+        self.assertIn("cannot read sub/.npmrc: the secret guard keeps it closed\n", self.err)
+        self.assertIn("Put the worktree path in the Bash command, as in: W=<worktree> bash <script>\n", self.err)
+        self.assertIn("If the path is already there, .npmrc may hold a credential.\n", self.err)
+        self.assertEqual(self.all_calls(), [])
+        self.assertNotIn("OpenCode pid", self.ledger_text())
+
+    def test_readable_npmrc_with_a_credential_exits_8(self):
+        self.enable()
+        self.track(".npmrc")
+        (self.worktree / ".npmrc").write_text("//example.invalid/:_auth" + "Token=abc123\n")
+        self.assertEqual(self.run_main()[0], 8)
+        self.assertIn("tracked protected file: .npmrc", self.err)
+
+    def test_closed_npmrc_beside_a_key_file_exits_8(self):
+        self.enable()
+        self.close(".npmrc")
+        self.track("server.key")
+        self.assertEqual(self.run_main()[0], 8)
+        self.assertIn("tracked protected file: server.key", self.err)
+
+    def test_deleted_npmrc_exits_8(self):
+        self.enable()
+        self.track(".npmrc")
+        (self.worktree / ".npmrc").unlink()
+        self.assertEqual(self.run_main()[0], 8)
+
     def test_committed_env_does_not_stop_the_run(self):
         self.enable()
         self.track(".env.test")

@@ -41,6 +41,7 @@ Read this when run-plan setup finds a ledger at `<workspace>/progress.md`.
   OpenCode cleanup failed:
   fix round 2 dispatched
   Task <N>: stopped — secret guard
+  Task <N>: npmrc closed
   ```
 
 - From step 3 on, match each ledger line after skipping its leading `#`, `-`, `*` or `>` marks and spaces.
