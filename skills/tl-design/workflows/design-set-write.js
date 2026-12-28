@@ -64,6 +64,16 @@ const files = m => ({
   routes: `${root}/lld/${m}/api/4-*.md`,
   overview: `${root}/overview.md`,
 })
+// Writers run in parallel, so the first module alone owns the shared container page.
+const container = `${root}/lld/index.md`
+const ownsContainer = m => m === a.modules[0]
+const editOnly = m => {
+  const f = files(m)
+  const pages = `${f.contract} and ${f.lld}, the pages in the directory beside it named after it, ${f.api}`
+  const notes = `${root}/implementation-notes.md`
+  return `Edit only ${pages}, ${ownsContainer(m) ? `${notes}, and ${container}` : `and ${notes}`}.`
+}
+const titles = 'The title and H1 of the module page and of its API, scenarios and execution logic pages each opens with the set title and the module name, such as `Example Planning Stock LLD` for the module Stock of the set Example Planning. A publish space holds each title once.'
 const check = m => {
   const f = files(m)
   return `python3 ${a.skills}/write-contract/scripts/check_contract.py --contract ${f.contract} --lld ${f.api} --api ${f.api} --module ${m} --common ${f.api}`
@@ -98,10 +108,12 @@ function writePrompt(m) {
     `Read ${f.overview}, the use case pages under ${root}/use-cases, ${f.api}, and these shared pages: ${shared}.`,
     `Write ${f.contract}. Run render_lld.py with --contract ${f.contract} --lld ${f.api} --module ${m} --common ${f.api}. It writes the route pages at ${f.routes}. Then write the section 4 route table, the \`**Rules:**\` list on each route page and the other LLD sections.`,
     'Section 1 holds the scope, the Out of scope list and the scenarios. In a set with several modules, the Scenarios block sits on a child page, as write-design sets. A module with routes keeps section 4 on its API page, as write-design sets. An LLD has no traceability page and no code changes page; the code changes belong to the implementation plan. A route page is titled `API 4.N: <METHOD path> - <summary>`, and any other section 4 element page `<Kind> 4.N: <name> - <summary>`, such as `Workflow 4.1: pickupBookingThWorkflow - Run one booking attempt`. Neither title carries the module name. Each element names its reason in the slot write-design sets: a UC-n, NFR-n or HLA 4.N, a module rule, or a criterion id of the register. A dependency is one sentence that links dependencies.md and names the DEP-n id. Section 5 holds no pseudo-code; the implementation plan does.',
+    titles,
+    ...(ownsContainer(m) ? [`Write ${container}, titled \`<Set title>: LLDs\`, as write-design sets. It links the page of each module: ${a.modules.join(', ')}. Keep the entries it already has.`] : []),
     'Return each table, column, index, check constraint, route, interface, metric and event that names no reason as a question. Delete it only when the LLD has never passed G-design.',
     `Run ${check(m)} and fix what it reports until it exits 0.`,
     `Run ${budget(m)} after the last edit. ${meetBudget}`,
-    `Edit only ${f.contract} and ${f.lld}, the pages in the directory beside it named after it, ${f.api}, and ${root}/implementation-notes.md.`,
+    editOnly(m),
     'Return the last check_contract and doc_budget exit codes, an empty addressed list, and the absolute paths you wrote. Include the implementation-notes.md path in the paths when you moved an item.',
   ].join('\n')
 }
@@ -114,8 +126,10 @@ function reviewPrompt() {
     'Invoke the write-contract and write-design skills and read them, so you know the rules the writers followed.',
     `The shared pages are ${shared}.`,
     `The module files are:\n${sets}`,
+    `The LLDs container is ${container}. A missing container, or one that misses a module, is a finding of module ${a.modules[0]}.`,
     `Run these once per module, and file each page they report as one LENGTH finding:\n${a.modules.map(budget).join('\n')}`,
     'Review the Scenarios, API and Execution logic child pages of an LLD as part of that LLD. Moving those blocks onto child pages breaks no write-design rule. A traceability page or a code changes page under an LLD is a finding. So is a section 4 child page whose title carries the module name or misses the `API 4.N:` or `<Kind> 4.N:` format.',
+    `${titles} A page that breaks this is a finding.`,
     'File each finding once, under one category.',
     'LOST: a fact the Overview or its child pages state that the LLD or contract dropped.',
     'MISCITED: a criterion, decision or page cited for something it does not say.',
@@ -137,7 +151,7 @@ function fixPrompt(m, list) {
     `Fix these findings:\n${list.map(x => `${x.id} [${x.category}] ${x.file}: ${x.summary}`).join('\n')}`,
     `Run ${check(m)} after the last edit and fix what it reports until it exits 0.`,
     `Run ${budget(m)} after the last edit. ${meetBudget}`,
-    `Edit only ${f.contract} and ${f.lld}, the pages in the directory beside it named after it, ${f.api}, and ${root}/implementation-notes.md.`,
+    editOnly(m),
     'Return the check_contract and doc_budget exit codes, the ids you addressed, and the absolute paths you wrote. Include the implementation-notes.md path in the paths when you moved an item.',
   ].join('\n')
 }

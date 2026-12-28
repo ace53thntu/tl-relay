@@ -163,11 +163,11 @@ Advance `step` only when the step's output exists and its human action is done.
 
 | # | Step | Persona → skill/tool | Output | Operator |
 | --- | --- | --- | --- | --- |
-| 1 | Ingest | `design-writer` → `ingest-sources`. For a `stories` revision: 1 to 4.3, then 4.6 and 4.7. The session runs 4.4 and 4.5 | `sources/`, drift record | Accepts the drift, signs `G-ingest` |
+| 1 | Ingest | `design-writer` → `ingest-sources`. For a `stories` revision: 1 to 4.3, then 4.6 and 4.7. The session runs 4.4 and 4.5 | `sources/`, drift record, [Overlapping sets](#overlapping-sets) | Accepts the drift, signs `G-ingest` |
 | 2 | Interview | tech lead → `AskUserQuestion` | `decisions.md`, Interview section | Answers the gaps |
 | 3 | Plan | tech lead | `plan.md`: pages to write, key decisions expected | Approves the outline |
 | 4 | Draft HLA | `design-writer` → `write-hla`, `write-design` | Overview, use case, Schema changes and Dependencies pages | None |
-| 5 | Persona review | `design-persona-review.js` → SA, SE, QA, Security, stage `hla` | `rounds/hla-r<n>/findings.json` | None |
+| 5 | Persona review | `design-persona-review.js` → SA, SE, QA, Security, plus Temporal when it applies, stage `hla` | `rounds/hla-r<n>/findings.json` | None |
 | 6 | Decision loop | see [Decision loop](#decision-loop) | Updated pages, `decisions.md` | Key decisions |
 | 7 | Sign HLA | tech lead → check scripts, head | `head.md` | Signs `G-hla` |
 | 8 | LLD + contracts | `design-set-write.js`: `write`, `review`, `fix`, `rereview` | `lld/`, `contracts/` | None |
@@ -184,6 +184,19 @@ Every `design-writer` dispatch prompt, in `plugin`, `bare` and `none` mode, quot
 
 Questions to the operator go through `AskUserQuestion` in the language `operator_language` names, `en` when it is unset, at most 4 per round, by the [Ask rule](#ask-rule). Ids and
 code terms stay unchanged.
+
+## Overlapping sets
+
+Step 1 ends with this search. The interview starts only after its result is on file.
+
+1. List each route path, table and workflow that the sources name or change.
+2. Search each name under `$DROOT/designs/*/`, and drop the hits in `D` itself.
+3. Write one row per matching set in the Overlapping sets section of `decisions.md`: the set, the shared name, the rule it
+   states with its page#anchor, and whether the new sources agree. Add the section when the file has none. With no match,
+   write one row that says `none` and lists the names searched.
+4. Turn each row that disagrees into an interview question: which rule holds, and does this set replace the other one.
+
+A matching set shows what another design planned. Only the code at the baseline shows what the route does today.
 
 ## Decision loop
 
@@ -239,7 +252,7 @@ Steps 5 and 9 call the `Workflow` tool with `scriptPath` `<skill dir>/workflows/
 | `stage` | `hla` at step 5, `design` at step 9 |
 | `round` | The current `round` |
 | `pages` | Absolute paths of the pages the stage wrote or changed |
-| `temporal` | `true` only at stage `design`, only when a page names a Temporal workflow, schedule or worker, and only when the `temporal-workflow-design-critic` skill is available. Otherwise note the skipped persona in `workflow-state.md` |
+| `temporal` | `true` at either stage when a page in `pages` names a Temporal workflow, schedule or worker and the `temporal-workflow-design-critic` skill is available. When a page names one and the skill is missing, pass `false` and note the skipped persona in `workflow-state.md` |
 | `ledger` | Absolute path of `D/decisions.md` |
 | `agents` | `plugin` when the session lists `tl-relay:solution-architect`, `bare` when it lists `solution-architect`, else `none` |
 | `workspace` | The absolute workspace root; required when `temporal` is `true` |
@@ -358,7 +371,7 @@ Write the Overview, use case pages, Schema changes and Dependencies pages first,
 
 The design root has no git. Before each `fix` run, copy `$D` to a directory in the session scratchpad and pass that directory as `scratch` to the `rereview` run. The re-reviewer reads `diff -ru` between the copy and the set. The controller runs `doc_budget.py` itself on the pages of a module with no routes.
 
-A set whose design runs a Temporal workflow, schedule or worker gets the `temporal-reviewer` persona at step 9, through `temporal: true` in the persona review call. It verifies each claim against the code. The writer fixes each finding or returns it as a question. A finding whose fix falls in a key class follows the Ask rule.
+A set whose pages name a Temporal workflow, schedule or worker gets the `temporal-reviewer` persona at steps 5 and 9, through `temporal: true` in the persona review call. It verifies each claim against the code. The writer fixes each finding or returns it as a question. A finding whose fix falls in a key class follows the Ask rule.
 
 ## Running without agents or Workflows
 

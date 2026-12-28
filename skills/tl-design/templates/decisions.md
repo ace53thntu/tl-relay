@@ -13,6 +13,11 @@ stale_after:
 | # | question | answer |
 | --- | --- | --- |
 
+## Overlapping sets
+
+| set | shared route, table or workflow | its rule, page#anchor | agrees with the sources |
+| --- | --- | --- | --- |
+
 ## Agent decisions
 
 | page#anchor | key_class | reason | rejected option |
