@@ -69,6 +69,18 @@ class RunPlanRulesTest(unittest.TestCase):
             self.assertIn(s, rows[9])
         self.assertNotIn("fallback to sonnet", rows[9])
 
+    def test_closed_npmrc_reruns_once(self):
+        t = self.read("run-plan/SKILL.md")
+        self.assertIn("name the worktree in the Bash command too: `W=<worktree> bash <script>`", t)
+        row = next((l for l in t.splitlines() if l.startswith("| OpenCode exit 10 |")), "")
+        for s in ("`Task <N>: npmrc closed (exit 10) — rerun`", "as the same attempt", "no reset and no cleanup",
+                  "follow the exit 8 row instead"):
+            self.assertIn(s, row)
+        self.assertIn("- Exit 10 alone is no attempt failure.", self.read("run-plan/references/handling-reports.md"))
+        finding = self.read("run-plan/references/resuming.md").split("These are finding records")[1].split("```")[1]
+        self.assertIn("  Task <N>: npmrc closed\n", finding)
+        self.assertIn("It exits 10 when", (SKILLS.parent / "maintainer/README.md").read_text())
+
     def test_handling_reports_covers_the_guard_exits(self):
         t = self.read("run-plan/references/handling-reports.md")
         self.assertIn("- Exit 8 before an attempt started follows the exit 5 rule. Exit 8 after an attempt started follows the exit 2 rule for a started attempt.", t)
