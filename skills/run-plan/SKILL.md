@@ -206,6 +206,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 
 - Before each attempt (k = 1, 2), write `Task <N>: opencode attempt <k> started (BASE <sha>)` to the ledger, with the `BASE` captured above.
 - Run it through Bash with `run_in_background: true`, then wait for the exit notification.
+- When a script file holds this command, name the worktree in the Bash command too: `W=<worktree> bash <script>`. The secret guard reads the Bash command, not the script. Put no heredoc and no command substitution in that Bash command.
 - The context file holds what items 1, 3, 4 and 6 above hold today, plus the repo conventions and the commit identity rule the task needs from the project `CLAUDE.md`. In the run dir, the read rules allow only the brief and the report, and the edit rules allow only the report. The script inlines the context file into the prompt.
 - Pass absolute `--worktree` and `--run-dir` paths and a plain `--task` number.
 - Without the `implementers.opencode` config key, every task goes to Sonnet.
@@ -230,6 +231,7 @@ python3 <abs>/scripts/opencode_implement.py run --run-dir <workspace> --worktree
 | OpenCode exit 5 | Repo not allowed. Write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup since nothing ran, then dispatch Sonnet |
 | OpenCode exit 8 | The worktree tracks a protected file, so the secret guard refuses it. Nothing ran. Before an attempt started, write a `Ruling:` line and `Task <N>: fallback to sonnet — <reason>`, with no reset and no cleanup, then dispatch Sonnet. After an attempt started, treat it as exit 2 after an attempt started |
 | OpenCode exit 9 | The secret guard does not work. Nothing ran. Write `Task <N>: stopped — secret guard (exit 9; <run>)`, quote stderr, then stop and ask the operator under condition 2. `<run>` is `first run`, or the `--session` and `--message-file` flags the command carried. Dispatch no other implementer, because Sonnet can run without any guard. Once the guard works, rerun per handling-reports.md |
+| OpenCode exit 10 | The secret guard keeps a tracked `.npmrc` closed. Nothing ran. Write `Task <N>: npmrc closed (exit 10) — rerun`, then run the same runner command again as the same attempt, with the worktree path in the Bash command, no reset and no cleanup. When that line is already the task's latest ledger line, with no later `OpenCode pid:` line for the task, follow the exit 8 row instead, and say in the reason that `.npmrc` stayed closed with the path in the command |
 | A question, before starting or mid-task | Let the implementer resume only once its question has a complete, plain answer and the context it was missing |
 
 The `BASE` in that command is the commit captured before dispatch.
