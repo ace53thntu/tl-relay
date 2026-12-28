@@ -342,6 +342,45 @@ class LintBefore(GuardCase):
         self.assertIn("could not run", self.hook({"command": "acme-cli conf push good.md"})[1])
 
 
+class PageSwitches(GuardCase):
+    config = CONFIG + "  page_switches: true\n"
+    FILES, VERSION = ("mcp__claude-artifacts__publish_%s" % name for name in ("files", "version"))
+    THEME = "<button>T</button><script>document.documentElement.setAttribute('data-theme', x)</script>"
+    LANGUAGE = "<button>VI</button><script>document.documentElement.dataset.docLang = x</script>"
+
+    def publish(self, text, name="index.html", extra=()):
+        path = pathlib.Path(self.repo, "page.html")
+        path.write_text(text, encoding="utf-8")
+        return self.hook({"files": [{"as": name, "path": str(path)}, *extra]}, self.FILES)
+
+    def test_denies_a_page_without_a_switch(self):
+        for text, missing in ((self.THEME, "language"), (self.LANGUAGE, "theme"), ("<style>:root[data-theme=dark]{}</style>", "theme")):
+            with self.subTest(text=text):
+                decision, reason = self.publish(text)
+                self.assertEqual(decision, "deny")
+                self.assertIn("no %s switch" % missing, reason)
+                self.assertEqual(self.hook({"content": text}, self.VERSION)[0], "deny")
+
+    def test_allows_a_page_with_both(self):
+        self.assertEqual(self.publish(self.THEME + self.LANGUAGE)[0], "allow")
+        self.assertEqual(self.hook({"content": self.LANGUAGE.replace("dataset.docLang =", "lang =") + self.THEME}, self.VERSION)[0], "allow")
+
+    def test_reads_the_scripts_of_the_page(self):
+        script = pathlib.Path(self.repo, "app.js")
+        script.write_text(self.LANGUAGE, encoding="utf-8")
+        self.assertEqual(self.publish(self.THEME, extra=[{"as": "js/app.js", "path": str(script)}])[0], "allow")
+
+    def test_allows_a_publish_without_the_page(self):
+        self.assertEqual(self.publish("x", name="data.json")[0], "allow")
+        self.assertEqual(self.hook({"files": [{"as": "index.html", "path": "/nonexistent/a.html"}]}, self.FILES)[0], "allow")
+        self.assertEqual(self.hook({"files": []}, self.FILES)[0], "allow")
+
+
+class NoPageSwitches(GuardCase):
+    def test_does_not_check_a_page(self):
+        self.assertEqual(self.hook({"content": "x"}, PageSwitches.VERSION)[0], "allow")
+
+
 class NoConfig(GuardCase):
     config = "project:\n  name: x\n"
 

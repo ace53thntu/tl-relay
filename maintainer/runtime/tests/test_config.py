@@ -163,13 +163,14 @@ class CommitGuard(unittest.TestCase):
     def test_missing_values_are_empty(self):
         self.assertEqual(config.commit_guard({"commit_guard": {"owner": "acme-org"}}), {
             "owner": "acme-org", "ticket_prefix": "", "cherry_pick_prefix": "", "other_subjects": [],
-            "protected_branches": [], "translations": [], "local_folders": []})
+            "protected_branches": [], "translations": [], "local_folders": [], "denied_texts": {}})
 
     def test_a_wrong_value_names_its_key(self):
         for block, key in (([], "commit_guard must be"), ({}, "commit_guard.owner"), ({"owner": ""}, "commit_guard.owner"),
                            ({"owner": "a", "ticket_prefix": 1}, "commit_guard.ticket_prefix"),
                            ({"owner": "a", "translations": "x"}, "commit_guard.translations"),
                            ({"owner": "a", "local_folders": [1]}, "commit_guard.local_folders"),
+                           ({"owner": "a", "denied_texts": {"a": "b"}}, "commit_guard.denied_texts must"),
                            ({"owner": "a", "tiket": "x"}, "commit_guard.tiket")):
             with self.subTest(block=block), self.assertRaisesRegex(config.ConfigError, key):
                 config.commit_guard({"commit_guard": block})
@@ -186,7 +187,7 @@ class CommandGuard(unittest.TestCase):
     def test_missing_values_are_empty(self):
         self.assertEqual(config.command_guard({"command_guard": {}}), {
             "limited_tests": [], "max_workers": 1, "confirm": [], "repo_scripts": {}, "accounts": {},
-            "worktree_root": "", "keep_worktrees": [], "lint_before": {}})
+            "worktree_root": "", "keep_worktrees": [], "lint_before": {}, "page_switches": False})
 
     def test_a_wrong_value_names_its_key(self):
         for block, key in (([], "command_guard must be"), ({"limited_tests": "jest"}, "command_guard.limited_tests"),
@@ -195,7 +196,7 @@ class CommandGuard(unittest.TestCase):
                            ({"repo_scripts": {"a": "lint"}}, "command_guard.repo_scripts"), ({"test": []}, "command_guard.test"),
                            ({"accounts": ["a"]}, "command_guard.accounts"), ({"accounts": {"a": 1}}, "command_guard.accounts"),
                            ({"worktree_root": 5}, "command_guard.worktree_root"), ({"worktree_root": "a/b"}, "command_guard.worktree_root"),
-                           ({"keep_worktrees": "a"}, "command_guard.keep_worktrees must"),
+                           ({"page_switches": "yes"}, "command_guard.page_switches must"), ({"keep_worktrees": "a"}, "command_guard.keep_worktrees must"),
                            ({"lint_before": {"a push": "b.py"}}, "command_guard.lint_before"), ({"lint_before": []}, "command_guard.lint_before")):
             with self.subTest(block=block), self.assertRaisesRegex(config.ConfigError, key):
                 config.command_guard({"command_guard": block})

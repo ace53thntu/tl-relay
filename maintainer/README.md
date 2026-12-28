@@ -264,6 +264,8 @@ commit_guard:
   protected_branches: ["release/*"]
   translations: ["app/i18n/*.json"]
   local_folders: [_notes]
+  denied_texts:
+    "_notes/*": [plans/drafts/]
 ```
 
 The hook reads the values for each command it checks, so a change needs no `install`. Without the block the hook does nothing. Only `owner` is required.
@@ -276,6 +278,7 @@ The hook reads the values for each command it checks, so a change needs no `inst
 | `protected_branches` | A push to a branch that matches a pattern |
 | `translations` | A commit that changes the value of an existing key |
 | `local_folders` | A PR description that names the folder, unless the repository tracks it |
+| `denied_texts` | A commit that adds a line with one of the texts to a file that matches the pattern |
 
 - `other_subjects` turns the `ticket_prefix` and `cherry_pick_prefix` rows off for a repository. The cherry-pick prefix and a final `(#<number>)` do not count in the 72 characters.
 - In a pattern, `*` also matches `/`.
@@ -288,7 +291,7 @@ Limits. The hook reads the command text like the shared checkout guard, and has 
 
 ## Command guard
 
-`guard-commands.py` checks shell commands in every repository, and the Postman tool `patchCollection`. Set the values in `<home>/tl-relay.yaml`:
+`guard-commands.py` checks shell commands in every repository, the Postman tool `patchCollection`, and the artifact tools `publish_files` and `publish_version`. Set the values in `<home>/tl-relay.yaml`:
 
 ```yaml
 command_guard:
@@ -303,6 +306,7 @@ command_guard:
   keep_worktrees: [acme-tool]
   lint_before:
     acme-cli conf push: /path/to/lint.py
+  page_switches: true
 ```
 
 The hook reads the values for each command, so a change needs no `install`. Without the block the hook does nothing, and an empty block `{}` turns on only the checks without a key.
@@ -317,6 +321,7 @@ The hook reads the values for each command, so a change needs no `install`. With
 | `worktree_root` | `git worktree add` with a target outside this folder | Denies |
 | `keep_worktrees` | `git worktree remove` in a repository with that name in the `origin` URL | Denies |
 | `lint_before` | A command that starts with the key. The hook runs the Python script on each argument that is an existing path | Denies when the script exits with a code other than 0, and shows its output |
+| `page_switches` | A published `index.html` that has no script to set the theme, or none to set the language. The hook also reads the `.js` files of the same call | Denies |
 | `accounts` | The delete of a remote branch that has an open pull request. The hook asks GitHub, with the token of the account | Denies. When GitHub does not answer, the same as `confirm` |
 | None | `git worktree remove` with `--force` | Denies |
 | None | A `docker` command that deletes volumes: `volume rm`, `volume prune`, `compose down -v` and `system prune --volumes` | The same as `confirm` |
@@ -332,7 +337,7 @@ The hook reads the values for each command, so a change needs no `install`. With
 - Commands that run no test pass, such as `vitest list` and `jest --listTests`.
 - When the block is wrong, the hook denies commands that name `yarn`, `npm`, `npx`, `pnpm`, `vitest`, `jest`, `gh`, `worktree`, `push`, `docker` or `docker-compose`, and names the key.
 
-Limits. The hook reads the command text once and does not run it. It does not see a script that runs as its own program, `eval`, `bash -c`, a package that `--filter` selects from another folder, or a worker limit in the test config. It does not check the account of `git push` and `git fetch`, and a worktree target or a branch in an unknown variable passes. It does not see `rm -rf` on a worktree, or a volume that a Docker client other than the command line deletes.
+Limits. The page check looks for `data-theme` and for a `lang` attribute that a script sets. It does not press the buttons, and it does not check `edit_version`. For a command, the hook reads the text once and does not run it. It does not see a script that runs as its own program, `eval`, `bash -c`, a package that `--filter` selects from another folder, or a worker limit in the test config. It does not check the account of `git push` and `git fetch`, and a worktree target or a branch in an unknown variable passes. It does not see `rm -rf` on a worktree, or a volume that a Docker client other than the command line deletes.
 
 ## Configuration
 

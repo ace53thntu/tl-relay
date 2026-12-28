@@ -68,6 +68,22 @@ class GuardCase(unittest.TestCase):
         return output["permissionDecisionReason"]
 
 
+class DeniedTexts(GuardCase):
+    config = CONFIG + "  denied_texts:\n    \"handbook/*\": [plans/implementation/]\n"
+
+    def test_denies_the_text_in_a_matching_file(self):
+        self.stage("handbook/deep/log.md", "a\nSee plans/implementation/2026-01-01-a.md\n")
+        reason = self.run_hook('git commit -m "ABC-1: add"')
+        self.assertIn("handbook/deep/log.md:2", reason)
+        self.assertIn("plans/implementation/", reason)
+
+    def test_allows_other_files_and_old_lines(self):
+        self.commit_file("handbook/log.md", "plans/implementation/old.md\n")
+        self.stage("handbook/log.md", "plans/implementation/old.md\nnew line\n")
+        self.write("src/a.md", "plans/implementation/a.md\n")
+        self.assertEqual(self.run_hook('git add -A && git commit -m "ABC-1: add"'), "")
+
+
 CODE = "".join("const a%d = %d;\n" % (i, i) for i in range(40))
 
 

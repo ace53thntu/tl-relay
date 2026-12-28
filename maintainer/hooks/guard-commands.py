@@ -31,6 +31,8 @@ TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
 UNKNOWN = "?"
 DOCKER_VALUES = {"-H", "--host", "-c", "--context", "--config", "-l", "--log-level"}
 COMPOSE_VALUES = {"-p", "--project-name", "-f", "--file", "--profile", "--env-file", "--project-directory", "--parallel", "--ansi", "--progress"}
+SWITCHES = {"theme": re.compile(r"""data-theme['"]\s*,|dataset\.theme\s*="""),
+            "language": re.compile(r"""['"](?:data-[\w-]*)?lang['"]\s*,|dataset\.\w*lang\w*\s*=|\.lang\s*=[^=]""", re.I)}
 BRANCH_API = re.compile(r"/?repos/([^/]+)/([^/]+)/git/refs/heads/(.+)")
 GH_LOCAL = {"auth", "version", "help", "completion", "config", "alias", "extension"}
 GH_OWNER = re.compile(r"(?:https?://)?(?:api\.)?github\.com[/:](?:repos/)?([\w.-]+)/|/?(?:repos|orgs)/([\w.-]+)(?:/|$)|(?:org|user):([\w.-]+)$")
@@ -367,22 +369,43 @@ def changes_variables(payload):
     return isinstance(collection, dict) and "variable" in collection
 
 
+def page_text(tool_input):
+    """Return the text of the page and its scripts that a publish sends, or "" without a readable index.html."""
+    files, texts = tool_input.get("files"), []
+    if not isinstance(files, list):
+        return str(tool_input.get("content") or "")
+    files = [item for item in files if isinstance(item, dict) and str(item.get("as")).endswith((".html", ".js"))]
+    for item in files:
+        try:
+            texts.append(pathlib.Path(str(item.get("path"))).read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            if item["as"] == "index.html":
+                return ""
+    return "\n".join(texts) if any(item["as"] == "index.html" for item in files) else ""
+
+
 def main():
     payload = json.load(sys.stdin)
+    page = re.search(r"__publish_(?:files|version)$", str(payload.get("tool_name")))
     postman = str(payload.get("tool_name")).endswith("__patchCollection")
     command = (payload.get("tool_input") or {}).get("command")
-    if not os.environ.get("TL_RELAY_HOME") or not (changes_variables(payload) if postman else isinstance(command, str)):
+    if not os.environ.get("TL_RELAY_HOME") or not (page or (changes_variables(payload) if postman else isinstance(command, str))):
         return
     try:
         rules = config.command_guard(config.load(config.default_repo(), config.default_home()))
     except config.ConfigError as exc:
-        if postman or KNOWN.search(command):
+        if postman or page or KNOWN.search(command):
             answer("deny", "the command guard cannot read its config, so nothing ran. %s" % exc)
         return
     if rules is None:
         return
     checker = Checker(rules)
-    if postman:
+    if page:
+        text = page_text(payload.get("tool_input") or {}) if rules["page_switches"] else ""
+        missing = [name for name, pattern in SWITCHES.items() if text and not pattern.search(text)]
+        if missing:
+            checker.denied.append("the page has no %s switch. Add a button for it, and publish again" % " switch and no ".join(missing))
+    elif postman:
         checker.asked.append("`variable` replaces the whole variable list of the collection. Read the current list first, and "
                              "send the old and the new variables together")
     else:

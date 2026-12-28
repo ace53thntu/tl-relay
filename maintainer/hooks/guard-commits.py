@@ -279,6 +279,12 @@ def check_paths(files):
             for name, lines in files.items() for number, text in lines if MACHINE_PATH.search(text)]
 
 
+def check_denied_texts(rules, files):
+    return ["the text '%s' at %s:%d" % (denied, name, number)
+            for name, lines in files.items() for pattern, texts in rules["denied_texts"].items() if fnmatch.fnmatchcase(name, pattern)
+            for number, text in lines for denied in texts if denied in text]
+
+
 def leaves(value, path=""):
     if isinstance(value, (dict, list)):
         items = value.items() if isinstance(value, dict) else enumerate(value)
@@ -325,7 +331,8 @@ def check_commit(rules, repo, name, args, adds, command):
         elif "--all" in flags or has_short(flags, "a"):
             repo.run("add", "-u", ":/")
         files = added_lines(repo, base)
-        return problems + check_comments(files) + check_paths(files) + check_translations(rules, repo, base, files)
+        return problems + check_comments(files) + check_paths(files) + check_denied_texts(rules, files) \
+            + check_translations(rules, repo, base, files)
 
 
 def branch_after(args):
