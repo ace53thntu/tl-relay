@@ -18,6 +18,7 @@ install:
 #   ticket_prefix: ABC  # a commit subject and a PR title start with "ABC-<id>: "
 #   cherry_pick_prefix: "[CP]"  # also allows "[CP] ABC-<id>: ", and a cherry-pick into a protected branch needs it
 #   other_subjects: [acme-ui]  # repositories with their own subject format
+#   epic_titles: [acme-shop]  # repositories whose PR titles start with "[ABC-<epic>] ABC-<id>: "
 #   protected_branches: ["release/*"]  # no direct push
 #   translations: ["app/i18n/*.json"]  # JSON files in which an existing value must not change
 #   local_folders: [_notes]  # folders a PR description names only when the repository tracks them

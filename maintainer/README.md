@@ -261,6 +261,7 @@ commit_guard:
   ticket_prefix: ABC
   cherry_pick_prefix: "[CP]"
   other_subjects: [acme-ui]
+  epic_titles: [acme-shop]
   protected_branches: ["release/*"]
   translations: ["app/i18n/*.json"]
   local_folders: [_notes]
@@ -275,6 +276,7 @@ The hook reads the values for each command it checks, so a change needs no `inst
 | `owner` alone | A block of three comment lines, or three or more comment lines above a tenth of the added code lines. A path below `/Users/<name>/` or `/Volumes/` in an added line. A PR description with such a path, `.npmrc`, "locally", "this machine", "worktree", a `claude.ai` link or an AI credit |
 | `ticket_prefix` | A commit subject or PR title that does not start with `ABC-<id>: `, or that has 72 characters or more. A commit message of more than one line |
 | `cherry_pick_prefix` | A cherry-pick PR into a protected branch without the prefix. A cherry-pick has a branch that ends in `-cp`, `(CP ` in the title, or the word at the start of the description |
+| `epic_titles` | In a repository on the list, a PR title that does not start with `[ABC-<epic>] ABC-<id>: `. The epic does not count in the 72 characters. Commit subjects keep the `ticket_prefix` format |
 | `protected_branches` | A push to a branch that matches a pattern |
 | `translations` | A commit that changes the value of an existing key |
 | `local_folders` | A PR description that names the folder, unless the repository tracks it |

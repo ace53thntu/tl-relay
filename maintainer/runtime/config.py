@@ -70,7 +70,7 @@ def load(repo, home):
 
 
 COMMIT_GUARD_TEXTS = ("owner", "ticket_prefix", "cherry_pick_prefix")
-COMMIT_GUARD_LISTS = ("other_subjects", "protected_branches", "translations", "local_folders")
+COMMIT_GUARD_LISTS = ("other_subjects", "epic_titles", "protected_branches", "translations", "local_folders")
 
 
 def commit_guard(cfg):

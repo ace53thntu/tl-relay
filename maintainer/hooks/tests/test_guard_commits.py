@@ -342,6 +342,30 @@ class ConventionalRepository(GuardCase):
         self.assertEqual(self.run_hook("git commit -m 'feat: add button' && gh pr create --title 'feat: add button' --body x"), "")
 
 
+class EpicTitles(GuardCase):
+    config = CONFIG + "  epic_titles: [shop-service]\n"
+
+    def test_denies_a_title_without_the_epic(self):
+        for title in ("ABC-1: x", "[CP] ABC-1: x", "[ABC-2][CP] ABC-1: x", "[ABC-2] [ABC-1]: x", "[ABC-2] x", "[ABC-2] ABC-1: "):
+            for action in ("create", "edit 5"):
+                with self.subTest(title=title, action=action):
+                    self.assertIn("[ABC-<epic>] ABC-<id>: ", self.run_hook("gh pr %s --title '%s'" % (action, title)))
+
+    def test_allows_a_title_with_the_epic(self):
+        for title in ("[ABC-2] ABC-1: x", "[CP] [ABC-2] ABC-1: x", "[CP] [ABC-2] ABC-1: %s" % ("a" * 64)):
+            with self.subTest(title=title):
+                self.assertEqual(self.run_hook("gh pr create --title '%s' --body x" % title), "")
+
+    def test_keeps_the_ticket_format_for_commits(self):
+        self.assertEqual(self.run_hook("git commit -m 'ABC-1: x'"), "")
+        self.assertIn("commit subject", self.run_hook("git commit -m '[ABC-2] ABC-1: x'"))
+
+    def test_keeps_the_ticket_format_in_other_repositories(self):
+        command = "gh pr create -R acme-org/web --title '%s' --body x"
+        self.assertEqual(self.run_hook(command % "ABC-1: x", cwd="/"), "")
+        self.assertIn("title", self.run_hook(command % "[ABC-2] ABC-1: x", cwd="/"))
+
+
 class PullRequests(GuardCase):
     def test_denies_bad_titles(self):
         for args in ("create --title 'fix login' --body x", "create -t 'fix login' -b x", "edit 5 --title='[ABC-1][GHAS] Fix'",
