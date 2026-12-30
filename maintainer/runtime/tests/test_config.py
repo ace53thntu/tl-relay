@@ -162,7 +162,7 @@ class CommitGuard(unittest.TestCase):
 
     def test_missing_values_are_empty(self):
         self.assertEqual(config.commit_guard({"commit_guard": {"owner": "acme-org"}}), {
-            "owner": "acme-org", "ticket_prefix": "", "cherry_pick_prefix": "", "other_subjects": [],
+            "owner": "acme-org", "ticket_prefix": "", "cherry_pick_prefix": "", "other_subjects": [], "epic_titles": [],
             "protected_branches": [], "translations": [], "local_folders": [], "denied_texts": {}})
 
     def test_a_wrong_value_names_its_key(self):
@@ -170,6 +170,7 @@ class CommitGuard(unittest.TestCase):
                            ({"owner": "a", "ticket_prefix": 1}, "commit_guard.ticket_prefix"),
                            ({"owner": "a", "translations": "x"}, "commit_guard.translations"),
                            ({"owner": "a", "local_folders": [1]}, "commit_guard.local_folders"),
+                           ({"owner": "a", "epic_titles": "x"}, "commit_guard.epic_titles must"),
                            ({"owner": "a", "denied_texts": {"a": "b"}}, "commit_guard.denied_texts must"),
                            ({"owner": "a", "tiket": "x"}, "commit_guard.tiket")):
             with self.subTest(block=block), self.assertRaisesRegex(config.ConfigError, key):

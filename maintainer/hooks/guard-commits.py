@@ -122,9 +122,13 @@ def without_pick_prefix(rules, subject):
     return subject[len(prefix):] if len(prefix) > 1 and subject.startswith(prefix) else subject
 
 
-def subject_problems(rules, kind, subject):
+def subject_problems(rules, kind, subject, epic=False):
+    ticket = re.escape(rules["ticket_prefix"]) + r"-\d+"
     problems, form, rest = [], rules["ticket_prefix"] + "-<id>: ", without_pick_prefix(rules, subject)
-    if not re.match(re.escape(rules["ticket_prefix"]) + r"-\d+: \S", rest):
+    matches = re.match((r"\[%s\] " % ticket if epic else "") + ticket + r": \S", rest)
+    if epic:
+        form, rest = "[%s-<epic>] %s" % (rules["ticket_prefix"], form), re.sub(r"^\[%s\] " % ticket, "", rest)
+    if not matches:
         pick = ", or '%s %s' for a cherry-pick" % (rules["cherry_pick_prefix"], form) if rules["cherry_pick_prefix"] else ""
         problems.append("a %s that does not start with '%s'%s" % (kind, form, pick))
     if len(re.sub(r" \(#\d+\)$", "", rest)) >= 72:
@@ -182,7 +186,7 @@ def check_pull_request(rules, repo, args, branch, command):
     elif body == "$":
         body = heredoc(command, r"\$\(\s*cat\b")
     if title and not shell_git.unknown(title) and has_subject_rule(rules, name):
-        problems += subject_problems(rules, "pull request title", title)
+        problems += subject_problems(rules, "pull request title", title, name in rules["epic_titles"])
         head = values.get("--head") or branch or repo.ask("symbolic-ref", "--short", "-q", "HEAD")
         prefix = rules["cherry_pick_prefix"]
         picked = head.endswith("-cp") or "(CP " in title or CHERRY_PICK.search(body[:200])
