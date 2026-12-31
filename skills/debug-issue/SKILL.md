@@ -107,7 +107,16 @@ The fix targets the root cause, never the symptom.
 - [ ] Failing test in place before the fix, written with the `test-first` skill: the smallest reproduction, as an automated test where a framework exists, otherwise as a throwaway script.
 - [ ] Diff holds one change, aimed at the root cause: no side improvements, no refactoring folded in.
 - [ ] Success shown: the original symptom is gone, the new test passes and the rest of the suite is still green. Before you tell anyone it is fixed, run the `verify-done` skill.
+- [ ] Earlier check considered, once the fix holds: search the git history for an earlier case of the same mistake, then use the first table below.
 - [ ] Fix did not hold: count the failed fixes so far and use the table below.
+
+| The mistake | In your report |
+|-------------|----------------|
+| Has an earlier case, so it was made twice | Propose one check, under the heading "Shift left" |
+| Is a security defect: someone can read, change or do what they may not | The same, even for a first case |
+| Neither | No check and no heading |
+
+The proposal names the earlier case or the security defect. It names the earliest check that refuses every instance of the mistake: a type, else a lint rule, else a test that scans all instances. It says how to show that the check fails without the fix. The check is a separate change, and the user decides on it.
 
 | Failed fixes so far | Next move |
 |---------------------|-----------|

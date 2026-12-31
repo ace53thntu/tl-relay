@@ -40,6 +40,17 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 1. **Rulings.** Collect every ledger line containing `Ruling:`, before you delete anything. Preflight rulings and adjudications count alike.
 2. List them in the final message under "Rulings I made". Keep the order you made them in, each with its cost if wrong. A ruling keeps its `[<key_class>]` tag.
 3. **Pre-existing.** Collect every `pre-existing:` ledger line under "Pre-existing findings". Each keeps its severity; the operator decides when to fix it. When the ledger holds `Final: skipped`, list each `minor (deferred)` line under "Deferred minors"; the operator decides on each.
+
+   **Shift left.** Before the cleanup, read every finding in the `fix round`, `minor (deferred)`, `pre-existing` and `Final: fix wave` lines. Compare the mistakes and not the words, because two reviews can describe one mistake in different words. Then act on this table:
+
+   | The findings | In the final message |
+   |---|---|
+   | Two or more are the same mistake | Propose one check, under the heading "Shift left" |
+   | One is a security defect: someone can read, change or do what they may not | The same, even for a single finding |
+   | Neither | No check and no heading |
+
+   The proposal names the findings with their tasks. It names the earliest check that refuses every instance of the mistake: a type, else a lint rule, else a test that scans all instances. It says how to show that the check fails without the fix. The check is a separate change, and the operator decides on it.
+
 4. **Cleanup.** First run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`, also under `Keep workspace`. If cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, naming its exit code and stderr. Skip `rm -rf <workspace>` and push nothing. Send the steps 1–3 lists with that question. On exit 7, first write `OpenCode cleanup failed: <ids>` with the ids of its `cannot delete <id>:` and `kept <id>:` stderr lines, when it has any. With that question, also send the ids of every `OpenCode cleanup failed:` ledger line, each once. Leave out ids with a later `OpenCode session deleted:` line. If cleanup exits 4, write `OpenCode cleanup failed: <ids>` with the ids of its `cannot delete <id>:` stderr lines, when it has any. Then skip `rm -rf <workspace>`, and carry on. Quote cleanup's stderr in the final message. Collect every `OpenCode cleanup failed:` ledger line. List each of their ids once in the final message, except ids with a later `OpenCode session deleted:` line. Do it once cleanup has run and before any delete, so a failure in this cleanup is included. Finish reports those ids. When cleanup exited 0, run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or it was skipped, by the design-doc lane or by the one-task skip. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. Find that note per Setup step 5 of `SKILL.md`. The caller reads the ledger there and removes the workspace.
 5. After the delete, git history holds the record. With `Keep workspace`, the kept ledger holds it until the caller removes it.
 6. **Push.** Push and open a PR only on the operator's word.
