@@ -96,6 +96,7 @@ red_check:
 
 - Keep `env, CI=1`. It makes Vitest refuse `it.only` and a missing snapshot, which would else hide a broken test.
 - Start the runner from `node_modules` by its file. `npx` can fetch another version from the network.
+- A Testing Library query that finds no element, such as `getByText`, counts as a failed assertion. A query that finds several elements does not.
 - Keep `--cache=false`. The run shares `node_modules` with the worktree, and a cache would write into it.
 - Patterns are relative to the repository root and take `*`, `**`, `?` and a leading `!`. The script refuses braces.
 - The copy of a commit gets each `node_modules` that lies at the root or beside a `package.json`. A link to a package folder of the repository leads to the code of that commit.

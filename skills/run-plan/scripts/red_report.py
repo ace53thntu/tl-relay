@@ -20,6 +20,9 @@ class Report(NamedTuple):
     load_failures: dict
 
 
+ASSERTION_STARTS = ("AssertionError", "Error: expected ", "TestingLibraryElementError: Unable to find ",
+                    "Error: Unable to find an element ", "Error: Unable to find an accessible element ",
+                    "Error: Unable to find a label with ", 'Error: Unable to find role="')
 _RANK = {"skipped": 0, "passed": 1, "assertion": 2, "thrown": 3}
 
 
@@ -31,7 +34,7 @@ def _first_line(text: str) -> str:
 
 
 def _is_assertion(message: str) -> bool:
-    return message.startswith(("AssertionError", "Error: expected ")) or (
+    return message.startswith(ASSERTION_STARTS) or (
         message.startswith("Error: promise resolved ") and "instead of rejecting" in message)
 
 
