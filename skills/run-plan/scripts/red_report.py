@@ -22,7 +22,8 @@ class Report(NamedTuple):
 
 ASSERTION_STARTS = ("AssertionError", "Error: expected ", "TestingLibraryElementError: Unable to find ",
                     "Error: Unable to find an element ", "Error: Unable to find an accessible element ",
-                    "Error: Unable to find a label with ", 'Error: Unable to find role="')
+                    "Error: Unable to find a label with ", 'Error: Unable to find role="',
+                    "TestingLibraryElementError: Found a label with the text of: ", "Error: Found a label with the text of: ")
 _RANK = {"skipped": 0, "passed": 1, "assertion": 2, "thrown": 3}
 
 

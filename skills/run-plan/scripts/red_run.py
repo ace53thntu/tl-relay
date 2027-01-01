@@ -1,6 +1,7 @@
 from __future__ import annotations
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -106,8 +107,9 @@ TEMPORARY_FOLDERS = (".cache", ".vite", ".vite-temp")
 
 
 def _checkouts(worktree: str, found: dict) -> list:
-    rows = git(worktree, "worktree", "list", "--porcelain", "-z").split("\0")
+    rows = git(worktree, "worktree", "list", "--porcelain").split("\n")
     roots = {os.path.realpath(row[len("worktree "):]) for row in rows if row.startswith("worktree ")}
+    roots.add(os.path.realpath(worktree))
     for folder, modules in found.items():
         ending = os.sep + os.path.join(folder, "node_modules")
         if modules.endswith(ending):
@@ -133,6 +135,8 @@ def _link_entries(modules: str, target: str, stores: Sequence[str], roots: Seque
             link = os.path.join(target, entry.name)
             if (entry.name == ".bin" or entry.name.startswith("@")) and entry.is_dir():
                 _link_entries(entry.path, link, stores, roots, copy)
+            elif os.path.basename(modules) == ".bin" and entry.is_file(follow_symlinks=False):
+                shutil.copy2(entry.path, link)
             else:
                 os.symlink(_commit_path(os.path.realpath(entry.path), stores, roots, copy), link)
 
