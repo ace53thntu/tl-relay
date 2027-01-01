@@ -102,37 +102,53 @@ def _inside(path: str, root: str) -> bool:
         return False
 
 
-def _reject_link(entry: str, label: str, roots: Sequence[str], modules: str) -> None:
-    if not os.path.islink(entry):
-        return
-    target = os.path.realpath(entry)
-    if _inside(target, modules):
-        return
-    if any(_inside(target, root) for root in roots):
-        raise RunError(f"{label} links outside node_modules into a checkout that owns it: {target}")
+TEMPORARY_FOLDERS = (".cache", ".vite", ".vite-temp")
 
 
-def _check_node_modules(worktree: str) -> None:
-    real_worktree = os.path.realpath(worktree)
-    modules = os.path.join(worktree, "node_modules")
-    real_modules = os.path.realpath(modules)
-    roots = [real_worktree, os.path.dirname(real_modules)]
+def _checkouts(worktree: str, found: dict) -> list:
+    rows = git(worktree, "worktree", "list", "--porcelain", "-z").split("\0")
+    roots = {os.path.realpath(row[len("worktree "):]) for row in rows if row.startswith("worktree ")}
+    for folder, modules in found.items():
+        ending = os.sep + os.path.join(folder, "node_modules")
+        if modules.endswith(ending):
+            roots.add(modules[:-len(ending)])
+    return sorted(roots, key=len, reverse=True)
+
+
+def _commit_path(real: str, stores: Sequence[str], roots: Sequence[str], copy: str) -> str:
+    if not any(_inside(real, store) for store in stores):
+        for root in roots:
+            inner = os.path.relpath(real, root)
+            if _inside(real, root) and "node_modules" not in pathlib.PurePath(inner).parts:
+                return os.path.join(copy, inner)
+    return real
+
+
+def _link_entries(modules: str, target: str, stores: Sequence[str], roots: Sequence[str], copy: str) -> None:
+    os.mkdir(target)
     with os.scandir(modules) as entries:
         for entry in entries:
-            label = os.path.join("node_modules", entry.name)
-            _reject_link(entry.path, label, roots, real_modules)
-            if entry.name.startswith("@") and entry.is_dir(follow_symlinks=False):
-                with os.scandir(entry.path) as scoped:
-                    for inner in scoped:
-                        inner_label = os.path.join(label, inner.name)
-                        _reject_link(inner.path, inner_label, roots, real_modules)
+            if entry.name in TEMPORARY_FOLDERS:
+                continue
+            link = os.path.join(target, entry.name)
+            if entry.name.startswith("@") and entry.is_dir():
+                _link_entries(entry.path, link, stores, roots, copy)
+            else:
+                os.symlink(_commit_path(os.path.realpath(entry.path), stores, roots, copy), link)
 
 
 def _link_node_modules(worktree: str, commit: str, copy: str) -> None:
-    modules = os.path.join(worktree, "node_modules")
-    if os.path.isdir(modules) and not exists(worktree, commit, "node_modules"):
-        _check_node_modules(worktree)
-        os.symlink(os.path.realpath(modules), os.path.join(copy, "node_modules"))
+    files = git(worktree, "ls-tree", "-r", "-z", "--name-only", commit).split("\0")
+    folders = {os.path.dirname(path) for path in files if os.path.basename(path) == "package.json"}
+    found = {}
+    for folder in sorted(folders | {""}):
+        modules = os.path.realpath(os.path.join(worktree, folder, "node_modules"))
+        target = os.path.join(copy, folder, "node_modules")
+        if os.path.isdir(modules) and os.path.isdir(os.path.dirname(target)) and not os.path.lexists(target):
+            found[folder] = modules
+    roots = _checkouts(worktree, found)
+    for folder, modules in found.items():
+        _link_entries(modules, os.path.join(copy, folder, "node_modules"), list(found.values()), roots, copy)
 
 
 def _command(items: Sequence[str], files: Sequence[str], report: str) -> list:

@@ -98,4 +98,5 @@ red_check:
 - Start the runner from `node_modules` by its file. `npx` can fetch another version from the network.
 - Keep `--cache=false`. The run shares `node_modules` with the worktree, and a cache would write into it.
 - Patterns are relative to the repository root and take `*`, `**`, `?` and a leading `!`. The script refuses braces.
-- A repository joins only when its root holds the one `node_modules` and no package link in it points into the worktree.
+- The copy of a commit gets each `node_modules` that lies at the root or beside a `package.json`. A link to a package folder of the repository leads to the code of that commit.
+- The copy holds no ignored file, such as `dist` or a generated client. When the tests need one, build it in `command`: start with `bash -c`, build, and end with the test runner. The build must write outside `node_modules`, because an installed package there is a link to the real folder.
