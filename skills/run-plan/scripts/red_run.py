@@ -131,7 +131,7 @@ def _link_entries(modules: str, target: str, stores: Sequence[str], roots: Seque
             if entry.name in TEMPORARY_FOLDERS:
                 continue
             link = os.path.join(target, entry.name)
-            if entry.name.startswith("@") and entry.is_dir():
+            if (entry.name == ".bin" or entry.name.startswith("@")) and entry.is_dir():
                 _link_entries(entry.path, link, stores, roots, copy)
             else:
                 os.symlink(_commit_path(os.path.realpath(entry.path), stores, roots, copy), link)

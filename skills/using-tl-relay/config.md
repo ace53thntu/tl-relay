@@ -99,4 +99,5 @@ red_check:
 - Keep `--cache=false`. The run shares `node_modules` with the worktree, and a cache would write into it.
 - Patterns are relative to the repository root and take `*`, `**`, `?` and a leading `!`. The script refuses braces.
 - The copy of a commit gets each `node_modules` that lies at the root or beside a `package.json`. A link to a package folder of the repository leads to the code of that commit.
+- A repository cannot join when an installed package imports one of the repository's own packages. That import reads the worktree and not the commit.
 - The copy holds no ignored file, such as `dist` or a generated client. When the tests need one, build it in `command`: start with `bash -c`, build, and end with the test runner. The build must write outside `node_modules`, because an installed package there is a link to the real folder.
