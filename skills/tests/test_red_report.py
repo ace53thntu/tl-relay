@@ -66,6 +66,17 @@ class RedReportTest(unittest.TestCase):
             with self.subTest(message):
                 self.assertEqual(self.outcomes(text), {("a.test.ts", "a"): expected})
 
+    def test_a_testing_library_query_without_a_match_is_an_assertion(self):
+        for message, expected in (
+                ("TestingLibraryElementError: Unable to find an element with the text: Save", "assertion"),
+                ('Error: Unable to find role="button" and name "Save"', "assertion"),
+                ("TestingLibraryElementError: Found multiple elements with the text: Save", "thrown"),
+                ("Error: Unable to find a price for the item", "thrown")):
+            text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "failed", "assertionResults": [
+                {"fullName": "a", "status": "failed", "failureMessages": [message]}]}]})
+            with self.subTest(message):
+                self.assertEqual(self.outcomes(text), {("a.test.ts", "a"): expected})
+
     def test_a_case_that_never_finished_is_thrown(self):
         text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "passed", "assertionResults": [
             {"fullName": "a", "status": "pending", "failureMessages": []}, {"fullName": "b", "status": "todo"}]}]})
