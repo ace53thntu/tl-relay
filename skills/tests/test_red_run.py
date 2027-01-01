@@ -78,27 +78,129 @@ class RedRunTest(unittest.TestCase):
         else:
             self.fail("the child still runs")
 
-    def test_a_package_that_links_into_the_worktree_raises(self):
-        for name in ("pkg", "@shop/pkg"):
-            with self.subTest(name):
-                self.setUp()
-                self.repo.commit({".gitignore": "node_modules", "packages/pkg/a.ts": "1", TEST: "adds | packages/pkg/a.ts | 1"})
-                link = self.repo.path / "node_modules" / name
-                link.parent.mkdir(parents=True)
-                link.symlink_to(self.repo.path / "packages/pkg")
-                with self.assertRaisesRegex(red_run.RunError, name):
-                    self.run_tests("HEAD", [TEST])
+    def outcomes(self, commit):
+        try:
+            return [case.outcome for case in self.run_tests(commit, [TEST]).cases]
+        except red_run.RunError as error:
+            return [str(error)]
 
-    def test_a_package_that_links_into_the_checkout_that_owns_node_modules_raises(self):
-        self.repo.commit({".gitignore": "node_modules", TEST: "adds | node_modules/pkg/a.ts | 1"})
+    def test_a_workspace_package_runs_the_code_of_the_commit(self):
+        for folder in ("", "apps/web/"):
+            for name in ("pkg", "@shop/pkg"):
+                with self.subTest(folder=folder, name=name):
+                    self.setUp()
+                    row = f"adds | {folder}node_modules/{name}/a.ts | 1"
+                    old = self.repo.commit({".gitignore": "node_modules", folder + "package.json": "{}", "packages/pkg/a.ts": "1", TEST: row})
+                    self.repo.commit({"packages/pkg/a.ts": "2"})
+                    link = self.repo.path / folder / "node_modules" / name
+                    link.parent.mkdir(parents=True)
+                    link.symlink_to(self.repo.path / "packages/pkg")
+                    self.assertEqual(self.outcomes(old), ["passed"])
+                    self.assertEqual(self.outcomes("HEAD"), ["assertion"])
+                    self.assertEqual(os.readlink(link), str(self.repo.path / "packages/pkg"))
+
+    def test_a_workspace_package_of_a_shared_node_modules_runs_the_code_of_the_commit(self):
+        self.repo.commit({".gitignore": "node_modules", "packages/pkg/a.ts": "2", TEST: "adds | node_modules/pkg/a.ts | 2"})
         main = self.repo.temp / "main"
         (main / "packages/pkg").mkdir(parents=True)
         (main / "packages/pkg/a.ts").write_text("1")
         (main / "node_modules").mkdir()
         (main / "node_modules/pkg").symlink_to(main / "packages/pkg")
         (self.repo.path / "node_modules").symlink_to(main / "node_modules")
-        with self.assertRaisesRegex(red_run.RunError, "pkg"):
-            self.run_tests("HEAD", [TEST])
+        self.assertEqual(self.outcomes("HEAD"), ["passed"])
+        self.repo.commit({"packages/pkg/a.ts": None})
+        self.assertEqual(self.run_tests("HEAD", [TEST]).load_failures, {TEST: "Cannot find module 'node_modules/pkg/a.ts'"})
+
+    def test_a_shared_node_modules_with_a_link_into_the_worktree_runs_the_code_of_the_commit(self):
+        old = self.repo.commit({".gitignore": "node_modules", "packages/pkg/a.ts": "1", TEST: "adds | node_modules/pkg/a.ts | 1"})
+        self.repo.commit({"packages/pkg/a.ts": "2"})
+        shared = self.repo.temp / "main/node_modules"
+        shared.mkdir(parents=True)
+        (shared / "pkg").symlink_to(self.repo.path / "packages/pkg")
+        (self.repo.path / "node_modules").symlink_to(shared)
+        self.assertEqual(self.outcomes(old), ["passed"])
+
+    def test_a_nested_link_through_a_shared_node_modules_runs_the_code_of_the_commit(self):
+        self.repo.commit({".gitignore": "node_modules", "apps/web/package.json": "{}", "packages/pkg/a.ts": "2",
+                          TEST: "adds | apps/web/node_modules/pkg/a.ts | 2"})
+        main = self.repo.temp / "main"
+        (main / "packages/pkg").mkdir(parents=True)
+        (main / "packages/pkg/a.ts").write_text("1")
+        (main / "node_modules").mkdir()
+        (main / "node_modules/pkg").symlink_to(main / "packages/pkg")
+        (self.repo.path / "node_modules").symlink_to(main / "node_modules")
+        (self.repo.path / "apps/web/node_modules").mkdir()
+        (self.repo.path / "apps/web/node_modules/pkg").symlink_to("../../../node_modules/pkg")
+        self.assertEqual(self.outcomes("HEAD"), ["passed"])
+
+    def test_a_node_modules_that_links_to_a_folder_with_another_name_keeps_its_packages(self):
+        rows = [f"{name} | {name}/a.ts | 2" for name in ("node_modules/lib", "node_modules/@shop/lib", "apps/web/node_modules/lib")]
+        self.repo.commit({".gitignore": "node_modules", "apps/web/package.json": "{}", TEST: "\n".join(rows)})
+        store = self.repo.temp / "modules-cache"
+        (store / ".store/lib").mkdir(parents=True)
+        (store / ".store/lib/a.ts").write_text("2")
+        (store / "@shop").mkdir()
+        for link in (store / "lib", store / "@shop/lib"):
+            link.symlink_to(store / ".store/lib")
+        (self.repo.path / "node_modules").symlink_to(store)
+        (self.repo.path / "apps/web/node_modules").mkdir()
+        (self.repo.path / "apps/web/node_modules/lib").symlink_to("../../../node_modules/lib")
+        self.assertEqual(self.outcomes("HEAD"), ["passed"] * 3)
+
+    def test_a_link_into_a_sibling_worktree_runs_the_code_of_the_commit(self):
+        self.repo.commit({".gitignore": "node_modules", "packages/pkg/a.ts": "1", TEST: "adds | node_modules/pkg/a.ts | 1"})
+        sibling = self.repo.temp / "sibling"
+        self.repo.git("worktree", "add", "-q", "--detach", str(sibling))
+        (sibling / "packages/pkg/a.ts").write_text("2")
+        shared = self.repo.temp / "main/node_modules"
+        shared.mkdir(parents=True)
+        (shared / "pkg").symlink_to(sibling / "packages/pkg")
+        (self.repo.path / "node_modules").symlink_to(shared)
+        self.assertEqual(self.outcomes("HEAD"), ["passed"])
+
+    def test_a_linked_scope_folder_runs_the_code_of_the_commit(self):
+        old = self.repo.commit({".gitignore": "node_modules", "apps/web/package.json": "{}", "packages/pkg/a.ts": "1",
+                                TEST: "adds | apps/web/node_modules/@shop/pkg/a.ts | 1"})
+        self.repo.commit({"packages/pkg/a.ts": "2"})
+        (self.repo.path / "node_modules/@shop").mkdir(parents=True)
+        (self.repo.path / "node_modules/@shop/pkg").symlink_to(self.repo.path / "packages/pkg")
+        (self.repo.path / "apps/web/node_modules").mkdir()
+        (self.repo.path / "apps/web/node_modules/@shop").symlink_to("../../../node_modules/@shop")
+        self.assertEqual(self.outcomes(old), ["passed"])
+
+    def test_a_package_outside_the_repository_keeps_its_folder(self):
+        rows = [f"{folder} | {folder}node_modules/lib/a.ts | 2" for folder in ("", "apps/web/")]
+        self.repo.commit({".gitignore": "node_modules", "apps/web/package.json": "{}", TEST: "\n".join(rows)})
+        outside = self.repo.temp / "outside/lib"
+        outside.mkdir(parents=True)
+        (outside / "a.ts").write_text("2")
+        (self.repo.path / "node_modules").mkdir()
+        (self.repo.path / "node_modules/lib").symlink_to(outside)
+        (self.repo.path / "apps/web/node_modules").symlink_to("../../node_modules")
+        self.assertEqual(self.outcomes("HEAD"), ["passed"] * 2)
+
+    def test_the_runner_writes_its_temporary_files_into_the_copy(self):
+        for name in (".cache", ".vite", ".vite-temp"):
+            with self.subTest(name):
+                self.setUp()
+                self.repo.commit({".gitignore": "node_modules", TEST: f"adds | node_modules/{name}/a.ts | 2"})
+                folder = self.repo.path / "node_modules" / name
+                folder.mkdir(parents=True)
+                (folder / "a.ts").write_text("2")
+                self.assertEqual(list(self.run_tests("HEAD", [TEST]).load_failures), [TEST])
+
+    def test_a_nested_node_modules_reaches_the_store_at_the_root(self):
+        self.repo.commit({".gitignore": "node_modules", "apps/web/package.json": "{}", "apps/old/package.json": "{}",
+                          ".gitattributes": "apps/old export-ignore", TEST: "adds | apps/web/node_modules/lib/a.ts | 2"})
+        store = self.repo.path / "node_modules/.store/lib"
+        store.mkdir(parents=True)
+        (store / "a.ts").write_text("2")
+        (self.repo.path / "apps/web/node_modules").mkdir()
+        (self.repo.path / "apps/old/node_modules").mkdir()
+        (self.repo.path / "apps/web/node_modules/lib").symlink_to("../../../node_modules/.store/lib")
+        (self.repo.path / "apps/web/node_modules/gone").symlink_to("nowhere")
+        self.assertEqual(self.outcomes("HEAD"), ["passed"])
+        self.assertEqual(sorted(os.listdir(self.repo.path / "apps/web/node_modules")), ["gone", "lib"])
 
     def test_bytes_that_are_no_utf8_stay_different(self):
         path = self.repo.path / "test/names.csv"
