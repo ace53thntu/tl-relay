@@ -70,6 +70,8 @@ class RedReportTest(unittest.TestCase):
         for message, expected in (
                 ("TestingLibraryElementError: Unable to find an element with the text: Save", "assertion"),
                 ('Error: Unable to find role="button" and name "Save"', "assertion"),
+                ("TestingLibraryElementError: Found a label with the text of: Email, however no form control was found", "assertion"),
+                ("Error: Found a label with the text of: Email, however no form control was found", "assertion"),
                 ("TestingLibraryElementError: Found multiple elements with the text: Save", "thrown"),
                 ("Error: Unable to find a price for the item", "thrown")):
             text = json.dumps({"testResults": [{"name": "/work/shop/a.test.ts", "status": "failed", "assertionResults": [

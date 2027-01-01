@@ -181,6 +181,28 @@ class RedRunTest(unittest.TestCase):
                 (modules / ".bin/pkg").symlink_to("../pkg/cli.ts")
                 self.assertEqual(self.outcomes(old), ["passed"])
 
+    def test_a_workspace_executable_in_a_shell_file_runs_the_code_of_the_commit(self):
+        old = self.repo.commit({".gitignore": "node_modules", "packages/pkg/cli.sh": "echo 1", TEST: "adds | out.txt | 1"})
+        self.repo.commit({"packages/pkg/cli.sh": "echo 2"})
+        modules = self.repo.path / "node_modules"
+        (modules / ".bin").mkdir(parents=True)
+        (modules / "pkg").symlink_to(self.repo.path / "packages/pkg")
+        shim = modules / ".bin/pkg"
+        shim.write_text('file="$0"\n[ -L "$file" ] && file="$(readlink "$file")"\nsh "$(dirname "$file")/../pkg/cli.sh"\n')
+        text = self.repo.runner.read_text()
+        self.repo.runner.write_text("import subprocess\nopen('out.txt', 'wb').write(subprocess.check_output(['sh', 'node_modules/.bin/pkg']).strip())\n" + text)
+        self.assertEqual(self.outcomes(old), ["passed"])
+
+    def test_a_worktree_with_a_separate_git_directory_runs_the_code_of_the_commit(self):
+        old = self.repo.commit({".gitignore": "node_modules", "packages/pkg/a.ts": "1", TEST: "adds | node_modules/pkg/a.ts | 1"})
+        self.repo.commit({"packages/pkg/a.ts": "2"})
+        self.repo.git("init", "-q", "--separate-git-dir", str(self.repo.temp / "separate"))
+        shared = self.repo.temp / "main/node_modules"
+        shared.mkdir(parents=True)
+        (shared / "pkg").symlink_to(self.repo.path / "packages/pkg")
+        (self.repo.path / "node_modules").symlink_to(shared)
+        self.assertEqual(self.outcomes(old), ["passed"])
+
     def test_a_package_outside_the_repository_keeps_its_folder(self):
         rows = [f"{folder} | {folder}node_modules/lib/a.ts | 2" for folder in ("", "apps/web/")]
         self.repo.commit({".gitignore": "node_modules", "apps/web/package.json": "{}", TEST: "\n".join(rows)})
