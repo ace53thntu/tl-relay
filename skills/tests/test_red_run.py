@@ -168,6 +168,19 @@ class RedRunTest(unittest.TestCase):
         (self.repo.path / "apps/web/node_modules/@shop").symlink_to("../../../node_modules/@shop")
         self.assertEqual(self.outcomes(old), ["passed"])
 
+    def test_a_workspace_executable_runs_the_code_of_the_commit(self):
+        for folder in ("", "apps/web/"):
+            with self.subTest(folder):
+                self.setUp()
+                row = f"adds | {folder}node_modules/.bin/pkg | 1"
+                old = self.repo.commit({".gitignore": "node_modules", folder + "package.json": "{}", "packages/pkg/cli.ts": "1", TEST: row})
+                self.repo.commit({"packages/pkg/cli.ts": "2"})
+                modules = self.repo.path / folder / "node_modules"
+                (modules / ".bin").mkdir(parents=True)
+                (modules / "pkg").symlink_to(self.repo.path / "packages/pkg")
+                (modules / ".bin/pkg").symlink_to("../pkg/cli.ts")
+                self.assertEqual(self.outcomes(old), ["passed"])
+
     def test_a_package_outside_the_repository_keeps_its_folder(self):
         rows = [f"{folder} | {folder}node_modules/lib/a.ts | 2" for folder in ("", "apps/web/")]
         self.repo.commit({".gitignore": "node_modules", "apps/web/package.json": "{}", TEST: "\n".join(rows)})
