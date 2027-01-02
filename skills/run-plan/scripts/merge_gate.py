@@ -12,10 +12,12 @@ import merge_git
 import red_profile
 
 RECORD_KINDS = ("final-review", "task-review", "doc-review")
-COMMIT_ID = re.compile(r"[0-9a-f]{7,64}")
+COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+PR_NUMBER = re.compile(r"[0-9]+")
+REPOSITORY_VARIABLES = ("GH_REPO", "GH_HOST")
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")
 DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
-PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup"
+PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
 
 
@@ -24,14 +26,15 @@ class GateError(Exception):
 
 
 def gh(worktree: str, *args: str) -> str:
-    done = subprocess.run(["gh", *args], cwd=worktree, capture_output=True, text=True, env=merge_git.clean_env())
+    env = {key: value for key, value in merge_git.clean_env().items() if key not in REPOSITORY_VARIABLES}
+    done = subprocess.run(["gh", *args], cwd=worktree, capture_output=True, text=True, env=env)
     if done.returncode:
         raise GateError(f"gh {' '.join(args[:2])} failed: {done.stderr.strip()}")
     return done.stdout
 
 
 def view(worktree: str, pr: str) -> dict:
-    return json.loads(gh(worktree, "pr", "view", pr, "--json", PR_FIELDS))
+    return json.loads(gh(worktree, "pr", "view", pr, "--repo", merge_git.slug(worktree), "--json", PR_FIELDS))
 
 
 def pr_reasons(pr: dict, branch: str, head: str) -> list:
@@ -49,30 +52,42 @@ def pr_reasons(pr: dict, branch: str, head: str) -> list:
 
 
 def _refuse_own_config(config: str, top: str) -> None:
-    if any(os.path.samefile(parent, top) for parent in pathlib.Path(config).resolve().parents):
+    path = pathlib.Path(config)
+    parents = [*path.absolute().parents, *path.resolve().parents]
+    if any(os.path.samefile(parent, top) for parent in parents):
         raise GateError("the config lies inside the worktree under test")
 
 
-def _read_record(path: str) -> dict:
+def _read_record(worktree: str, path: str) -> dict:
     record = json.loads(pathlib.Path(path).read_text())
     if not isinstance(record, dict) or record.get("kind") not in RECORD_KINDS:
         raise GateError(f"the review record needs a kind out of {', '.join(RECORD_KINDS)}")
     for key in ("base", "head"):
-        if not COMMIT_ID.fullmatch(str(record.get(key))):
-            raise GateError(f"the review record needs a commit id as {key}, got {record.get(key)!r}")
+        commit = str(record.get(key))
+        if not COMMIT_ID.fullmatch(commit) or merge_git.line(
+                worktree, "rev-parse", "--verify", f"{commit}^{{commit}}") != commit:
+            raise GateError(f"the review record needs a full commit id as {key}, got {record.get(key)!r}")
     return record
 
 
-def _change_reasons(worktree: str, rule: merge_config.Rule, record: dict, tip: str, head: str) -> list:
+def _matches(path: str, patterns: list) -> bool:
+    return red_profile.matches(path.casefold(), [pattern.casefold() for pattern in patterns])
+
+
+def _change_reasons(worktree: str, rule: merge_config.Rule, record: dict, pr: dict, tip: str, head: str) -> list:
     paths = merge_git.changed_paths(worktree, tip, head)
     reasons = [] if paths else ["the branch changes nothing"]
-    reasons += [f"protected path: {path}" for path in paths if red_profile.matches(path, rule.protected)]
-    reasons += [f"no behaviour PASS: {path}" for path in paths if red_profile.matches(path, rule.evaluated)]
+    reasons += [f"protected path: {path}" for path in paths if _matches(path, rule.protected)]
+    reasons += [f"no behaviour PASS: {path}" for path in paths if _matches(path, rule.evaluated)]
     if record["kind"] == "doc-review" and not all(path.endswith(DOCUMENT_SUFFIXES) for path in paths):
         reasons.append("a doc-review record covers documents only")
-    reviewed = merge_git.patch_id(worktree, record["base"], record["head"])
-    if reviewed != merge_git.patch_id(worktree, tip, head):
+    replayed = merge_git.replayed_tree(worktree, record["base"], tip, record["head"])
+    if replayed != merge_git.tree(worktree, head):
         reasons.append("the review record covers another change")
+    if pr["reviewDecision"] == "CHANGES_REQUESTED":
+        reasons.append("a reviewer requested changes")
+    links = merge_git.links(worktree, head)
+    reasons += [f"link or submodule: {path}" for path in paths if path in links]
     return reasons
 
 
@@ -81,6 +96,8 @@ def _result(verdict: str, repo, head, reasons: list) -> dict:
 
 
 def decide(args) -> dict:
+    if not PR_NUMBER.fullmatch(args.pr):
+        raise GateError(f"--pr takes a number only, got {args.pr!r}")
     top = merge_git.line(args.worktree, "rev-parse", "--show-toplevel")
     _refuse_own_config(args.config, top)
     repo = merge_git.repo_name(top)
@@ -88,14 +105,15 @@ def decide(args) -> dict:
     rule = merge_config.load(args.config, repo)
     if rule is None:
         return _result("refused", repo, head, [f"autonomy does not let the agent merge in {repo}"])
-    record = _read_record(args.record)
+    record = _read_record(top, args.record)
     branch = merge_git.default_branch(top)
     tip = merge_git.fetch(top, branch)
-    reasons = pr_reasons(view(top, args.pr), branch, head)
+    pr = view(top, args.pr)
+    reasons = pr_reasons(pr, branch, head)
     if merge_git.line(top, "merge-base", tip, head) != tip:
         reasons.append(f"the branch is not rebased on {branch}")
     else:
-        reasons += _change_reasons(top, rule, record, tip, head)
+        reasons += _change_reasons(top, rule, record, pr, tip, head)
     return _result("refused" if reasons else "pass", repo, head, reasons)
 
 

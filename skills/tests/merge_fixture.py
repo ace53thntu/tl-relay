@@ -11,6 +11,10 @@ state = pathlib.Path(os.environ["FAKE_GH_STATE"])
 data = json.loads(state.read_text())
 if "GH_TOKEN" not in os.environ:
     sys.exit("gh needs its token")
+if "GH_REPO" in os.environ or "GH_HOST" in os.environ:
+    sys.exit("another repository is named in the environment")
+if "--repo" not in sys.argv or sys.argv[sys.argv.index("--repo") + 1] != os.environ["FAKE_GH_SLUG"]:
+    sys.exit("gh was not pointed at origin")
 if sys.argv[1:3] == ["pr", "view"]:
     print(json.dumps(data["pr"]))
 elif sys.argv[1:3] == ["pr", "merge"]:
@@ -29,6 +33,7 @@ class MergeRepo:
     def __init__(self, temp):
         self.temp = pathlib.Path(temp).resolve()
         self.origin = self.temp / "shop.git"
+        self.slug = f"{self.temp.name}/shop"
         self.path = self.temp / "work" / "shop"
         self.state = self.temp / "gh.json"
         self.config = self.temp / "config.yaml"
@@ -39,7 +44,8 @@ class MergeRepo:
         (bin_dir / "gh").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{bin_dir}/fake_gh.py" "$@"\n')
         (bin_dir / "gh").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, FAKE_GH_STATE=str(self.state), GH_TOKEN="fake",
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, FAKE_GH_STATE=str(self.state), FAKE_GH_SLUG=self.slug,
+                        GH_TOKEN="fake",
                         PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.origin)], check=True, env=self.env)
         self.path.parent.mkdir()
@@ -79,7 +85,8 @@ class MergeRepo:
     def open_pr(self, kind="final-review", base=None, **changes):
         head = self.git("rev-parse", "HEAD")
         self.record.write_text(json.dumps({"kind": kind, "base": base or self.base, "head": head}))
-        pr = {"state": "OPEN", "isDraft": False, "baseRefName": "main", "headRefOid": head, "statusCheckRollup": []}
+        pr = {"state": "OPEN", "isDraft": False, "baseRefName": "main", "headRefOid": head, "statusCheckRollup": [],
+              "reviewDecision": ""}
         pr.update(changes)
         self.state.write_text(json.dumps({"pr": pr}))
         return head
