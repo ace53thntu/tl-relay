@@ -41,6 +41,7 @@ The skills read files in the plugin cache and run their scripts from it. The cac
       "Bash(python3 /*/.claude/plugins/cache/tl-relay/*)",
       "Bash(python3 \"/*/.claude/plugins/cache/tl-relay/*)",
       "Bash(python3 -E /*/.claude/plugins/cache/tl-relay/*)",
+      "Bash(python3 -E \"/*/.claude/plugins/cache/tl-relay/*)",
       "Bash(sh /*/.claude/plugins/cache/tl-relay/*)",
       "Bash(/*/.claude/plugins/cache/tl-relay/*/.venv/bin/python /*/.claude/plugins/cache/tl-relay/*)",
       "Bash(\"/*/.claude/plugins/cache/tl-relay/*/.venv/bin/python\" \"/*/.claude/plugins/cache/tl-relay/*)"
