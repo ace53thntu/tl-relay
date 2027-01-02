@@ -540,6 +540,14 @@ class CopyIsolationTest(MergeGateCase):
         self.assertTrue(ran.exists(), "the check did not run")
         self.assertFalse(hooked.exists())
 
+    def test_a_sparse_worktree_still_gets_a_full_copy(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        self.repo.git("sparse-checkout", "set", "src")
+        self.repo.write_config(checks=[["test", "-f", "notes/a.md"]])
+        code, result = self.repo.gate()
+        self.assertEqual(code, 0, result)
+
     def test_a_background_process_ends_with_its_command(self):
         self.repo.commit({"src/app.py": "print(2)\n"})
         self.repo.open_pr()
