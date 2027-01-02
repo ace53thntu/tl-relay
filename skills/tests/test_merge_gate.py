@@ -1115,5 +1115,44 @@ class MergeCommandTest(MergeGateCase):
         self.assertEqual(self.repo.merge_args()[2], self.repo.slug)
 
 
+class OuterRepositoryTest(MergeGateCase):
+    def open_change_that_needs_the_outer_checkout(self):
+        package = self.repo.path.parent / "node_modules" / "dep"
+        package.parent.mkdir()
+        package.write_text("1\n")
+        probe = ("import pathlib, sys; "
+                 "sys.exit(not any((p / 'node_modules' / 'dep').exists() for p in pathlib.Path.cwd().parents))")
+        self.repo.write_config(checks=[[sys.executable, "-c", probe]])
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+
+    def assert_inside_another_repository(self):
+        code, result = self.repo.gate()
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+        self.assertEqual(result["reasons"], [f"the worktree lies inside another repository: {self.repo.path.parent}"])
+
+    def test_an_outer_git_folder_is_an_error(self):
+        self.open_change_that_needs_the_outer_checkout()
+        subprocess.run(["git", "init", "-q", str(self.repo.path.parent)], check=True, env=self.repo.env)
+        self.assert_inside_another_repository()
+
+    def test_an_outer_git_file_is_an_error(self):
+        self.open_change_that_needs_the_outer_checkout()
+        subprocess.run(["git", "init", "-q", f"--separate-git-dir={self.repo.temp / 'outer.git'}",
+                        str(self.repo.path.parent)], check=True, env=self.repo.env)
+        self.assertTrue((self.repo.path.parent / ".git").is_file())
+        self.assert_inside_another_repository()
+
+    def test_a_worktree_beside_its_main_checkout_passes(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        self.repo.git("switch", "-q", "main")
+        beside = self.repo.path.parent / "shop-topic"
+        self.repo.git("worktree", "add", "-q", str(beside), "topic")
+        self.repo.path = beside
+        code, result = self.repo.gate()
+        self.assertEqual((code, result.get("verdict")), (0, "pass"), result)
+
+
 if __name__ == "__main__":
     unittest.main()
