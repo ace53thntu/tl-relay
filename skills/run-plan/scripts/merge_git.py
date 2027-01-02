@@ -2,8 +2,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from typing import Optional
 
+DIFF_FLAGS = ("--no-renames", "--ignore-submodules=none")
 LINK_MODES = (b"120000", b"160000")
 
 
@@ -15,19 +15,11 @@ def clean_env() -> dict:
     return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
 
 
-def _run(worktree: str, args: tuple, stdin: bytes = b"") -> subprocess.CompletedProcess:
-    command = ["git", "--no-replace-objects", "-C", worktree, *args]
-    return subprocess.run(command, input=stdin, capture_output=True, env=clean_env())
-
-
-def _failure(args: tuple, done: subprocess.CompletedProcess) -> GitError:
-    return GitError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
-
-
 def git(worktree: str, *args: str, stdin: bytes = b"") -> bytes:
-    done = _run(worktree, args, stdin)
+    command = ["git", "--no-replace-objects", "-C", worktree, *args]
+    done = subprocess.run(command, input=stdin, capture_output=True, env=clean_env())
     if done.returncode:
-        raise _failure(args, done)
+        raise GitError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout
 
 
@@ -63,7 +55,7 @@ def fetch(worktree: str, branch: str) -> str:
 
 
 def changed_paths(worktree: str, base: str, head: str) -> list:
-    listing = git(worktree, "diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", base, head)
+    listing = git(worktree, "diff", *DIFF_FLAGS, "--name-only", "-z", base, head)
     return [os.fsdecode(path) for path in listing.split(b"\0") if path]
 
 
@@ -72,15 +64,5 @@ def links(worktree: str, commit: str) -> set:
     return {os.fsdecode(entry.partition(b"\t")[2]) for entry in entries if entry.startswith(LINK_MODES)}
 
 
-def tree(worktree: str, commit: str) -> str:
-    return line(worktree, "rev-parse", "--verify", f"{commit}^{{tree}}")
-
-
-def replayed_tree(worktree: str, base: str, onto: str, head: str) -> Optional[str]:
-    args = ("merge-tree", "--write-tree", f"--merge-base={base}", onto, head)
-    done = _run(worktree, args)
-    if done.returncode == 1:
-        return None
-    if done.returncode:
-        raise _failure(args, done)
-    return os.fsdecode(done.stdout).partition("\n")[0]
+def change(worktree: str, base: str, head: str) -> bytes:
+    return git(worktree, "diff-tree", "-r", "-z", *DIFF_FLAGS, base, head)

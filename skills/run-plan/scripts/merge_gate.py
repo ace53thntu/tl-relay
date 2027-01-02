@@ -16,8 +16,9 @@ COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 PR_NUMBER = re.compile(r"[0-9]+")
 REPOSITORY_VARIABLES = ("GH_REPO", "GH_HOST")
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")
+OPINIONS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
 DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
-PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision"
+PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
 
 
@@ -37,6 +38,14 @@ def view(worktree: str, pr: str) -> dict:
     return json.loads(gh(worktree, "pr", "view", pr, "--repo", merge_git.slug(worktree), "--json", PR_FIELDS))
 
 
+def _changes_requested(pr: dict) -> bool:
+    opinions = {}
+    for position, review in enumerate(pr["reviews"]):
+        if review["state"] in OPINIONS:
+            opinions[(review["author"] or {}).get("login") or position] = review["state"]
+    return pr["reviewDecision"] == "CHANGES_REQUESTED" or "CHANGES_REQUESTED" in opinions.values()
+
+
 def pr_reasons(pr: dict, branch: str, head: str) -> list:
     reasons = []
     if pr["state"] != "OPEN" or pr["isDraft"]:
@@ -48,12 +57,14 @@ def pr_reasons(pr: dict, branch: str, head: str) -> list:
     for check in pr["statusCheckRollup"]:
         if (check.get("conclusion") or check.get("state")) not in GREEN:
             reasons.append(f"GitHub check not green: {check.get('name') or check.get('context')}")
+    if _changes_requested(pr):
+        reasons.append("a reviewer requested changes")
     return reasons
 
 
 def _refuse_own_config(config: str, top: str) -> None:
     path = pathlib.Path(config)
-    parents = [*path.absolute().parents, *path.resolve().parents]
+    parents = [*pathlib.Path(os.path.abspath(config)).parents, *path.resolve().parents]
     if any(os.path.samefile(parent, top) for parent in parents):
         raise GateError("the config lies inside the worktree under test")
 
@@ -71,22 +82,20 @@ def _read_record(worktree: str, path: str) -> dict:
 
 
 def _matches(path: str, patterns: list) -> bool:
-    return red_profile.matches(path.casefold(), [pattern.casefold() for pattern in patterns])
+    lowered = [pattern.lower() for pattern in patterns]
+    return red_profile.matches(path, patterns) or red_profile.matches(path.lower(), lowered)
 
 
-def _change_reasons(worktree: str, rule: merge_config.Rule, record: dict, pr: dict, tip: str, head: str) -> list:
+def _change_reasons(worktree: str, rule: merge_config.Rule, record: dict, tip: str, head: str) -> list:
     paths = merge_git.changed_paths(worktree, tip, head)
     reasons = [] if paths else ["the branch changes nothing"]
     reasons += [f"protected path: {path}" for path in paths if _matches(path, rule.protected)]
     reasons += [f"no behaviour PASS: {path}" for path in paths if _matches(path, rule.evaluated)]
     if record["kind"] == "doc-review" and not all(path.endswith(DOCUMENT_SUFFIXES) for path in paths):
         reasons.append("a doc-review record covers documents only")
-    replayed = merge_git.replayed_tree(worktree, record["base"], tip, record["head"])
-    if replayed != merge_git.tree(worktree, head):
+    if merge_git.change(worktree, record["base"], record["head"]) != merge_git.change(worktree, tip, head):
         reasons.append("the review record covers another change")
-    if pr["reviewDecision"] == "CHANGES_REQUESTED":
-        reasons.append("a reviewer requested changes")
-    links = merge_git.links(worktree, head)
+    links = merge_git.links(worktree, tip) | merge_git.links(worktree, head)
     reasons += [f"link or submodule: {path}" for path in paths if path in links]
     return reasons
 
@@ -108,12 +117,11 @@ def decide(args) -> dict:
     record = _read_record(top, args.record)
     branch = merge_git.default_branch(top)
     tip = merge_git.fetch(top, branch)
-    pr = view(top, args.pr)
-    reasons = pr_reasons(pr, branch, head)
+    reasons = pr_reasons(view(top, args.pr), branch, head)
     if merge_git.line(top, "merge-base", tip, head) != tip:
         reasons.append(f"the branch is not rebased on {branch}")
     else:
-        reasons += _change_reasons(top, rule, record, pr, tip, head)
+        reasons += _change_reasons(top, rule, record, tip, head)
     return _result("refused" if reasons else "pass", repo, head, reasons)
 
 
