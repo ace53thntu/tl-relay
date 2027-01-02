@@ -453,10 +453,38 @@ class GoalModeTest(unittest.TestCase):
         self.assertIn("python3 -E <abs>/scripts/merge_gate.py merge", final)
         self.assertIn("Never merge in another way, and never change the config, the record or a check to get a pass.", final)
 
+    def test_a_caller_that_publishes_switches_goal_mode_off(self):
+        final = self.read("run-plan/references/final-review.md")
+        note = "With the header note `Caller publishes`, in goal mode too, do steps 1 to 5 and 8, then return the lists to the caller."
+        self.assertIn(note, final)
+        self.assertLess(final.index("## Finish"), final.index(note))
+        self.assertLess(final.index(note), final.index("In goal mode without that note, do steps 1 to 3"))
+        self.assertIn("The header note `Caller publishes` switches this section off.", final)
+
+    def test_a_record_needs_a_review_without_open_findings(self):
+        final = self.read("run-plan/references/final-review.md")
+        for sentence in ("after a conflict that you resolved, after a commit that you took in,"
+                         " and when the gate says that the record covers another change.",
+                         "A documents review or a new review counts only when it leaves no open finding except `pre-existing` ones.",
+                         "With findings still open, do step 4, write no record and run no gate.",
+                         "Never write a record for a line that no reviewer read.",
+                         "Get a new review per step 2, then do steps 3 to 5 again"):
+            self.assertIn(sentence, final)
+
+    def test_a_forced_push_names_the_commit_it_replaces(self):
+        final = self.read("run-plan/references/final-review.md")
+        self.assertIn("push it with `--force-with-lease=<branch>:<sha>`", final)
+        self.assertNotIn("`--force-with-lease`", final)
+        self.assertIn("take it in with `git merge --ff-only`", final)
+
+    def test_a_pull_request_body_holds_no_local_path(self):
+        self.assertIn("Leave out local paths and private names.", self.read("run-plan/references/final-review.md"))
+        self.assertIn("and without local paths or private names.", self.read("tl-implement/SKILL.md"))
+
     def test_goal_mode_orders_the_finish_of_run_plan(self):
         final = self.read("run-plan/references/final-review.md")
-        self.assertIn("In goal mode, do steps 1 to 3, then follow [Goal mode](#goal-mode).", final)
-        for sentence in ("so after a fix wave to the head of the re-review",
+        self.assertIn("In goal mode without that note, do steps 1 to 3, then follow [Goal mode](#goal-mode).", final)
+        for sentence in ("After a fix wave, it runs from the base of the final review to the head of the re-review.",
                          "Findings still open there are stop 4 of `SKILL.md`, and you publish nothing.",
                          "wait until every GitHub check that the repository runs on a pull request has started and ended",
                          "the body lists every decision you made without the operator, with the rejected option",
@@ -468,7 +496,7 @@ class GoalModeTest(unittest.TestCase):
         text = self.read("tl-implement/SKILL.md")
         self.assertIn("`Keep workspace` and `Caller publishes`.", text)
         self.assertIn("a `READY` head counts as approved", text)
-        self.assertIn("so `## PR body` repeats every decision of the run, tagged or not, with its rejected option.", text)
+        self.assertIn("so `## PR body` repeats every decision of the run, tagged or not, with its rejected option", text)
         self.assertIn("migration, auth, payment or Temporal code, the first line of `## PR body` says which.", text)
         self.assertIn("The ticket comment needs its own approval of the shown output, in goal mode too.", text)
         self.assertIn("Publish runs only on an approved `READY` head.", text)
