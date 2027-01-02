@@ -1,8 +1,6 @@
 from __future__ import annotations
 import json
 import os
-import pathlib
-import re
 import subprocess
 from typing import NamedTuple, Optional
 
@@ -10,9 +8,6 @@ import red_profile
 
 PATTERN_KEYS = ("protected", "evaluated")
 RULE_KEYS = ("checks", "compare") + PATTERN_KEYS
-MERGE_TAG = "tag:yaml.org,2002:merge"
-STRING_TAG = "tag:yaml.org,2002:str"
-EXPLICIT_TAG = re.compile(r"(?:&\S+(?:\s|#.*\n)+)?!")
 SYSTEM_RUBY = "/usr/bin/ruby"
 RUBY_READER = """
 require "yaml"
@@ -29,7 +24,7 @@ def check(node, anchors, targets)
       check(key, anchors, targets)
       key = targets[key.object_id] if key.is_a?(Psych::Nodes::Alias)
       if key.is_a?(Psych::Nodes::Scalar)
-        abort "merge key << is not allowed" if key.value == "<<" || key.tag == ARGV[1]
+        abort "merge key << is not allowed" if key.value == "<<" || key.tag == "tag:yaml.org,2002:merge"
         abort "repeated key: #{key.value}" if seen[key.value]
         seen[key.value] = true
       end
@@ -105,82 +100,15 @@ class Rule(NamedTuple):
     evaluated: list
 
 
-def _check_node(node, visited: set) -> None:
-    if id(node) in visited:
-        return
-    visited.add(id(node))
-    if node.id == "sequence":
-        for item in node.value:
-            _check_node(item, visited)
-    elif node.id == "mapping":
-        seen = set()
-        for key, value in node.value:
-            if key.id == "scalar":
-                if key.value == "<<" or key.tag == MERGE_TAG:
-                    raise ConfigError("merge key << is not allowed")
-                if key.value in seen:
-                    raise ConfigError(f"repeated key: {key.value}")
-                seen.add(key.value)
-            _check_node(key, visited)
-            _check_node(value, visited)
-
-
-def _is_tagged(node, text: str) -> bool:
-    return bool(EXPLICIT_TAG.match(text, node.start_mark.index))
-
-
-def _require_strings(node, name: str, text: str, visited: set) -> None:
-    if id(node) in visited:
-        return
-    visited.add(id(node))
-    if _is_tagged(node, text) or (node.id == "scalar" and node.tag != STRING_TAG):
-        raise ConfigError(f"{name} must be a string as written, without a tag")
-    if node.id == "sequence":
-        for item in node.value:
-            _require_strings(item, name, text, visited)
-    elif node.id == "mapping":
-        for key, value in node.value:
-            _require_strings(key, f"a key of {name}", text, visited)
-            _require_strings(value, f"{name}.{key.value}", text, visited)
-
-
-def _check_autonomy(document, text: str) -> None:
-    if document.id != "mapping":
-        return
-    for key, value in document.value:
-        if _is_tagged(key, text):
-            raise ConfigError("a top-level key must not carry a tag")
-        if key.id == "scalar" and key.value == "autonomy":
-            _require_strings(value, "autonomy", text, set())
-
-
 def _read_yaml(path: str):
-    try:
-        import yaml
-    except ImportError:
-        return _read_yaml_with_ruby(path)
-    try:
-        text = pathlib.Path(path).read_text()
-        documents = list(yaml.compose_all(text))
-        if len(documents) > 1:
-            raise ConfigError("the file must hold one document")
-        for document in documents:
-            _check_node(document, set())
-            _check_autonomy(document, text)
-        return yaml.safe_load(text)
-    except Exception as error:
-        raise ConfigError(f"cannot read {path}: {error}") from error
-
-
-def _read_yaml_with_ruby(path: str):
     ruby = SYSTEM_RUBY if os.path.exists(SYSTEM_RUBY) else "ruby"
     try:
-        done = subprocess.run([ruby, "-e", RUBY_READER, path, MERGE_TAG], capture_output=True, text=True, check=True)
+        done = subprocess.run([ruby, "-e", RUBY_READER, path], capture_output=True, text=True, check=True)
         return json.loads(done.stdout)[0]
     except subprocess.CalledProcessError as error:
         raise ConfigError(f"cannot read {path}: {error.stderr.strip()}") from error
     except (OSError, ValueError) as error:
-        raise ConfigError(f"cannot read {path} without PyYAML or ruby: {error}") from error
+        raise ConfigError(f"cannot read {path} with ruby: {error}") from error
 
 
 def _mapping(key: str, value) -> dict:

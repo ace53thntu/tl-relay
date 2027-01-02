@@ -1,9 +1,7 @@
-import datetime
 import os
 import pathlib
 import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 
@@ -24,27 +22,6 @@ autonomy:
     docs:
       checks: [["true"]]
 """
-
-
-def node(kind, value, tag, at):
-    return types.SimpleNamespace(id=kind, value=value, tag="tag:yaml.org,2002:" + tag,
-                                 start_mark=types.SimpleNamespace(index=at))
-
-
-def scalar(value, tag="str", at=0):
-    return node("scalar", value, tag, at)
-
-
-def mapping(*pairs):
-    return node("mapping", [(scalar(key) if isinstance(key, str) else key, value) for key, value in pairs], "map", 0)
-
-
-def sequence(*items):
-    return node("sequence", list(items), "seq", 0)
-
-
-def stand_in(documents, data):
-    return types.SimpleNamespace(compose_all=lambda text: iter(documents), safe_load=lambda text: data)
 
 
 class MergeConfigTest(unittest.TestCase):
@@ -106,52 +83,9 @@ class MergeConfigTest(unittest.TestCase):
                     self.load(text)
                 self.assertIn(named, str(caught.exception))
 
-    def test_pyyaml_reads_the_file_when_it_imports(self):
-        data = {"autonomy": {"approve": "goal", "merge": {"shop": {"checks": [["true"]]}}}}
-        with mock.patch.dict(sys.modules, {"yaml": stand_in([mapping()], data)}):
-            self.assertEqual(self.load(), merge_config.Rule([["true"]], [], [], []))
-
-    def test_pyyaml_refuses_what_the_ruby_reader_refuses(self):
-        twice = mapping(("protected", scalar("a")), ("protected", scalar("b")))
-        merged = mapping(("<<", mapping()))
-        tagged = mapping((scalar("x", "merge"), mapping()))
-        for name, documents, named in (("repeated", [mapping(("shop", twice))], "protected"),
-                                       ("repeated in a list", [sequence(twice)], "protected"),
-                                       ("merge key", [sequence(merged)], "<<"),
-                                       ("merge tag", [tagged], "<<"),
-                                       ("two documents", [mapping(), mapping()], "one document")):
-            with self.subTest(name), mock.patch.dict(sys.modules, {"yaml": stand_in(documents, {})}):
-                with self.assertRaises(merge_config.ConfigError) as caught:
-                    self.load()
-                self.assertIn(named, str(caught.exception))
-
-    def test_pyyaml_refuses_anything_but_strings_under_autonomy(self):
-        def block(value):
-            return mapping(("autonomy", mapping(("merge", mapping(("shop", mapping(("protected", value))))))))
-
-        day = scalar("2027-1-2", "timestamp")
-        for name, document, named in (
-                ("date", block(sequence(day)), "protected"),
-                ("number key", mapping(("autonomy", mapping((scalar("010", "int"), scalar("x"))))), "autonomy"),
-                ("null", mapping(("autonomy", scalar("", "null"))), "autonomy"),
-                ("explicit tag", block(sequence(scalar("a", at=1))), "protected"),
-                ("tagged top key", mapping((scalar("YXV0b25vbXk=", "binary", at=1), mapping())), "tag")):
-            with self.subTest(name), mock.patch.dict(sys.modules, {"yaml": stand_in([document], {})}):
-                with self.assertRaises(merge_config.ConfigError) as caught:
-                    self.load("\n!x")
-                self.assertIn(named, str(caught.exception))
-
-    def test_pyyaml_tolerates_dates_and_other_keys_outside_autonomy(self):
-        day = datetime.date(2027, 1, 2)
-        data = {day: day, 8: None, "autonomy": {"approve": "goal", "merge": {"shop": {"checks": [["true"]]}}}}
-        document = mapping((scalar("2027-01-02", "timestamp"), scalar("2027-01-02", "timestamp")),
-                           (scalar("010", "int"), scalar("", "null")))
-        with mock.patch.dict(sys.modules, {"yaml": stand_in([document], data)}):
-            self.assert_loads(CONFIG, merge_config.Rule([["true"]], [], [], []))
-
-    def test_no_yaml_reader_raises(self):
-        with mock.patch.dict(sys.modules, {"yaml": None}), mock.patch.dict(os.environ, {"PATH": ""}), \
-                mock.patch.object(merge_config, "SYSTEM_RUBY", "/nonexistent/ruby", create=True):
+    def test_no_ruby_raises(self):
+        with mock.patch.dict(os.environ, {"PATH": ""}), \
+                mock.patch.object(merge_config, "SYSTEM_RUBY", "/nonexistent/ruby"):
             with self.assertRaises(merge_config.ConfigError) as caught:
                 self.load()
         self.assertIn("ruby", str(caught.exception))
@@ -162,16 +96,6 @@ class MergeConfigTest(unittest.TestCase):
         except merge_config.ConfigError as error:
             self.fail(str(error))
         self.assertEqual(loaded, rule)
-
-
-class RubyReaderTest(unittest.TestCase):
-    load = MergeConfigTest.load
-    assert_loads = MergeConfigTest.assert_loads
-
-    def setUp(self):
-        patched = mock.patch.dict(sys.modules, {"yaml": None})
-        patched.start()
-        self.addCleanup(patched.stop)
 
     def assert_refused(self, text, named):
         with self.assertRaises(merge_config.ConfigError) as caught:
@@ -280,7 +204,7 @@ class RubyReaderTest(unittest.TestCase):
                 self.assert_loads("", None)
 
     def test_the_ruby_on_the_path_serves_without_a_system_ruby(self):
-        with mock.patch.object(merge_config, "SYSTEM_RUBY", "/nonexistent/ruby", create=True):
+        with mock.patch.object(merge_config, "SYSTEM_RUBY", "/nonexistent/ruby"):
             self.assert_loads("", None)
 
 
