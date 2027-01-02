@@ -1,11 +1,16 @@
 from __future__ import annotations
 import argparse
+import concurrent.futures
+import contextlib
 import json
 import os
 import pathlib
 import re
+import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 
 import merge_config
 import merge_git
@@ -20,6 +25,11 @@ OPINIONS = ("APPROVED", "CHANGES_REQUESTED")
 DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
+TOKEN_VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+NO_HOOKS = ("-c", f"core.hooksPath={os.devnull}")
+TIMEOUT_SECONDS = 900
+TIMEOUT_CODE = 124
+WORKERS = 4
 
 
 class GateError(Exception):
@@ -101,6 +111,72 @@ def _change_reasons(worktree: str, rule: merge_config.Rule, record: dict, tip: s
     return reasons
 
 
+@contextlib.contextmanager
+def _clean_copies(worktree: str, commits: dict):
+    folder = tempfile.mkdtemp(prefix=".merge-gate-", dir=os.path.dirname(worktree))
+    copies = {}
+    try:
+        for side, commit in commits.items():
+            path = os.path.join(folder, side, os.path.basename(worktree))
+            merge_git.git(worktree, *NO_HOOKS, "worktree", "add", "-q", "--detach", path, commit)
+            copies[side] = path
+        yield folder, copies
+    finally:
+        try:
+            for path in copies.values():
+                merge_git.git(worktree, "worktree", "remove", "--force", path)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _end_group(process: subprocess.Popen) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def _run_command(command: list, copy: str) -> tuple:
+    env = {key: value for key, value in merge_git.clean_env().items() if key not in TOKEN_VARIABLES}
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen(["nice", "-n", "19", *command], cwd=copy, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = process.wait(TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            code = TIMEOUT_CODE
+        finally:
+            _end_group(process)
+        output.seek(0)
+        return code, os.fsdecode(output.read())
+
+
+def _check_reason(command: list, code: int, output: str) -> str:
+    lines = output.strip().splitlines()
+    return f"check failed ({code}): {' '.join(command)}: {lines[-1] if lines else ''}"
+
+
+def _compare_reasons(command: list, folder: str, base: tuple, head: tuple) -> list:
+    (base_code, base_output), (head_code, head_output) = base, head
+    if {base_code, head_code} - {0, 1} or (head_code == 1 and not head_output.strip()):
+        return [f"compare gave no result: {' '.join(command)}"]
+    known = set(base_output.replace(os.path.join(folder, "base"), "").splitlines())
+    lines = head_output.replace(os.path.join(folder, "head"), "").splitlines()
+    return [f"new line from compare: {line}" for line in dict.fromkeys(lines) if line not in known]
+
+
+def command_reasons(worktree: str, rule: merge_config.Rule, tip: str, head: str) -> list:
+    commits = {"head": head, "base": tip} if rule.compare else {"head": head}
+    with _clean_copies(worktree, commits) as (folder, copies):
+        with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+            checks = [pool.submit(_run_command, check, copies["head"]) for check in rule.checks]
+            compared = {side: pool.submit(_run_command, rule.compare, path)
+                        for side, path in copies.items() if rule.compare}
+        reasons = [_check_reason(check, *run.result()) for check, run in zip(rule.checks, checks) if run.result()[0]]
+        if compared:
+            reasons += _compare_reasons(rule.compare, folder, compared["base"].result(), compared["head"].result())
+    return reasons
+
+
 def _result(verdict: str, repo, head, reasons: list) -> dict:
     return {"verdict": verdict, "repo": repo, "head": head, "reasons": reasons}
 
@@ -123,6 +199,11 @@ def decide(args) -> dict:
         reasons.append(f"the branch is not rebased on {branch}")
     else:
         reasons += _change_reasons(top, rule, record, tip, head)
+    if not reasons:
+        reasons = command_reasons(top, rule, tip, head)
+        if merge_git.fetch(top, branch) != tip:
+            reasons.append(f"{branch} moved while the checks ran")
+        reasons += pr_reasons(view(top, args.pr), branch, head)
     return _result("refused" if reasons else "pass", repo, head, reasons)
 
 

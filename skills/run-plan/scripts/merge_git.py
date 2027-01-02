@@ -15,9 +15,9 @@ def clean_env() -> dict:
     return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
 
 
-def git(worktree: str, *args: str, stdin: bytes = b"") -> bytes:
+def git(worktree: str, *args: str) -> bytes:
     command = ["git", "--no-replace-objects", "-C", worktree, *args]
-    done = subprocess.run(command, input=stdin, capture_output=True, env=clean_env())
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, env=clean_env())
     if done.returncode:
         raise GitError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout
