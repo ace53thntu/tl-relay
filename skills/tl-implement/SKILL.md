@@ -124,7 +124,7 @@ The tech lead adjudicates.
 
 ### Step 4, build
 
-Invoke `run-plan` on the plan, in the run's worktree. Pass the ledger header notes `Plan gate passed by caller: <run dir>/plan-gate.md` and
+Invoke `run-plan` on the plan, in the run's worktree. Pass the ledger header notes `Plan gate passed by caller: <run dir>/plan-gate.md`,
 `Keep workspace` and `Caller publishes`. The skill writes no ledger itself. At run-plan's Finish, decline its push and PR. Step 9 publishes.
 
 - `run-plan` asks the operator nothing. A decision with a key class becomes `Ruling: [<key_class>] <what you decided> — <why> — <what it costs if wrong>`.
@@ -202,7 +202,7 @@ exits non-zero. `BLOCKED` means a question is open. When a head is both `FAIL` a
   Any other answer is recorded, and the skill renders the head again.
 - A `FAIL` head returns the run to step 6, with each failing command as a blocking item. It continues the current pass.
 - The operator approves, or vetoes items. A veto becomes a fix, and the run returns to step 6.
-- In [goal mode](../using-tl-relay/config.md#autonomy), a `READY` head counts as approved, and the run goes on to step 9 without waiting. The operator vetoes items in the pull request. `FAIL` and `BLOCKED` heads work as above.
+- In [goal mode](../using-tl-relay/config.md#autonomy), a `READY` head counts as approved, and the run goes on to step 9 without waiting. The operator vetoes items in the pull request, so `## PR body` repeats every decision of the run, tagged or not, with its rejected option. When the diff touches a migration, auth, payment or Temporal code, the first line of `## PR body` says which. `FAIL` and `BLOCKED` heads work as above.
 
 ### Step 9, publish
 
