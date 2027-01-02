@@ -1,5 +1,6 @@
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -210,7 +211,7 @@ class ReviewedChangeTest(MergeGateCase):
         self.repo.git("replace", head, reviewed)
         self.refused("protected path: guard/a.py", "the review record covers another change")
 
-    def test_a_replayed_change_that_conflicts_is_another_change(self):
+    def test_a_resolved_conflict_is_another_change(self):
         reviewed = self.repo.commit({"src/app.py": "print(2)\n"})
         main = self.repo.advance_main({"src/app.py": "print(9)\n"})
         self.repo.git("reset", "-q", "--hard", main)
@@ -293,6 +294,129 @@ class ChangedEntryTest(MergeGateCase):
         self.repo.commit({"src/app.py": "print(2)\n"})
         self.repo.open_pr(reviewDecision="CHANGES_REQUESTED")
         self.refused("a reviewer requested changes")
+
+
+def review(state, login="x"):
+    author = None if login is None else {"login": login}
+    return {"author": author, "state": state, "submittedAt": "2027-01-01T00:00:00Z"}
+
+
+class RemovedEntryTest(MergeGateCase):
+    def put_on_main(self, add):
+        self.repo.git("switch", "-q", "main")
+        add()
+        self.repo.git("commit", "-q", "-m", "change")
+        self.repo.git("push", "-q", "origin", "main")
+        self.repo.git("switch", "-q", "topic")
+        self.repo.git("rebase", "-q", "main")
+        return self.repo.git("rev-parse", "main")
+
+    def add_link(self):
+        os.symlink("notes", self.repo.path / "guard")
+        self.repo.git("add", "guard")
+
+    def add_submodule(self):
+        self.repo.git("update-index", "--add", "--cacheinfo", "160000,%s,guard" % self.repo.base)
+
+    def remove_guard(self):
+        self.repo.git("rm", "-q", "--cached", "guard")
+        path = self.repo.path / "guard"
+        if path.is_symlink():
+            path.unlink()
+        elif path.is_dir():
+            path.rmdir()
+
+    def refused_after_removal(self, add, replacement):
+        main = self.put_on_main(add)
+        self.remove_guard()
+        if replacement:
+            (self.repo.path / "guard").write_text("1\n")
+            self.repo.git("add", "guard")
+        self.repo.git("commit", "-q", "-m", "change")
+        self.repo.open_pr(base=main)
+        self.refused("link or submodule: guard")
+
+    def test_a_deleted_link_is_refused(self):
+        self.refused_after_removal(self.add_link, replacement=False)
+
+    def test_a_link_replaced_by_a_file_is_refused(self):
+        self.refused_after_removal(self.add_link, replacement=True)
+
+    def test_a_deleted_submodule_is_refused(self):
+        self.refused_after_removal(self.add_submodule, replacement=False)
+
+    def test_a_submodule_replaced_by_a_file_is_refused(self):
+        self.refused_after_removal(self.add_submodule, replacement=True)
+
+
+class MergeDriverTest(MergeGateCase):
+    def rebased_over_a_conflict(self, attributes):
+        start = self.repo.advance_main({".gitattributes": attributes})
+        self.repo.git("rebase", "-q", "main")
+        reviewed = self.repo.commit({"lint.txt": "mine\n"})
+        self.repo.advance_main({"lint.txt": "theirs\n"})
+        self.repo.git("rebase", "-q", "main")
+        self.repo.open_pr(base=start)
+        record = json.loads(self.repo.record.read_text())
+        record["head"] = reviewed
+        self.repo.record.write_text(json.dumps(record))
+        self.refused("the review record covers another change")
+
+    def test_a_union_merge_is_not_the_reviewed_change(self):
+        self.rebased_over_a_conflict("*.txt merge=union\n")
+
+    def test_a_custom_merge_driver_is_not_the_reviewed_change(self):
+        self.repo.git("config", "merge.mine.driver", "echo unreviewed > %A")
+        self.rebased_over_a_conflict("*.txt merge=mine\n")
+
+
+class PatternCaseTest(MergeGateCase):
+    def refused_path(self, path, protected):
+        self.repo.write_config(protected=protected)
+        self.repo.commit({path: "1\n"})
+        self.repo.open_pr()
+        self.refused("protected path: %s" % path)
+
+    def test_a_path_that_matches_as_written_stays_protected_under_a_negation(self):
+        self.refused_path("guard/NOTES/a.py", ["guard/**", "!guard/notes/**"])
+
+    def test_a_single_character_pattern_matches_a_sharp_s(self):
+        self.refused_path("guard/\u00df.py", ["guard/?.py"])
+
+
+class RequestedChangesTest(MergeGateCase):
+    def open_reviewed_pr(self, reviews):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr(reviews=reviews)
+
+    def test_a_standing_request_is_refused(self):
+        for reviews in ([review("CHANGES_REQUESTED")],
+                        [review("CHANGES_REQUESTED"), review("COMMENTED")],
+                        [review("CHANGES_REQUESTED"), review("APPROVED", "y")],
+                        [review("CHANGES_REQUESTED", None), review("APPROVED", None)]):
+            with self.subTest(reviews=reviews):
+                self.repo.git("switch", "-q", "-C", "topic", "main")
+                self.open_reviewed_pr(reviews)
+                self.refused("a reviewer requested changes")
+
+    def test_a_withdrawn_request_passes(self):
+        for reviews in ([review("CHANGES_REQUESTED"), review("APPROVED")],
+                        [review("CHANGES_REQUESTED"), review("DISMISSED")],
+                        [review("DISMISSED")]):
+            with self.subTest(reviews=reviews):
+                self.repo.git("switch", "-q", "-C", "topic", "main")
+                self.open_reviewed_pr(reviews)
+                code, result = self.repo.gate()
+                self.assertEqual(code, 0, result)
+
+
+class ConfigPathTest(MergeGateCase):
+    def test_a_config_path_that_leaves_the_worktree_again_is_outside(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        self.repo.config = pathlib.Path(str(self.repo.path) + "/../../config.yaml")
+        code, result = self.repo.gate()
+        self.assertEqual(code, 0, result)
 
 
 if __name__ == "__main__":

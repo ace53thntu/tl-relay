@@ -86,7 +86,7 @@ class MergeRepo:
         head = self.git("rev-parse", "HEAD")
         self.record.write_text(json.dumps({"kind": kind, "base": base or self.base, "head": head}))
         pr = {"state": "OPEN", "isDraft": False, "baseRefName": "main", "headRefOid": head, "statusCheckRollup": [],
-              "reviewDecision": ""}
+              "reviewDecision": "", "reviews": []}
         pr.update(changes)
         self.state.write_text(json.dumps({"pr": pr}))
         return head
