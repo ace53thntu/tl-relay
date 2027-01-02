@@ -207,7 +207,7 @@ class RubyReaderTest(unittest.TestCase):
             shim = pathlib.Path(temp) / "ruby"
             shim.write_text("#!/bin/sh\nexit 1\n")
             shim.chmod(0o755)
-            with mock.patch.dict(os.environ, {"PATH": temp}):
+            with mock.patch.dict(os.environ, {"PATH": temp + os.pathsep + os.environ["PATH"]}):
                 self.assert_loads("", None)
 
     def test_the_ruby_on_the_path_serves_without_a_system_ruby(self):
