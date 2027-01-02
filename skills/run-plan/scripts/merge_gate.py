@@ -299,21 +299,29 @@ def decide(args) -> dict:
 
 def merge(args, head: str) -> None:
     command = ("pr", "merge", args.pr, "--repo", args.slug)
-    gh(args.worktree, *command, "--squash", "--match-head-commit", head)
+    causes = []
+    try:
+        gh(args.worktree, *command, "--squash", "--match-head-commit", head)
+    except Exception as error:
+        causes.append(str(error))
     try:
         pr = view(args.worktree, args.pr, args.slug)
         state = pr["state"]
-        cause = f"the pull request is {state} after the merge, not MERGED"
     except Exception as error:
-        state, cause = None, str(error)
-    if state != "MERGED":
+        state = None
+        causes.append(str(error))
+    if state == "MERGED":
+        if pr["headRefOid"] == head and pr["baseRefName"] == args.branch:
+            return
+        causes.append(f"the pull request merged {pr['headRefOid']} into {pr['baseRefName']}, not the checked commit")
+    else:
+        if state:
+            causes.append(f"the pull request is {state} after the merge, not MERGED")
         try:
             gh(args.worktree, *command, "--disable-auto")
         except Exception as error:
-            cause = f"{cause}; {error}"
-        raise GateError(cause)
-    if pr["headRefOid"] != head or pr["baseRefName"] != args.branch:
-        raise GateError(f"the pull request merged {pr['headRefOid']} into {pr['baseRefName']}, not the checked commit")
+            causes.append(str(error))
+    raise GateError("; ".join(causes))
 
 
 def _merge_result(args, repo: str, head: str) -> dict:
