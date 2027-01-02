@@ -21,14 +21,12 @@ import red_profile
 RECORD_KINDS = ("final-review", "task-review", "doc-review")
 COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 PR_NUMBER = re.compile(r"[0-9]+")
-REPOSITORY_VARIABLES = ("GH_REPO", "GH_HOST")
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")
 OPINIONS = ("APPROVED", "CHANGES_REQUESTED")
 DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
-PASSED_VARIABLES = ("HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LANG")
-FOLDER_VARIABLES = ("HOME", "SHELL", "TMPDIR")
+PLACE_VARIABLES = ("HOME", "SHELL", "TMPDIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "SSL_CERT_FILE")
 TIMEOUT_SECONDS = 900
 TIMEOUT_CODE = 124
 WORKERS = 4
@@ -39,9 +37,9 @@ class GateError(Exception):
 
 
 def gh(worktree: str, *args: str) -> str:
-    env = {key: value for key, value in merge_git.clean_env().items() if key not in REPOSITORY_VARIABLES}
     with _gate_folder(_top_folder(worktree)) as folder:
-        done = subprocess.run(["gh", *args], cwd=folder, capture_output=True, text=True, env=env)
+        done = subprocess.run(["gh", *args], cwd=folder, capture_output=True, text=True,
+                              env=merge_git.clean_env())
     if done.returncode:
         raise GateError(f"gh {' '.join(args[:2])} failed: {done.stderr.strip()}")
     return done.stdout
@@ -103,9 +101,11 @@ def _enter(worktree: str) -> str:
 
 
 def _refuse_worktree_variables(top: str) -> None:
-    for name, value in os.environ.items():
-        holds_path = os.sep in value or (value and name in FOLDER_VARIABLES)
-        if _is_passed(name) and holds_path and _within(os.path.join(top, value), top):
+    places = [(name, value) for name, value in merge_git.command_env().items() if name != "PATH" and os.sep in value]
+    places += [(name, os.environ.get(name)) for name in PLACE_VARIABLES]
+    places += [("SSL_CERT_DIR", folder) for folder in os.environ.get("SSL_CERT_DIR", "").split(os.pathsep)]
+    for name, value in places:
+        if value and _within(os.path.join(top, value), top):
             raise GateError(f"{name} leads into the worktree under test")
 
 
@@ -199,14 +199,6 @@ def _require_complete(copy: str, commit: str, entries: list) -> None:
         raise GateError(f"the copy of {commit} is not complete: {os.fsdecode(min(differing))}")
 
 
-def _is_passed(name: str) -> bool:
-    return name in PASSED_VARIABLES or name.startswith("LC_")
-
-
-def _command_env(copy: str) -> dict:
-    return {**{name: value for name, value in os.environ.items() if name == "PATH" or _is_passed(name)}, "PWD": copy}
-
-
 def _end_group(process: subprocess.Popen) -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
@@ -215,9 +207,9 @@ def _end_group(process: subprocess.Popen) -> None:
 
 def _run_command(command: list, copy: str) -> tuple:
     with tempfile.TemporaryFile() as output:
-        process = subprocess.Popen(["nice", "-n", "19", *command], cwd=copy, env=_command_env(copy),
-                                   stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                                   start_new_session=True)
+        process = subprocess.Popen(["nice", "-n", "19", *command], cwd=copy, stdin=subprocess.DEVNULL,
+                                   stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
+                                   env={**merge_git.command_env(), "PWD": copy})
         try:
             code = process.wait(TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
@@ -248,7 +240,10 @@ def command_reasons(repository: str, rule: merge_config.Rule, tip: str, head: st
     compared = [rule.compare, rule.compare] if rule.compare else []
     commands = [*rule.checks, *compared]
     commits = [head] * len(rule.checks) + ([head, tip] if compared else [])
-    trees = {commit: merge_git.tree(repository, commit) for commit in set(commits)}
+    trees = {commit: merge_git.tree(repository, commit) for commit in (head, tip)}
+    for commit, entries in trees.items():
+        for path in merge_git.filtered(repository, commit, [path for _, _, path in entries]):
+            raise GateError(f"a content filter applies to {path}")
     copies = _clean_copies(repository, commits)
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         list(pool.map(_require_complete, copies, commits, [trees[commit] for commit in commits]))
@@ -291,7 +286,9 @@ def decide(args) -> dict:
             reasons += _change_reasons(repository, rule, record, tip, head)
         if not reasons:
             reasons = command_reasons(repository, rule, tip, head)
-            if merge_git.fetch(repository, origin, branch) != tip:
+            second = tempfile.mkdtemp(dir=folder)
+            merge_git.borrow(top, second)
+            if merge_git.fetch(second, origin, branch) != tip:
                 reasons.append(f"{branch} moved while the checks ran")
             reasons += pr_reasons(view(top, args.pr), branch, head)
     return _result("refused" if reasons else "pass", repo, head, reasons)

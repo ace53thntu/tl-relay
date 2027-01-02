@@ -4,6 +4,7 @@ import os
 import subprocess
 from typing import NamedTuple, Optional
 
+import merge_git
 import red_profile
 
 PATTERN_KEYS = ("protected", "evaluated")
@@ -103,7 +104,8 @@ class Rule(NamedTuple):
 def _read_yaml(path: str):
     ruby = SYSTEM_RUBY if os.path.exists(SYSTEM_RUBY) else "ruby"
     try:
-        done = subprocess.run([ruby, "-e", RUBY_READER, path], capture_output=True, text=True, check=True)
+        done = subprocess.run([ruby, "-e", RUBY_READER, path], capture_output=True, text=True, check=True,
+                              env=merge_git.clean_env())
         return json.loads(done.stdout)[0]
     except subprocess.CalledProcessError as error:
         raise ConfigError(f"cannot read {path}: {error.stderr.strip()}") from error

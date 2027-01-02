@@ -887,7 +887,8 @@ class RepositoryConfigTest(BranchProgramCase):
         self.repo.commit({".gitattributes": "src/app.py filter=local\n", "src/app.py": "print(2)\n"})
         self.repo.open_pr()
         self.repo.git("config", "filter.local.smudge", "filters/smudge")
-        self.assert_passes_alone()
+        self.assert_error("a content filter applies to src/app.py")
+        self.assertEqual(self.programs_run(), [])
 
     def test_an_included_file_of_the_branch_does_not_redirect_origin(self):
         old = self.repo.temp / "old" / self.repo.temp.name / "shop.git"

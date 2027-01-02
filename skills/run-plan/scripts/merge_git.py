@@ -4,26 +4,37 @@ import re
 import subprocess
 
 DIFF_FLAGS = ("--no-renames", "--ignore-submodules=none")
+NO_FILTER = (b"unspecified", b"unset")
 LINK_MODES = (b"120000", b"160000")
 NETWORK_COMMANDS = ("ls-remote", "fetch")
+COMMAND_VARIABLES = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LANG")
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+GATE_VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "XDG_CONFIG_HOME",
+                  "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "SSL_CERT_FILE", "SSL_CERT_DIR", *PROXY_VARIABLES,
+                  *map(str.lower, PROXY_VARIABLES))
 
 
 class GitError(Exception):
     pass
 
 
+def command_env() -> dict:
+    return {key: value for key, value in os.environ.items() if key in COMMAND_VARIABLES or key.startswith("LC_")}
+
+
 def clean_env() -> dict:
-    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return {**command_env(), **{key: os.environ[key] for key in GATE_VARIABLES if key in os.environ}}
 
 
-def git(worktree: str, *args: str) -> bytes:
+def git(worktree: str, *args: str, stdin: bytes = b"") -> bytes:
     env = clean_env()
     command = ["git", "-C", worktree]
     if args[0] in NETWORK_COMMANDS:
-        command.append("--git-dir=.")
+        command += ["--git-dir=.", "-c", f"core.hooksPath={os.devnull}"]
     else:
-        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-    done = subprocess.run([*command, *args], stdin=subprocess.DEVNULL, capture_output=True, env=env)
+        command += ["-c", f"core.attributesFile={os.devnull}"]
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ATTR_NOSYSTEM="1")
+    done = subprocess.run([*command, *args], input=stdin, capture_output=True, env=env)
     if done.returncode:
         raise GitError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout
@@ -95,6 +106,13 @@ def tree(worktree: str, commit: str) -> list:
         mode, _, object_id = meta.split()
         entries.append((mode, object_id.decode(), path))
     return entries
+
+
+def filtered(repository: str, commit: str, paths: list) -> list:
+    listing = git(repository, "check-attr", "-z", "--stdin", f"--source={commit}", "filter",
+                  stdin=b"".join(path + b"\0" for path in paths))
+    fields = listing.split(b"\0")[:-1]
+    return [os.fsdecode(path) for path, value in zip(fields[::3], fields[2::3]) if value not in NO_FILTER]
 
 
 def links(worktree: str, commit: str) -> set:
