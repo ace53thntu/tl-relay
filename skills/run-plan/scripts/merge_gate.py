@@ -27,6 +27,7 @@ DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "merged": 0, "refused": 1, "error": 2}
 PLACE_VARIABLES = ("HOME", "SHELL", "TMPDIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "SSL_CERT_FILE")
+SENT_MERGE = "the merge was sent, and it may still happen"
 TIMEOUT_SECONDS = 900
 TIMEOUT_CODE = 124
 WORKERS = 4
@@ -279,7 +280,7 @@ def decide(args) -> dict:
         repository = os.path.join(folder, os.path.basename(top))
         merge_git.borrow(top, repository)
         record = _read_record(repository, args.record)
-        branch = merge_git.default_branch(repository, origin)
+        branch = args.branch = merge_git.default_branch(repository, origin)
         tip = merge_git.fetch(repository, origin, branch)
         reasons = pr_reasons(view(top, args.pr, args.slug), branch, head)
         if merge_git.line(repository, "merge-base", tip, head) != tip:
@@ -297,10 +298,30 @@ def decide(args) -> dict:
 
 
 def merge(args, head: str) -> None:
-    gh(args.worktree, "pr", "merge", args.pr, "--repo", args.slug, "--squash", "--match-head-commit", head)
-    state = view(args.worktree, args.pr, args.slug)["state"]
+    command = ("pr", "merge", args.pr, "--repo", args.slug)
+    gh(args.worktree, *command, "--squash", "--match-head-commit", head)
+    try:
+        pr = view(args.worktree, args.pr, args.slug)
+        state = pr["state"]
+        cause = f"the pull request is {state} after the merge, not MERGED"
+    except Exception as error:
+        state, cause = None, str(error)
     if state != "MERGED":
-        raise GateError(f"the pull request is {state} after the merge, not MERGED")
+        try:
+            gh(args.worktree, *command, "--disable-auto")
+        except Exception as error:
+            cause = f"{cause}; {error}"
+        raise GateError(cause)
+    if pr["headRefOid"] != head or pr["baseRefName"] != args.branch:
+        raise GateError(f"the pull request merged {pr['headRefOid']} into {pr['baseRefName']}, not the checked commit")
+
+
+def _merge_result(args, repo: str, head: str) -> dict:
+    try:
+        merge(args, head)
+    except Exception as error:
+        return _result("error", repo, head, [f"{SENT_MERGE}: {error}"])
+    return _result("merged", repo, head, [])
 
 
 def main() -> int:
@@ -312,8 +333,7 @@ def main() -> int:
     try:
         result = decide(args)
         if args.command == "merge" and result["verdict"] == "pass":
-            merge(args, result["head"])
-            result["verdict"] = "merged"
+            result = _merge_result(args, result["repo"], result["head"])
     except Exception as error:
         result = _result("error", None, None, [str(error) or type(error).__name__])
     print(json.dumps(result))
