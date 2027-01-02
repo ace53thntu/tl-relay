@@ -488,7 +488,7 @@ class GoalModeTest(unittest.TestCase):
                          "Findings still open there are stop 4 of `SKILL.md`, and you publish nothing.",
                          "wait until every GitHub check that the repository runs on a pull request has started and ended",
                          "the body lists every decision you made without the operator, with the rejected option",
-                         "When the last branch has been through these steps, do Finish steps 4 and 5."):
+                         "When the last branch has been through these steps, do Finish steps 4 and 5, and step 8 when no branch holds the plan."):
             self.assertIn(sentence, final)
         self.assertIn("In goal mode, each `<why>` also names the rejected option", self.read("run-plan/SKILL.md"))
 
