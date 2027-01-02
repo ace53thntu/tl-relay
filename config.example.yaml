@@ -35,6 +35,16 @@ operator_language: en
 #     model: opencode-go/deepseek-v4.1-flash#high   # provider/model#variant
 #     repos: []                                      # exact repo names from the origin URL; each must also be in the plan's affects:
 
+# One approval per goal. Unset: every gate of every skill stays. Keys, contract and limits: skills/using-tl-relay/config.md.
+# autonomy:
+#   approve: goal                                  # gates is the default
+#   merge:                                         # repositories where the agent merges through merge_gate.py
+#     example-docs:
+#       checks: [[python3, tests/run.py, --jobs, "4"]]   # each must exit 0 on a clean copy; quote numbers
+#       compare: [sh, scripts/lint.sh]             # may print no line that the default branch does not also print
+#       protected: ["scripts/**"]                  # a change here waits for you
+#       evaluated: ["skills/**/*.md"]              # so does a change here, until a behaviour evaluation exists
+
 # run-plan red check: proves that a new test failed on an assertion before its code. Unset: the check is skipped.
 # One entry per repository, named by the last segment of its origin URL. Keys: skills/using-tl-relay/config.md.
 # red_check:

@@ -29,5 +29,5 @@ file="$TL_RELAY_LESSONS/$name.md"
 [ -s "$file" ] && [ -r "$file" ] || exit 0
 
 "$jq" -n --rawfile c "$file" --arg e "$event" --arg n "$name" --arg p "$file" \
-  '{hookSpecificOutput:{hookEventName:$e,additionalContext:("Lessons for \($n) from \($p). A lesson replaces a default of that skill. An instruction from the operator in this session overrides a lesson.\n\n" + $c)}}' 2>/dev/null || :
+  '{hookSpecificOutput:{hookEventName:$e,additionalContext:("Lessons for \($n) from \($p). A lesson replaces a default of that skill. An instruction from the operator in this session overrides a lesson. With `autonomy.approve: goal` in the workspace config, ignore a lesson that asks the operator at a gate which that setting removes.\n\n" + $c)}}' 2>/dev/null || :
 exit 0

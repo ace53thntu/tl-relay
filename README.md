@@ -40,6 +40,8 @@ The skills read files in the plugin cache and run their scripts from it. The cac
     "allow": [
       "Bash(python3 /*/.claude/plugins/cache/tl-relay/*)",
       "Bash(python3 \"/*/.claude/plugins/cache/tl-relay/*)",
+      "Bash(python3 -E /*/.claude/plugins/cache/tl-relay/*)",
+      "Bash(python3 -E \"/*/.claude/plugins/cache/tl-relay/*)",
       "Bash(sh /*/.claude/plugins/cache/tl-relay/*)",
       "Bash(/*/.claude/plugins/cache/tl-relay/*/.venv/bin/python /*/.claude/plugins/cache/tl-relay/*)",
       "Bash(\"/*/.claude/plugins/cache/tl-relay/*/.venv/bin/python\" \"/*/.claude/plugins/cache/tl-relay/*)"
@@ -239,6 +241,11 @@ vale:
 | `vale.vocab` | unset: Vale uses the shipped vocabulary | Extra accepted words, one per line | `technical-writing` |
 | `implementers.opencode.model` | unset: every task runs on Sonnet | The OpenCode model, as `provider/model#variant`. Required once the `implementers.opencode` block exists | `route-subagents`, `run-plan` |
 | `implementers.opencode.repos` | empty: every task runs on Sonnet | Repo names, matched exactly on the last segment of the `origin` URL, with `.git` stripped. A repo in this list and in the plan's `affects:` defaults to OpenCode | `write-plan`, `route-subagents`, `run-plan` |
+| `autonomy.approve` | `gates`: every gate stays | `goal` lets one approved goal replace the approvals up to the pull request. The keys, the contract and the limits are in [config.md](skills/using-tl-relay/config.md#autonomy) | `brainstorm`, `write-plan`, `run-plan`, `tl-implement` |
+| `autonomy.merge.<repo>.checks` | unset: the agent never merges there | Names a repository where the agent may merge through `merge_gate.py`, and the commands that must pass first | `run-plan` |
+| `autonomy.merge.<repo>.compare` | unset | A command that may print no line that the default branch does not also print | `run-plan` |
+| `autonomy.merge.<repo>.protected` | unset | Paths whose change waits for you | `run-plan` |
+| `autonomy.merge.<repo>.evaluated` | unset | Paths whose change waits for you, until a behaviour evaluation exists | `run-plan` |
 | `red_check.<repo>` | unset: `run-plan` skips the check | How to run the tests of one repository, so that a script proves each new test failed before its code. The keys are in [config.md](skills/using-tl-relay/config.md#red-check) | `run-plan` |
 
 - A relative path resolves against the workspace root.
@@ -248,7 +255,7 @@ vale:
 
 ## Lessons
 
-Set `TL_RELAY_LESSONS` to the absolute path of a folder of `<skill>.md` files. Name each file after the skill, without the `tl-relay:` prefix. A lesson replaces a default of that skill.
+Set `TL_RELAY_LESSONS` to the absolute path of a folder of `<skill>.md` files. Name each file after the skill, without the `tl-relay:` prefix. A lesson replaces a default of that skill. With `autonomy.approve: goal`, a lesson that asks you at a removed gate no longer applies.
 
 In Claude Code, set the variable in the `env` block of `settings.json`. Otherwise, export it in the shell that starts the agent.
 

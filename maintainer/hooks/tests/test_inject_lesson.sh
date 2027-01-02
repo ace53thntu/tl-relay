@@ -24,7 +24,7 @@ silent() {
 o=$(send "$(tool write-plan)"); rc=$?
 e=$(printf '%s' "$o" | /usr/bin/jq -r .hookSpecificOutput.hookEventName 2>/dev/null)
 c=$(ctx "$o")
-want="Lessons for write-plan from $TMP/lessons/write-plan.md. A lesson replaces a default of that skill. An instruction from the operator in this session overrides a lesson."
+want="Lessons for write-plan from $TMP/lessons/write-plan.md. A lesson replaces a default of that skill. An instruction from the operator in this session overrides a lesson. With \`autonomy.approve: goal\` in the workspace config, ignore a lesson that asks the operator at a gate which that setting removes."
 l1=$(printf '%s\n' "$c" | /usr/bin/sed -n 1p)
 l2=$(printf '%s\n' "$c" | /usr/bin/sed -n 2p)
 l3=$(printf '%s\n' "$c" | /usr/bin/sed -n 3p)

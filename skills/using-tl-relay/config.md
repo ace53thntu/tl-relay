@@ -32,6 +32,7 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 | `audits/` | `technical-writing` |
 | `plan-runs/<plan>/` | `run-plan` |
 | `metrics/run-plan-tasks.jsonl` | `run-plan` |
+| `merge-records/<repo>-<head12>.json` | `run-plan` |
 | `verify-app/<repo>.md` | `verify-app` |
 | `handoffs/YYYY-MM-DD-HHmmss-<slug>-handoff.md` | `handoff` |
 | `wiki-check/held.txt` | `check-wiki` |
@@ -68,6 +69,76 @@ Every skill resolves its paths from this page. Each skill runs with no config fi
 - Turn off both OpenCode console privacy settings. tl-relay cannot check them:
   - "Allow free endpoints that train on request data"
   - "Allow paid endpoints that train on request data"
+
+## Autonomy
+
+`autonomy` sets how far the agent goes alone. Without the block, every gate of every skill stays.
+
+```yaml
+autonomy:
+  approve: goal
+  merge:
+    example-docs:
+      checks: [[python3, tests/run.py]]
+      compare: [sh, scripts/lint.sh]
+      protected: ["scripts/**"]
+      evaluated: ["skills/**/*.md"]
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `approve` | `gates` | `goal` replaces the approvals between an approved goal and the pull request |
+| `merge.<repo>` | none | The agent may merge there, through `merge_gate.py` of `run-plan` only. The name matches the last segment of `origin`, without `.git` |
+| `merge.<repo>.checks` | required | Commands that must exit 0 on a clean copy of the commit |
+| `merge.<repo>.compare` | none | A command that may print no line that the default branch does not also print |
+| `merge.<repo>.protected` | none | A change to one of these paths waits for the operator |
+| `merge.<repo>.evaluated` | none | A change to one of these paths waits for the operator, until a behaviour evaluation exists |
+
+**Goal mode** holds when `approve` is `goal` and the operator approved the goal of this work. An approved goal card counts. So does the operator's order to build one named breakdown row. Approval of another piece of work never counts.
+
+The goal card fits one screen:
+
+- the intent, the goals and the non-goals
+- each repository it touches
+- each decision that only the operator can make
+- how the agent proves the result
+
+In goal mode, the agent asks the operator only when one of these holds:
+
+1. The choice changes what another team builds or sees.
+2. It changes a release date or a man-day figure.
+3. It reverses an earlier answer of the operator or a fact on a signed page.
+4. No option is clearly better.
+
+The stops of `run-plan` still apply. So does every gate of `tl-design`, the Temporal review question and the closing retro question of `tl-implement`, and each approval for a publish command or a ticket comment. The agent makes every other decision itself and lists it under "Decided for veto" in the pull request body, with the rejected option. A veto there becomes a fix. This setting outranks a lesson that asks the operator at a gate it removes.
+
+### Merge gate
+
+The gate stops mistakes of the agent: an unreviewed change, a check that failed or did not run, a changed protected file, or a pull request that is not ready. It is no defence against an agent, a check or a machine that works against it.
+
+Write the configuration to this contract:
+
+- This file is reached by its real path, without a symbolic link, and lies outside the repository under test. It holds no YAML tag, no repeated key and no `<<`. Every value under `merge` is a string, so quote numbers.
+- Each command runs in its own clean copy of the commit. It sees the committed files, `HEAD` and `origin/<default branch>`. It sees no installed package, no tag and no `origin` remote.
+- Each command gets `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG` and `LC_*`. Set any other variable through `env`. Each may run 900 seconds.
+- `compare` exits 0 or 1 when it ran, and 2 or more when it could not run. A tool that crashes with exit 1 on both copies passes.
+- The gate reads this one file. Put the whole block in it, because nothing of it comes from `~/.tl-relay/config.yaml`.
+- A pattern names files. Write `scripts/**` for a folder, because `scripts` protects nothing below it. Patterns also match in lower case.
+- When you commit this file, list `.tl-relay/**` under `protected`.
+- A changed symbolic link or submodule always waits for the operator.
+
+Know these limits before you name a repository:
+
+- The rule reads the name of the repository, not its owner.
+- A pull request without any GitHub check passes, also when CI has not started yet.
+- A repository with submodules, or with attributes that change a file at checkout, such as Git LFS or line endings, always gets an error.
+- A worktree inside another repository, such as one below its main checkout, always gets an error.
+- A failed or cancelled check run still counts after a newer run of the same check passed.
+- A gate that is killed leaves its processes and a `.merge-gate-*` folder beside the worktree.
+- A check can use the stored login of `gh`, and it can write to the home folder.
+- The default branch can move between the last read and the merge.
+- A committed workspace config counts like your own, so read the config of a repository you clone.
+- When a merge does not go through, the gate switches auto-merge off. It cannot take a pull request out of a merge queue.
 
 ## Red check
 

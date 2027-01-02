@@ -20,7 +20,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 
 1. An irreversible or destructive operation.
 2. A security-sensitive action.
-3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first.
+3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first. In [goal mode](../using-tl-relay/config.md#autonomy), two acts are no stop: pushing the plan's own branch and the branch of its documents, each with its pull request, and a merge that `merge_gate.py` performs. [references/final-review.md](references/final-review.md) holds their steps.
 4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones, or both rounds are used and the red check still fails or a review leaves such a finding. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
 5. A plan so broken that each possible next step is a guess.
 6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).
@@ -35,7 +35,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 
 Conditions 1 and 2 judge what a step does, not what it is about. A plan task meets neither when all three facts hold:
 
-- The plan the operator approved names the change.
+- The plan the operator approved names the change. In goal mode, the approved goal card names it instead, or the signed page of the ordered row.
 - The result is commits on the plan's branch, so git can revert it.
 - No step touches a live or shared system, a credential, or data that nobody can recreate.
 
@@ -74,6 +74,7 @@ Ruling: [<key_class>] <what you decided> — <why> — <what it costs if wrong>
 ```
 
 Every ruling starts with `Ruling:`, tagged or not.
+In goal mode, each `<why>` also names the rejected option, because the operator first reads the ruling in the pull request.
 
 ## When to use
 
@@ -90,8 +91,8 @@ digraph run_plan {
   setup [label="Prepare: isolate the worktree,\ncheck for a ledger, one plan read,\nconflict scan" shape=box];
   more [label="Any task left?" shape=diamond];
   final [label="Branch-wide review and wrap-up\n(see references/final-review.md)" shape=box];
-  wipe [label="rm the workspace once the final review\npasses (pre-existing aside) or is skipped,\nor keep it when the caller asked" shape=box];
-  finish [label="Push and open a PR\non the operator's say-so" shape=box style=filled fillcolor=lightgreen];
+  wipe [label="rm the workspace once the final review\npasses (pre-existing aside) or is skipped,\nor keep it when the caller asked.\nGoal mode: after the PR steps" shape=box];
+  finish [label="Push and open a PR\non the operator's say-so\nor in goal mode" shape=box style=filled fillcolor=lightgreen];
 
   subgraph cluster_task {
     label="Each task";
@@ -134,11 +135,11 @@ Invoke every script this page names by absolute path, from the working tree runn
 2. **Branch.** `main` and `master` are off limits for implementation until the operator explicitly agrees.
 3. **Workspace.** `bash scripts/sdd-workspace -C <worktree> --runs-dir <runtime>/plan-runs PLAN_FILE` prints the plan's workspace directory. Pass `<runtime>` as an absolute path, per [config.md](../using-tl-relay/config.md#paths).
 4. **Existing ledger.** Look for `<workspace>/progress.md`. When it exists, [references/resuming.md](references/resuming.md) comes first. That file decides whether the ledger is yours and which task is next.
-5. **New ledger.** When no ledger exists, start one whose first line is `# SDD ledger — plan: <plan file path>`. A caller may pass `Plan gate passed by caller: <path>` and `Keep workspace`. Header notes start at line 2. The first blank line ends the header; with no notes, line 2 is that blank line. Write each caller note there. Find each header note later by its prefix, after skipping leading `#`, `-`, `*` or `>` marks and spaces.
+5. **New ledger.** When no ledger exists, start one whose first line is `# SDD ledger — plan: <plan file path>`. A caller may pass `Plan gate passed by caller: <path>`, `Keep workspace` and `Caller publishes`. Header notes start at line 2. The first blank line ends the header; with no notes, line 2 is that blank line. Write each caller note there. Find each header note later by its prefix, after skipping leading `#`, `-`, `*` or `>` marks and spaces.
 6. **Plan.** One read is enough. Open a todo for every task, and keep the plan's context and Global Constraints in view.
 7. **Spec.** A Spec named by the plan outranks the plan, and plan-internal conflicts resolve in its favour. Read it.
 8. **No spec.** Write a ledger note that none was reachable. Rulings made without a spec count as provisional.
-9. **Plan gate.** When the ledger header holds `Plan gate passed by caller: <path>`, skip the gate. Record `Ruling: plan gate skipped — caller gate record <path> — <cost>` unless the ledger already holds it. When the header holds `Own plan gate: ran`, skip the gate; it already ran. Otherwise run the gate the routing section prescribes, then write `Own plan gate: ran` in the ledger header. Whoever revises a plan after its gate removes `Own plan gate: ran` before resume.
+9. **Plan gate.** When the ledger header holds `Plan gate passed by caller: <path>`, skip the gate. Record `Ruling: plan gate skipped — caller gate record <path> — <cost>` unless the ledger already holds it. When the header holds `Own plan gate: ran`, skip the gate; it already ran. Otherwise run the gate the routing section prescribes, at most two rounds in goal mode, then write `Own plan gate: ran` in the ledger header. Whoever revises a plan after its gate removes `Own plan gate: ran` before resume.
 10. **Conflict scan.** Work through every step of [references/preflight.md](references/preflight.md). The ledger gets the scan's table and every ruling you make on it. Dispatch Task 1 only once steps 9 to 11 are done.
 11. **Red check.** Look up the repository in `red_check` of the workspace config, by the last segment of its `origin` URL without `.git`, per [config.md](../using-tl-relay/config.md#red-check). Write its entry as JSON to `<workspace>/red-check.json`. Without an entry, write `Red check: none for <repo>` to the ledger. Each red check step below then drops out.
 
@@ -393,7 +394,7 @@ With bounded stretches, you notice a stuck or lost child within minutes.
 |---|---|
 | The last task is complete | Follow [references/final-review.md](references/final-review.md): branch-wide review or its one-task skip, one fix wave at most, then the finish |
 | Finishing outside the design-doc lane | The final review runs first, unless final-review.md's one-task skip applies |
-| Pushing or opening a PR | Only on the operator's word |
+| Pushing or opening a PR | Only on the operator's word, or in goal mode per final-review.md |
 | Pushing to a remote | Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged |
 
 ## Model Selection

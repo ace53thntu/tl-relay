@@ -36,6 +36,8 @@ Implementation waits for these four steps, in this order:
 3. They approve the doc.
 4. You invoke `write-plan`.
 
+**Goal mode.** With `autonomy.approve: goal` in the workspace config, steps 1 and 3 become one approval, of a goal card. Send the card as soon as the what and the why are clear. Its contents, and the conditions for a later question, are in [goal mode](../using-tl-relay/config.md#autonomy). Once they approve the card, pick the approach yourself, write the design doc, run the builder check and invoke `write-plan`, all without waiting. Name the doc's path in one line as you go on.
+
 Shortcut: nothing is open at the first message, and only one sensible way exists. Then steps 1 to 3 all happen inside that first message.
 
 Two kinds of work fall outside implementation, so this sequence does not bind them. One is a [spike](#spikes) they agreed to. The other is doing the task once they opted out of questions.
@@ -206,9 +208,10 @@ This check runs for the project size only.
    |---|---|
    | Answered already: something said earlier, or the project, settles it | Copy that answer into the doc. |
    | Minor: settling it either way leaves the build as it is | Decide it yourself. The document marks that decision as yours. |
-   | Theirs: the build depends on the answer, and only the person can give it | Hold it for step 5. |
+   | Theirs: the build depends on the answer, and only the person can give it | Hold it for step 6. |
 
-5. Ask the person every "theirs" question together, ranked with the weightiest at the top. Fold their replies into the document. Then deliver it, with your own decisions listed briefly so they can check each one while reading.
+5. In goal mode, a question is "theirs" only when it meets one of the four conditions of that page. Decide the others.
+6. Ask the person every "theirs" question together, ranked with the weightiest at the top. Fold their replies into the document. Then deliver it, with your own decisions listed briefly so they can check each one while reading.
 
 The check gives exactly one round of questions.
 
@@ -220,6 +223,7 @@ None of that starts before the person approves the design doc. A small change ne
 Approval leads to exactly one place: invoke `write-plan`. No other skill comes next.
 
 Exceptions:
+- Goal mode. The person approved the goal card. That approval covers the design doc and the plan. Before it, nothing starts.
 - Settled request. The person named the exact change, and your reading found no choice left open and nothing else it affects. Make the change without a design doc, an approval or a plan, then report it.
 - Plan waived. The person approved the design doc and told you to build without a plan. Build it directly. Their words waive the plan, never the approval of the doc.
 - Opt-out. When they decline the questions, this skill ends, and the gate ends with it.
