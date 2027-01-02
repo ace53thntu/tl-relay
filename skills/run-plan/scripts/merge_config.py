@@ -1,8 +1,8 @@
 from __future__ import annotations
-import datetime
 import json
 import os
 import pathlib
+import re
 import subprocess
 from typing import NamedTuple, Optional
 
@@ -11,35 +11,72 @@ import red_profile
 PATTERN_KEYS = ("protected", "evaluated")
 RULE_KEYS = ("checks", "compare") + PATTERN_KEYS
 MERGE_TAG = "tag:yaml.org,2002:merge"
+STRING_TAG = "tag:yaml.org,2002:str"
+EXPLICIT_TAG = re.compile(r"(?:&\S+(?:\s|#.*\n)+)?!")
 SYSTEM_RUBY = "/usr/bin/ruby"
 RUBY_READER = """
 require "yaml"
 require "json"
 require "date"
 
-def check(node, anchors)
-  anchors[node.anchor] = node if node.respond_to?(:anchor) && node.anchor && !node.is_a?(Psych::Nodes::Alias)
-  unless node.is_a?(Psych::Nodes::Mapping)
-    return (node.children || []).each { |child| check(child, anchors) }
-  end
-  seen = {}
-  node.children.each_slice(2) do |key, value|
-    check(key, anchors)
-    key = anchors[key.anchor] if key.is_a?(Psych::Nodes::Alias)
-    if key.is_a?(Psych::Nodes::Scalar)
-      abort "merge key << is not allowed" if key.value == "<<" || key.tag == ARGV[1]
-      abort "repeated key: #{key.value}" if seen[key.value]
-      seen[key.value] = true
+def check(node, anchors, targets)
+  case node
+  when Psych::Nodes::Alias then targets[node.object_id] = anchors[node.anchor]
+  when Psych::Nodes::Mapping
+    anchors[node.anchor] = node if node.anchor
+    seen = {}
+    node.children.each_slice(2) do |key, value|
+      check(key, anchors, targets)
+      key = targets[key.object_id] if key.is_a?(Psych::Nodes::Alias)
+      if key.is_a?(Psych::Nodes::Scalar)
+        abort "merge key << is not allowed" if key.value == "<<" || key.tag == ARGV[1]
+        abort "repeated key: #{key.value}" if seen[key.value]
+        seen[key.value] = true
+      end
+      check(value, anchors, targets)
     end
-    check(value, anchors)
+  else
+    anchors[node.anchor] = node if node.respond_to?(:anchor) && node.anchor
+    (node.children || []).each { |child| check(child, anchors, targets) }
   end
 end
 
+def require_strings(node, name, targets, seen)
+  node = targets[node.object_id] if node.is_a?(Psych::Nodes::Alias)
+  return if node.nil? || seen[node.object_id]
+  seen[node.object_id] = true
+  plain = node.is_a?(Psych::Nodes::Scalar) && !node.quoted
+  if node.tag || (plain && !SCANNER.tokenize(node.value).is_a?(String))
+    abort "#{name} must be a string as written, without a tag: #{node.respond_to?(:value) ? node.value.inspect : node.tag}"
+  end
+  if node.is_a?(Psych::Nodes::Mapping)
+    node.children.each_slice(2) do |key, value|
+      require_strings(key, "a key of #{name}", targets, seen)
+      require_strings(value, "#{name}.#{key.respond_to?(:value) ? key.value : key.anchor}", targets, seen)
+    end
+  else
+    (node.children || []).each { |child| require_strings(child, name, targets, seen) }
+  end
+end
+
+SCANNER = Psych::ScalarScanner.new(Psych::ClassLoader.new)
 text = File.read(ARGV[0])
 documents = Psych.parse_stream(text).children
 abort "the file must hold one document" if documents.size > 1
-documents.each { |document| check(document, {}) }
-data = documents.empty? ? nil : YAML.safe_load(text, permitted_classes: [Date, Time], aliases: true)
+documents.each do |document|
+  targets = {}
+  check(document, {}, targets)
+  root = document.children.first
+  next unless root.is_a?(Psych::Nodes::Mapping)
+  root.children.each_slice(2) do |key, value|
+    key = targets[key.object_id] if key.is_a?(Psych::Nodes::Alias)
+    next unless key
+    abort "a top-level key must not carry a tag: #{key.tag}" if key.tag
+    require_strings(value, "autonomy", targets, {}) if key.is_a?(Psych::Nodes::Scalar) && key.value == "autonomy"
+  end
+end
+data = documents.empty? ? nil : YAML.safe_load(text, permitted_classes: [Date, Time, Symbol], aliases: true)
+data = data.select { |key, _| key == "autonomy" } if data.is_a?(Hash)
 puts JSON.generate([data])
 """
 
@@ -75,12 +112,33 @@ def _check_node(node, visited: set) -> None:
             _check_node(value, visited)
 
 
-def _dates_as_text(value):
-    if isinstance(value, dict):
-        return {_dates_as_text(key): _dates_as_text(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_dates_as_text(item) for item in value]
-    return str(value) if isinstance(value, datetime.date) else value
+def _is_tagged(node, text: str) -> bool:
+    return bool(EXPLICIT_TAG.match(text, node.start_mark.index))
+
+
+def _require_strings(node, name: str, text: str, visited: set) -> None:
+    if id(node) in visited:
+        return
+    visited.add(id(node))
+    if _is_tagged(node, text) or (node.id == "scalar" and node.tag != STRING_TAG):
+        raise ConfigError(f"{name} must be a string as written, without a tag")
+    if node.id == "sequence":
+        for item in node.value:
+            _require_strings(item, name, text, visited)
+    elif node.id == "mapping":
+        for key, value in node.value:
+            _require_strings(key, f"a key of {name}", text, visited)
+            _require_strings(value, f"{name}.{key.value}", text, visited)
+
+
+def _check_autonomy(document, text: str) -> None:
+    if document.id != "mapping":
+        return
+    for key, value in document.value:
+        if _is_tagged(key, text):
+            raise ConfigError("a top-level key must not carry a tag")
+        if key.id == "scalar" and key.value == "autonomy":
+            _require_strings(value, "autonomy", text, set())
 
 
 def _read_yaml(path: str):
@@ -95,7 +153,8 @@ def _read_yaml(path: str):
             raise ConfigError("the file must hold one document")
         for document in documents:
             _check_node(document, set())
-        return _dates_as_text(yaml.safe_load(text))
+            _check_autonomy(document, text)
+        return yaml.safe_load(text)
     except Exception as error:
         raise ConfigError(f"cannot read {path}: {error}") from error
 
