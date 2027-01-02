@@ -102,6 +102,12 @@ def _enter(worktree: str) -> str:
     return top
 
 
+def _refuse_outer_repository(top: str) -> None:
+    for place in pathlib.Path(os.path.realpath(top)).parents:
+        if os.path.lexists(place / ".git"):
+            raise GateError(f"the worktree lies inside another repository: {place}")
+
+
 def _refuse_worktree_variables(top: str) -> None:
     places = [(name, value) for name, value in merge_git.command_env().items() if name != "PATH" and os.sep in value]
     places += [(name, os.environ.get(name)) for name in PLACE_VARIABLES]
@@ -267,6 +273,7 @@ def decide(args) -> dict:
     if not PR_NUMBER.fullmatch(args.pr):
         raise GateError(f"--pr takes a number only, got {args.pr!r}")
     top = _enter(args.worktree)
+    _refuse_outer_repository(top)
     _refuse_own_config(args.config, top)
     _refuse_worktree_variables(top)
     repo = merge_git.repo_name(top)
