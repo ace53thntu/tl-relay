@@ -26,17 +26,21 @@ autonomy:
 """
 
 
-def scalar(value, tag="tag:yaml.org,2002:str"):
-    return types.SimpleNamespace(id="scalar", tag=tag, value=value)
+def node(kind, value, tag, at):
+    return types.SimpleNamespace(id=kind, value=value, tag="tag:yaml.org,2002:" + tag,
+                                 start_mark=types.SimpleNamespace(index=at))
+
+
+def scalar(value, tag="str", at=0):
+    return node("scalar", value, tag, at)
 
 
 def mapping(*pairs):
-    return types.SimpleNamespace(id="mapping", value=[
-        (scalar(key) if isinstance(key, str) else key, value) for key, value in pairs])
+    return node("mapping", [(scalar(key) if isinstance(key, str) else key, value) for key, value in pairs], "map", 0)
 
 
 def sequence(*items):
-    return types.SimpleNamespace(id="sequence", value=list(items))
+    return node("sequence", list(items), "seq", 0)
 
 
 def stand_in(documents, data):
@@ -110,7 +114,7 @@ class MergeConfigTest(unittest.TestCase):
     def test_pyyaml_refuses_what_the_ruby_reader_refuses(self):
         twice = mapping(("protected", scalar("a")), ("protected", scalar("b")))
         merged = mapping(("<<", mapping()))
-        tagged = mapping((scalar("x", "tag:yaml.org,2002:merge"), mapping()))
+        tagged = mapping((scalar("x", "merge"), mapping()))
         for name, documents, named in (("repeated", [mapping(("shop", twice))], "protected"),
                                        ("repeated in a list", [sequence(twice)], "protected"),
                                        ("merge key", [sequence(merged)], "<<"),
@@ -121,11 +125,29 @@ class MergeConfigTest(unittest.TestCase):
                     self.load()
                 self.assertIn(named, str(caught.exception))
 
-    def test_pyyaml_dates_become_text(self):
+    def test_pyyaml_refuses_anything_but_strings_under_autonomy(self):
+        def block(value):
+            return mapping(("autonomy", mapping(("merge", mapping(("shop", mapping(("protected", value))))))))
+
+        day = scalar("2027-1-2", "timestamp")
+        for name, document, named in (
+                ("date", block(sequence(day)), "protected"),
+                ("number key", mapping(("autonomy", mapping((scalar("010", "int"), scalar("x"))))), "autonomy"),
+                ("null", mapping(("autonomy", scalar("", "null"))), "autonomy"),
+                ("explicit tag", block(sequence(scalar("a", at=1))), "protected"),
+                ("tagged top key", mapping((scalar("YXV0b25vbXk=", "binary", at=1), mapping())), "tag")):
+            with self.subTest(name), mock.patch.dict(sys.modules, {"yaml": stand_in([document], {})}):
+                with self.assertRaises(merge_config.ConfigError) as caught:
+                    self.load("\n!x")
+                self.assertIn(named, str(caught.exception))
+
+    def test_pyyaml_tolerates_dates_and_other_keys_outside_autonomy(self):
         day = datetime.date(2027, 1, 2)
-        data = {day: day, "autonomy": {"approve": "goal", "merge": {"shop": {"checks": [["echo", day]]}}}}
-        with mock.patch.dict(sys.modules, {"yaml": stand_in([mapping()], data)}):
-            self.assert_loads(CONFIG, merge_config.Rule([["echo", "2027-01-02"]], [], [], []))
+        data = {day: day, 8: None, "autonomy": {"approve": "goal", "merge": {"shop": {"checks": [["true"]]}}}}
+        document = mapping((scalar("2027-01-02", "timestamp"), scalar("2027-01-02", "timestamp")),
+                           (scalar("010", "int"), scalar("", "null")))
+        with mock.patch.dict(sys.modules, {"yaml": stand_in([document], data)}):
+            self.assert_loads(CONFIG, merge_config.Rule([["true"]], [], [], []))
 
     def test_no_yaml_reader_raises(self):
         with mock.patch.dict(sys.modules, {"yaml": None}), mock.patch.dict(os.environ, {"PATH": ""}), \
@@ -195,11 +217,50 @@ class RubyReaderTest(unittest.TestCase):
             with self.subTest(text):
                 self.assert_loads(text, None)
 
-    def test_unquoted_dates_and_times_become_text(self):
-        text = "reviewed: 2027-01-02\nat: 2027-01-02 10:00:00 +07:00\n2027-01-03: x\n" + CONFIG.replace(
-            'checks: [["true"]]', "checks: [[echo, 2027-01-02]]").replace("    shop:", "    other:").replace(
-            "    docs:", "    shop:")
-        self.assert_loads(text, merge_config.Rule([["echo", "2027-01-02"]], [], [], []))
+    def test_anything_but_a_string_under_autonomy_raises(self):
+        protected = '      protected: ["hooks/**"]\n'
+        check = '- [python3, tests/run.py, --jobs, "4"]'
+        for name, repo, text, named in (
+                ("date pattern", "shop", CONFIG.replace('["hooks/**"]', "[2027-1-2]"), "protected"),
+                ("date through an alias", "shop",
+                 "days: &days [2027-1-2]\n" + CONFIG.replace('["hooks/**"]', "*days"), "protected"),
+                ("binary key", "shop", CONFIG.replace(protected, protected + "      !!binary cHJvdGVjdGVk: []\n"),
+                 "shop"),
+                ("boolean repository", "true", CONFIG.replace("    docs:", "    yes:"), "merge"),
+                ("octal repository", "8", CONFIG.replace("    docs:", "    010:"), "merge"),
+                ("two boolean repositories", "true",
+                 CONFIG.replace("    docs:", "    true:") + "    yes:\n      checks: [[x]]\n", "merge"),
+                ("number in a command", "shop", CONFIG.replace(check, "- [python3, 4]"), "checks"),
+                ("null in a command", "shop", CONFIG.replace(check, "- [python3, ~]"), "checks"),
+                ("tagged command part", "shop", CONFIG.replace(check, "- [!!str python3]"), "checks"),
+                ("tagged list", "shop", CONFIG.replace('["hooks/**"]', '!!seq ["hooks/**"]'), "protected"),
+                ("tagged approve", "shop", CONFIG.replace("approve: goal", "approve: !!str goal"), "approve"),
+                ("boolean approve", "shop", CONFIG.replace("approve: goal", "approve: off"), "approve")):
+            with self.subTest(name):
+                with self.assertRaises(merge_config.ConfigError) as caught:
+                    self.load(text, repo)
+                self.assertIn(named, str(caught.exception))
+
+    def test_a_second_autonomy_block_cannot_hide_behind_a_tag_or_an_alias(self):
+        gates = CONFIG.replace("approve: goal", "approve: gates")
+        block = ":\n  approve: goal\n  merge: {shop: {checks: [[x]]}}\n"
+        for name, text, named in (("binary", gates + "!!binary YXV0b25vbXk=" + block, "tag"),
+                                  ("tagged string", gates + "!!str autonomy" + block, "tag"),
+                                  ("alias", "k: &k autonomy\n" + gates + "*k " + block, "repeated key"),
+                                  ("alias of a tag", "k: &k !!binary YXV0b25vbXk=\n" + gates + "*k " + block, "tag")):
+            with self.subTest(name):
+                self.assert_refused(text, named)
+
+    def test_a_quoted_value_stays_as_written(self):
+        text = CONFIG.replace('["hooks/**"]', '["2027-1-2", "yes", "010"]')
+        self.assert_loads(text, merge_config.Rule(
+            [["python3", "tests/run.py", "--jobs", "4"]], ["sh", "scripts/lint.sh"], ["2027-1-2", "yes", "010"],
+            ["skills/**/*.md"]))
+
+    def test_dates_and_other_keys_outside_autonomy_are_tolerated(self):
+        text = ("reviewed: 2027-01-02\nat: 2027-01-02 10:00:00 +07:00\n2027-01-03: x\nyes: .nan\n"
+                "010: ~\n:symbol: !!str x\n") + CONFIG
+        self.assert_loads(text, self.load())
 
     @unittest.skipUnless(os.path.exists("/usr/bin/ruby"), "no system ruby")
     def test_the_system_ruby_wins_over_a_shim_on_the_path(self):
