@@ -7,13 +7,13 @@ import sys
 SKILLS = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = SKILLS / "run-plan" / "scripts"
 FAKE_GH = """import json, os, pathlib, sys
-state = pathlib.Path(os.environ["FAKE_GH_STATE"])
+state = pathlib.Path(STATE)
 data = json.loads(state.read_text())
 if "GH_TOKEN" not in os.environ:
     sys.exit("gh needs its token")
 if "GH_REPO" in os.environ or "GH_HOST" in os.environ:
     sys.exit("another repository is named in the environment")
-if "--repo" not in sys.argv or sys.argv[sys.argv.index("--repo") + 1] != os.environ["FAKE_GH_SLUG"]:
+if "--repo" not in sys.argv or sys.argv[sys.argv.index("--repo") + 1] != SLUG:
     sys.exit("gh was not pointed at origin")
 if sys.argv[1:3] == ["pr", "view"]:
     print(json.dumps(data["pr"]))
@@ -40,12 +40,11 @@ class MergeRepo:
         self.record = self.temp / "record.json"
         bin_dir = self.temp / "bin"
         bin_dir.mkdir()
-        (bin_dir / "fake_gh.py").write_text(FAKE_GH)
+        (bin_dir / "fake_gh.py").write_text(f"STATE, SLUG = {str(self.state)!r}, {self.slug!r}\n{FAKE_GH}")
         (bin_dir / "gh").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{bin_dir}/fake_gh.py" "$@"\n')
         (bin_dir / "gh").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, FAKE_GH_STATE=str(self.state), FAKE_GH_SLUG=self.slug,
-                        GH_TOKEN="fake",
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GH_TOKEN="fake",
                         PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.origin)], check=True, env=self.env)
         self.path.parent.mkdir()

@@ -17,7 +17,7 @@ import merge_gate
 import merge_git
 
 GH_SPY = """import json, os, sys
-with open(os.environ["FAKE_GH_STATE"] + ".calls", "a") as log:
+with open(CALLS, "a") as log:
     log.write(json.dumps([sys.argv[1:], os.environ.get("GH_REPO"), os.environ.get("GH_HOST")]) + chr(10))
 """
 
@@ -242,7 +242,7 @@ class OtherRepositoryTest(MergeGateCase):
         self.repo.commit({"src/app.py": "print(2)\n"})
         self.repo.open_pr()
         fake = self.repo.temp / "bin" / "fake_gh.py"
-        fake.write_text(GH_SPY + fake.read_text())
+        fake.write_text(f"CALLS = {str(self.repo.state) + '.calls'!r}\n{GH_SPY}{fake.read_text()}")
         self.repo.env.update(GH_REPO="other/shop", GH_HOST="other.example")
         self.assertEqual(self.repo.gate()[0], 0)
         calls = (self.repo.temp / "gh.json.calls").read_text().splitlines()
@@ -824,7 +824,8 @@ class VariableTest(BranchProgramCase):
         folder.mkdir()
         link = self.repo.temp / "link"
         os.symlink(folder, link)
-        for name in ("HOME", "TMPDIR"):
+        for name in ("HOME", "TMPDIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "SSL_CERT_FILE",
+                     "SSL_CERT_DIR"):
             before = self.repo.env.get(name)
             for value in (str(folder), str(link), "private"):
                 with self.subTest(name=name, value=os.path.basename(value), absolute=os.path.isabs(value)):
@@ -834,8 +835,29 @@ class VariableTest(BranchProgramCase):
             if before is not None:
                 self.repo.env[name] = before
 
+    def test_each_folder_of_a_list_counts(self):
+        self.repo.env["SSL_CERT_DIR"] = f"{self.repo.temp}{os.pathsep}{self.repo.path}"
+        self.assert_error("SSL_CERT_DIR")
+
+    def test_ruby_loads_no_library_of_the_branch(self):
+        self.repo.commit({"lib/yaml.rb": f"File.write({json.dumps(str(self.marker))}, 'yaml')\n"})
+        self.repo.open_pr()
+        self.repo.env["RUBYLIB"] = str(self.repo.path / "lib")
+        self.assert_passes_alone()
+
+    def test_gh_gets_named_variables_only(self):
+        fake = self.repo.temp / "bin" / "fake_gh.py"
+        names = self.repo.temp / "names"
+        fake.write_text(f"import os\nopen({str(names)!r}, 'w').write(' '.join(os.environ))\n" + fake.read_text())
+        self.repo.env.update(OTHER_SETTING="x", SSH_AUTH_SOCK="/nonexistent/agent", https_proxy="http://proxy.example")
+        self.assert_passes_alone()
+        found = names.read_text().split()
+        for name in ("GH_TOKEN", "SSH_AUTH_SOCK", "https_proxy"):
+            self.assertIn(name, found)
+        self.assertNotIn("OTHER_SETTING", found)
+
     def test_a_value_that_is_no_path_passes(self):
-        self.repo.env.update(USER="src", LOGNAME="src", LANG="C", LC_ALL="", TERM="dumb")
+        self.repo.env.update(USER="src", LOGNAME="src", LANG="C", LC_ALL="", TERM="dumb", NO_PROXY="192.0.2.0/24")
         self.assert_passes_alone()
 
 
@@ -904,6 +926,71 @@ class RepositoryConfigTest(BranchProgramCase):
         before = config.read_text(), self.repo.git("for-each-ref")
         self.assert_passes_alone()
         self.assertEqual((config.read_text(), self.repo.git("for-each-ref")), before)
+
+
+class SecondFetchTest(BranchProgramCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+
+    def test_a_check_does_not_redirect_the_last_fetch(self):
+        old, other = self.repo.temp / "old.git", self.repo.temp / "other"
+        self.repo.git("clone", "-q", "--bare", str(self.repo.origin), str(old))
+        script = (f"git config url.{old}.insteadOf {self.repo.origin} && "
+                  f"git clone -q --branch main file://{self.repo.origin} {other} && cd {other} && echo x > x && "
+                  "git add x && git -c user.name=T -c user.email=t@example.com commit -qm x && "
+                  "git push -q origin HEAD:main")
+        self.repo.write_config(checks=[["sh", "-c", script]])
+        self.refused("main moved while the checks ran")
+
+    def test_a_hook_that_a_check_writes_does_not_run(self):
+        self.add_program("tools/hook")
+        self.repo.commit({})
+        self.repo.open_pr()
+        script = ("hooks=$(git rev-parse --path-format=absolute --git-common-dir)/hooks && mkdir -p $hooks && "
+                  "cp tools/hook $hooks/reference-transaction")
+        self.repo.write_config(checks=[["sh", "-c", script]])
+        self.assert_passes_alone()
+
+
+class OperatorHookTest(BranchProgramCase):
+    def test_a_global_hook_folder_in_the_worktree_does_not_run(self):
+        self.add_program("tools/reference-transaction")
+        self.repo.commit({})
+        self.repo.open_pr()
+        home = self.repo.temp / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {self.repo.path}/tools\n")
+        self.repo.env["HOME"] = str(home)
+        self.assert_passes_alone()
+
+
+class FilterAttributeTest(BranchProgramCase):
+    def test_a_filtered_path_is_an_error(self):
+        self.repo.commit({".gitattributes": "*.bin filter=lfs\n", "model.bin": "pointer\n"})
+        self.repo.open_pr()
+        self.assert_error("a content filter applies to model.bin")
+
+    def test_a_filtered_path_of_the_tip_is_an_error(self):
+        main = self.repo.advance_main({".gitattributes": "*.bin filter=lfs\n", "model.bin": "pointer\n"})
+        self.repo.git("rebase", "-q", "main")
+        (self.repo.path / "model.bin").unlink()
+        self.repo.commit({})
+        self.repo.open_pr(base=main)
+        self.assert_error("a content filter applies to model.bin")
+
+    def test_only_the_attributes_of_the_commit_count(self):
+        self.repo.commit({".gitattributes": "*.py -filter\n", "src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        home = self.repo.temp / "home"
+        for folder in (self.repo.path / ".git" / "info", home / ".config" / "git"):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "attributes").write_text("*.txt filter=lfs\n")
+        (self.repo.path / ".gitattributes").write_text("* filter=lfs\n")
+        self.repo.env["HOME"] = str(home)
+        self.repo.env.pop("XDG_CONFIG_HOME", None)
+        self.assert_passes_alone()
 
 
 class RepositoryLayoutTest(BranchProgramCase):
