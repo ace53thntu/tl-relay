@@ -1,5 +1,12 @@
 Read this when a run-plan plan has every task complete.
 
+## Contents
+
+- Whole-branch review
+- Finish
+- Goal mode
+- Ledger lines
+
 ## Whole-branch review
 
 In the design-doc lane there is no final review. Go straight to Finish.
@@ -53,13 +60,39 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 
 4. **Cleanup.** First run `python3 <abs>/scripts/opencode_implement.py cleanup --run-dir <workspace>`, also under `Keep workspace`. If cleanup exits neither 0 nor 4, stop and ask the operator under condition 1, naming its exit code and stderr. Skip `rm -rf <workspace>` and push nothing. Send the steps 1–3 lists with that question. On exit 7, first write `OpenCode cleanup failed: <ids>` with the ids of its `cannot delete <id>:` and `kept <id>:` stderr lines, when it has any. With that question, also send the ids of every `OpenCode cleanup failed:` ledger line, each once. Leave out ids with a later `OpenCode session deleted:` line. If cleanup exits 4, write `OpenCode cleanup failed: <ids>` with the ids of its `cannot delete <id>:` stderr lines, when it has any. Then skip `rm -rf <workspace>`, and carry on. Quote cleanup's stderr in the final message. Collect every `OpenCode cleanup failed:` ledger line. List each of their ids once in the final message, except ids with a later `OpenCode session deleted:` line. Do it once cleanup has run and before any delete, so a failure in this cleanup is included. Finish reports those ids. When cleanup exited 0, run `rm -rf <workspace>` once two things hold. The final review is clean apart from `pre-existing` findings, or it was skipped, by the design-doc lane or by the one-task skip. Its fixes are merged. When the ledger header holds `Keep workspace`, skip the delete. Find that note per Setup step 5 of `SKILL.md`. The caller reads the ledger there and removes the workspace.
 5. After the delete, git history holds the record. With `Keep workspace`, the kept ledger holds it until the caller removes it.
-6. **Push.** Push and open a PR only on the operator's word.
+6. **Push.** Push and open a PR only on the operator's word. In goal mode, follow [Goal mode](#goal-mode) instead. The header note `Caller publishes` outranks both: push nothing, open no PR and run no merge gate.
 7. Follow any push or identity rule in the project `CLAUDE.md`; otherwise push to its own `origin`, unchanged.
 8. **Plan status.** Read the default branch of each repo in the plan's `affects:`. When every one holds the plan's change and no task or controller stage is open, set `status: done` in the plan's frontmatter. Add the field if it is missing. Otherwise leave the status as it is, and name in the final message what is still open. Change the plan file the way the project's `CLAUDE.md` says to change that repo.
 
 - Every ruling in the ledger reaches "Rulings I made", with no exceptions.
 - The operator learns of decisions made in their name through that list and nowhere else. Delete the workspace first, and those rulings become secret.
 - Delete only this plan's workspace, and leave every neighbouring directory under `<runtime>/plan-runs/` untouched: each one is another plan's.
+
+## Goal mode
+
+[Goal mode](../../using-tl-relay/config.md#autonomy) replaces the operator's word for the push and the pull request. Take each branch of the work through these steps, the one that holds the spec and the plan included.
+
+1. **Rebase** on the default branch.
+2. **Review.** A code branch has its final review, or its task review when the one-task skip applied. For a branch of documents only, dispatch a fresh reviewer on `model: opus`, `effort: high`, on the whole branch diff. A review counts only when it leaves no open finding except `pre-existing` ones. Fix the others and review the whole diff again, two reviews at most. With findings still open, go to step 4 and skip step 5.
+3. **Record.** Write `<runtime>/merge-records/<repo>-<head12>.json` as `{"kind": "<kind>", "base": "<sha>", "head": "<sha>"}`. The kind is `final-review`, `task-review` or `doc-review`. The range is exactly what the reviewer read. Never write a record for a diff that no reviewer read.
+4. **Pull request.** Push the branch and open the pull request. The body lists every ruling with a key class under "Decided for veto", with the rejected option. When the diff touches a migration, auth, payment or Temporal code, the first line of the body says which.
+5. **Merge gate.** Skip this step when `autonomy.merge` does not name the repository. Otherwise run this in the background, because its checks can take longer than one shell call, and wait for its result:
+
+   ```
+   python3 -E <abs>/scripts/merge_gate.py merge --config <workspace config> --worktree <worktree> --pr <number> --record <record>
+   ```
+
+   `<abs>` is the installed skill, never the worktree under test. The record names both commits by their full ids.
+
+   | Result | Do |
+   |---|---|
+   | `merged` | Run `git pull --ff-only` in the main checkout. Treat the worktree as the workspace `CLAUDE.md` says |
+   | `not rebased` or `moved while the checks ran` | Rebase, push and run the gate again |
+   | `the review record covers another change`, after a rebase | Repeat steps 2 and 3 on the new diff, push and run the gate again. The gate says this whenever the default branch changed one of your files |
+   | Any other reason, an error, or a third run without a merge | Leave the pull request open and report every reason |
+
+   Never merge in another way, and never change the config, the record or a check to get a pass.
+6. **Next.** When the approved goal still has open work, such as the next plan, start it. Otherwise stop and report the pull requests, what merged, and what waits for the operator.
 
 ## Ledger lines
 
