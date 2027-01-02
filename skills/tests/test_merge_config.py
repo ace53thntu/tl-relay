@@ -1,7 +1,10 @@
+import os
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 SKILLS = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILLS / "run-plan" / "scripts"))
@@ -59,14 +62,39 @@ class MergeConfigTest(unittest.TestCase):
                 self.assertIn(named, str(caught.exception))
 
     def test_a_rule_without_checks_raises(self):
-        text = CONFIG.replace('checks: [["true"]]', 'protected: ["a/**"]')
-        with self.assertRaises(merge_config.ConfigError) as caught:
-            self.load(text, "docs")
-        self.assertIn("checks", str(caught.exception))
+        for new in ('protected: ["a/**"]', "checks: []", "checks: [[]]"):
+            with self.subTest(new):
+                with self.assertRaises(merge_config.ConfigError) as caught:
+                    self.load(CONFIG.replace('checks: [["true"]]', new), "docs")
+                self.assertIn("checks", str(caught.exception))
 
     def test_a_missing_file_raises(self):
         with self.assertRaises(merge_config.ConfigError):
             merge_config.load("/nonexistent/config.yaml", "shop")
+
+    def test_a_block_of_the_wrong_shape_raises(self):
+        for text, named in (("- a\n", "config.yaml"), ("autonomy:\n", "autonomy"),
+                            ("autonomy: goal\n", "autonomy"), (CONFIG.split("  merge:")[0] + "  merge: []\n", "merge"),
+                            (CONFIG.split("    shop:")[0] + "    shop:\n", "shop"),
+                            (CONFIG.replace("compare: [sh, scripts/lint.sh]", "compare: []"), "compare"),
+                            (CONFIG.replace('["hooks/**"]', '["!hooks/**"]'), "protected"),
+                            (CONFIG.replace('["skills/**/*.md"]', "[1]"), "evaluated")):
+            with self.subTest(text):
+                with self.assertRaises(merge_config.ConfigError) as caught:
+                    self.load(text)
+                self.assertIn(named, str(caught.exception))
+
+    def test_pyyaml_reads_the_file_when_it_imports(self):
+        yaml = types.SimpleNamespace(safe_load=lambda text: {"autonomy": {"approve": "goal", "merge": {
+            text: {"checks": [["true"]]}}}})
+        with mock.patch.dict(sys.modules, {"yaml": yaml}):
+            self.assertEqual(self.load("shop", "shop"), merge_config.Rule([["true"]], [], [], []))
+
+    def test_no_yaml_reader_raises(self):
+        with mock.patch.dict(sys.modules, {"yaml": None}), mock.patch.dict(os.environ, {"PATH": ""}):
+            with self.assertRaises(merge_config.ConfigError) as caught:
+                self.load()
+        self.assertIn("ruby", str(caught.exception))
 
 
 if __name__ == "__main__":
