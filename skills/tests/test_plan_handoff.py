@@ -466,10 +466,22 @@ class GoalModeTest(unittest.TestCase):
         for sentence in ("after a conflict that you resolved, after a commit that you took in,"
                          " and when the gate says that the record covers another change.",
                          "A documents review or a new review counts only when it leaves no open finding except `pre-existing` ones.",
-                         "With findings still open, do step 4, write no record and run no gate.",
                          "Never write a record for a line that no reviewer read.",
                          "Get a new review per step 2, then do steps 3 to 5 again"):
             self.assertIn(sentence, final)
+
+    def test_a_code_branch_with_open_findings_is_not_published(self):
+        final = self.read("run-plan/references/final-review.md")
+        self.assertNotIn("With findings still open, do step 4", final)
+        self.assertIn("With findings still open after that, write no record and run no gate.", final)
+        self.assertIn("Push nothing more of a code branch, open no pull request for it, and stop and report the findings,"
+                      " as stop 4 of `SKILL.md` does.", final)
+        self.assertIn("A branch of documents still goes through step 4, and the body of its pull request names each open finding.", final)
+
+    def test_the_plan_status_has_one_condition(self):
+        final = self.read("run-plan/references/final-review.md")
+        self.assertIn("When the plan has no branch of its own, do Finish step 8 in step 6.", final)
+        self.assertNotIn("when no branch holds the plan", final)
 
     def test_a_forced_push_names_the_commit_it_replaces(self):
         final = self.read("run-plan/references/final-review.md")
@@ -488,7 +500,7 @@ class GoalModeTest(unittest.TestCase):
                          "Findings still open there are stop 4 of `SKILL.md`, and you publish nothing.",
                          "wait until every GitHub check that the repository runs on a pull request has started and ended",
                          "the body lists every decision you made without the operator, with the rejected option",
-                         "When the last branch has been through these steps, do Finish steps 4 and 5, and step 8 when no branch holds the plan."):
+                         "When the last branch has been through these steps, do Finish steps 4 and 5, and step 8 when the plan has no branch of its own."):
             self.assertIn(sentence, final)
         self.assertIn("In goal mode, each `<why>` also names the rejected option", self.read("run-plan/SKILL.md"))
 
