@@ -474,9 +474,10 @@ class GoalModeTest(unittest.TestCase):
         final = self.read("run-plan/references/final-review.md")
         self.assertNotIn("With findings still open, do step 4", final)
         self.assertIn("With findings still open after that, write no record and run no gate.", final)
-        self.assertIn("Push nothing more of a code branch, open no pull request for it, and stop and report the findings,"
-                      " as stop 4 of `SKILL.md` does.", final)
-        self.assertIn("A branch of documents still goes through step 4, and the body of its pull request names each open finding.", final)
+        self.assertIn("When they are on a code branch, push nothing more of any branch and open no pull request."
+                      " Stop the whole plan and report the findings, as stop 4 of `SKILL.md` does.", final)
+        self.assertIn("When they are on the branch of documents, still do step 4,"
+                      " and name each open finding in the body of its pull request.", final)
 
     def test_the_plan_status_has_one_condition(self):
         final = self.read("run-plan/references/final-review.md")
