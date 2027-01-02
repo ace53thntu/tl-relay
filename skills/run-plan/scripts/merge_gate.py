@@ -25,7 +25,7 @@ GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")
 OPINIONS = ("APPROVED", "CHANGES_REQUESTED")
 DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
-EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
+EXIT_CODES = {"pass": 0, "merged": 0, "refused": 1, "error": 2}
 PLACE_VARIABLES = ("HOME", "SHELL", "TMPDIR", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "SSL_CERT_FILE")
 TIMEOUT_SECONDS = 900
 TIMEOUT_CODE = 124
@@ -45,8 +45,9 @@ def gh(worktree: str, *args: str) -> str:
     return done.stdout
 
 
-def view(worktree: str, pr: str) -> dict:
-    return json.loads(gh(worktree, "pr", "view", pr, "--repo", merge_git.slug(worktree), "--json", PR_FIELDS))
+def view(worktree: str, pr: str, slug: str = None) -> dict:
+    slug = slug or merge_git.slug(worktree)
+    return json.loads(gh(worktree, "pr", "view", pr, "--repo", slug, "--json", PR_FIELDS))
 
 
 def _changes_requested(pr: dict) -> bool:
@@ -273,13 +274,14 @@ def decide(args) -> dict:
     if rule is None:
         return _result("refused", repo, head, [f"autonomy does not let the agent merge in {repo}"])
     origin = merge_git.origin(top)
+    args.slug = merge_git.slug(top)
     with _gate_folder(top) as folder:
         repository = os.path.join(folder, os.path.basename(top))
         merge_git.borrow(top, repository)
         record = _read_record(repository, args.record)
         branch = merge_git.default_branch(repository, origin)
         tip = merge_git.fetch(repository, origin, branch)
-        reasons = pr_reasons(view(top, args.pr), branch, head)
+        reasons = pr_reasons(view(top, args.pr, args.slug), branch, head)
         if merge_git.line(repository, "merge-base", tip, head) != tip:
             reasons.append(f"the branch is not rebased on {branch}")
         else:
@@ -290,18 +292,28 @@ def decide(args) -> dict:
             merge_git.borrow(top, second)
             if merge_git.fetch(second, origin, branch) != tip:
                 reasons.append(f"{branch} moved while the checks ran")
-            reasons += pr_reasons(view(top, args.pr), branch, head)
+            reasons += pr_reasons(view(top, args.pr, args.slug), branch, head)
     return _result("refused" if reasons else "pass", repo, head, reasons)
+
+
+def merge(args, head: str) -> None:
+    gh(args.worktree, "pr", "merge", args.pr, "--repo", args.slug, "--squash", "--match-head-commit", head)
+    state = view(args.worktree, args.pr, args.slug)["state"]
+    if state != "MERGED":
+        raise GateError(f"the pull request is {state} after the merge, not MERGED")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["check"])
+    parser.add_argument("command", choices=["check", "merge"])
     for option in ("--config", "--worktree", "--pr", "--record"):
         parser.add_argument(option, required=True)
     args = parser.parse_args()
     try:
         result = decide(args)
+        if args.command == "merge" and result["verdict"] == "pass":
+            merge(args, result["head"])
+            result["verdict"] = "merged"
     except Exception as error:
         result = _result("error", None, None, [str(error) or type(error).__name__])
     print(json.dumps(result))
