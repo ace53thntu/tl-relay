@@ -28,6 +28,12 @@ class MergeGateCase(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.repo = MergeRepo(temp.name)
 
+    def borrowed(self, path):
+        folder = self.repo.temp / "borrowed"
+        folder.mkdir()
+        merge_git.borrow(str(path), str(folder / "shop"))
+        return str(folder / "shop")
+
     def refused(self, *needles, command="check"):
         code, result = self.repo.gate(command)
         self.assertEqual((code, result.get("verdict")), (1, "refused"), result)
@@ -568,7 +574,7 @@ class CopyIsolationTest(MergeGateCase):
         command = ["sh", "-c", f"sleep 60 & echo $! > '{pidfile}'; sleep 60"]
         rule = merge_config.Rule([command], [], [], [])
         with mock.patch.object(merge_gate, "TIMEOUT_SECONDS", 3):
-            reasons = command_reasons(str(self.repo.path), rule, self.repo.base, head)
+            reasons = command_reasons(self.borrowed(self.repo.path), rule, self.repo.base, head)
         self.assertTrue(reasons and reasons[0].startswith("check failed (124)"), reasons)
         self.assert_ends(pidfile)
 
@@ -672,13 +678,19 @@ class CompleteCopyTest(MergeGateCase):
         self.repo.open_pr()
         self.assert_incomplete("[Cc]ase.txt")
 
-    def test_a_local_filter_leaves_the_copy_incomplete(self):
+    def test_a_line_ending_attribute_leaves_the_copy_incomplete(self):
+        self.repo.commit({".gitattributes": "src/app.py text eol=crlf\n", "src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        self.assert_incomplete("src/app.py")
+
+    def test_a_local_filter_does_not_change_the_copy(self):
         self.repo.commit({"src/app.py": "print(2)\n"})
         self.repo.open_pr()
         (self.repo.path / ".git/info").mkdir(exist_ok=True)
         (self.repo.path / ".git/info/attributes").write_text("src/app.py filter=local\n")
         self.repo.git("config", "filter.local.smudge", "sed s/print/PRINT/")
-        self.assert_incomplete("src/app.py")
+        code, result = self.repo.gate()
+        self.assertEqual(code, 0, result)
 
     def test_unusual_entries_are_still_a_complete_copy(self):
         def add():
@@ -713,7 +725,7 @@ class CompleteCopyTest(MergeGateCase):
         head = git("rev-parse", "HEAD")
         self.assertEqual(len(head), 64)
         rule = merge_config.Rule([["test", "-f", "a.txt"]], [], [], [])
-        self.assertEqual(merge_gate.command_reasons(str(path), rule, head, head), [])
+        self.assertEqual(merge_gate.command_reasons(self.borrowed(path), rule, head, head), [])
 
 
 class GitHookTest(MergeGateCase):
@@ -817,7 +829,7 @@ class VariableTest(BranchProgramCase):
             for value in (str(folder), str(link), "private"):
                 with self.subTest(name=name, value=os.path.basename(value), absolute=os.path.isabs(value)):
                     self.repo.env[name] = value
-                    self.assert_error(name)
+                    self.assert_error(name, cwd=self.repo.path)
             self.repo.env.pop(name)
             if before is not None:
                 self.repo.env[name] = before
@@ -863,6 +875,18 @@ class RepositoryConfigTest(BranchProgramCase):
         self.repo.advance_main({"notes/b.md": "two\n"})
         self.repo.git("config", "include.path", "../redirect.cfg")
         self.refused("not rebased on main")
+
+    def test_the_configuration_of_the_operator_reaches_the_remote(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        home = self.repo.temp / "home"
+        home.mkdir()
+        alias = f"alias:{self.repo.temp.name}/"
+        (home / ".gitconfig").write_text(
+            f'[safe]\n\tbareRepository = explicit\n[url "{self.repo.temp}/"]\n\tinsteadOf = "{alias}"\n')
+        self.repo.env["HOME"] = str(home)
+        self.repo.git("remote", "set-url", "origin", f"{alias}shop.git")
+        self.assert_passes_alone()
 
     def test_a_repeated_or_missing_url_is_an_error(self):
         self.repo.commit({"src/app.py": "print(2)\n"})

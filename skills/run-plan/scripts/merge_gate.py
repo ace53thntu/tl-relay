@@ -28,7 +28,7 @@ DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
 PASSED_VARIABLES = ("HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LANG")
-FULL_CHECKOUT = ("-c", "core.sparseCheckout=false")
+FOLDER_VARIABLES = ("HOME", "SHELL", "TMPDIR")
 TIMEOUT_SECONDS = 900
 TIMEOUT_CODE = 124
 WORKERS = 4
@@ -40,7 +40,8 @@ class GateError(Exception):
 
 def gh(worktree: str, *args: str) -> str:
     env = {key: value for key, value in merge_git.clean_env().items() if key not in REPOSITORY_VARIABLES}
-    done = subprocess.run(["gh", *args], cwd=worktree, capture_output=True, text=True, env=env)
+    with _gate_folder(_top_folder(worktree)) as folder:
+        done = subprocess.run(["gh", *args], cwd=folder, capture_output=True, text=True, env=env)
     if done.returncode:
         raise GateError(f"gh {' '.join(args[:2])} failed: {done.stderr.strip()}")
     return done.stdout
@@ -76,7 +77,45 @@ def pr_reasons(pr: dict, branch: str, head: str) -> list:
 
 def _within(path: str, top: str) -> bool:
     real = pathlib.Path(os.path.realpath(path))
-    return any(place.exists() and os.path.samefile(place, top) for place in (real, *real.parents))
+    return any(os.path.exists(place) and os.path.samefile(place, top) for place in (real, *real.parents))
+
+
+def _top_folder(worktree: str) -> str:
+    start = pathlib.Path(os.path.realpath(worktree))
+    return str(next((place for place in (start, *start.parents) if os.path.lexists(place / ".git")), start))
+
+
+def _reduce_path(top: str) -> None:
+    search = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    kept = [entry for entry in search if os.path.isabs(entry) and not _within(entry, top)]
+    if not kept:
+        raise GateError("PATH holds no absolute folder outside the worktree")
+    os.environ["PATH"] = os.pathsep.join(kept)
+
+
+def _enter(worktree: str) -> str:
+    found = _top_folder(worktree)
+    _reduce_path(found)
+    top = merge_git.line(worktree, "rev-parse", "--show-toplevel")
+    if not os.path.samefile(top, found):
+        raise GateError("git names another top folder than the one that holds .git")
+    return top
+
+
+def _refuse_worktree_variables(top: str) -> None:
+    for name, value in os.environ.items():
+        holds_path = os.sep in value or (value and name in FOLDER_VARIABLES)
+        if _is_passed(name) and holds_path and _within(os.path.join(top, value), top):
+            raise GateError(f"{name} leads into the worktree under test")
+
+
+@contextlib.contextmanager
+def _gate_folder(top: str):
+    folder = tempfile.mkdtemp(prefix=".merge-gate-", dir=os.path.dirname(top))
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _refuse_own_config(config: str, top: str) -> None:
@@ -87,14 +126,14 @@ def _refuse_own_config(config: str, top: str) -> None:
         raise GateError("the config lies inside the worktree under test")
 
 
-def _read_record(worktree: str, path: str) -> dict:
+def _read_record(repository: str, path: str) -> dict:
     record = json.loads(pathlib.Path(path).read_text())
     if not isinstance(record, dict) or record.get("kind") not in RECORD_KINDS:
         raise GateError(f"the review record needs a kind out of {', '.join(RECORD_KINDS)}")
     for key in ("base", "head"):
         commit = str(record.get(key))
         if not COMMIT_ID.fullmatch(commit) or merge_git.line(
-                worktree, "rev-parse", "--verify", f"{commit}^{{commit}}") != commit:
+                repository, "rev-parse", "--verify", f"{commit}^{{commit}}") != commit:
             raise GateError(f"the review record needs a full commit id as {key}, got {record.get(key)!r}")
     return record
 
@@ -104,36 +143,28 @@ def _matches(path: str, patterns: list) -> bool:
     return red_profile.matches(path, patterns) or red_profile.matches(path.lower(), lowered)
 
 
-def _change_reasons(worktree: str, rule: merge_config.Rule, record: dict, tip: str, head: str) -> list:
-    paths = merge_git.changed_paths(worktree, tip, head)
+def _change_reasons(repository: str, rule: merge_config.Rule, record: dict, tip: str, head: str) -> list:
+    paths = merge_git.changed_paths(repository, tip, head)
     reasons = [] if paths else ["the branch changes nothing"]
     reasons += [f"protected path: {path}" for path in paths if _matches(path, rule.protected)]
     reasons += [f"no behaviour PASS: {path}" for path in paths if _matches(path, rule.evaluated)]
     if record["kind"] == "doc-review" and not all(path.endswith(DOCUMENT_SUFFIXES) for path in paths):
         reasons.append("a doc-review record covers documents only")
-    if merge_git.change(worktree, record["base"], record["head"]) != merge_git.change(worktree, tip, head):
+    if merge_git.change(repository, record["base"], record["head"]) != merge_git.change(repository, tip, head):
         reasons.append("the review record covers another change")
-    links = merge_git.links(worktree, tip) | merge_git.links(worktree, head)
+    links = merge_git.links(repository, tip) | merge_git.links(repository, head)
     reasons += [f"link or submodule: {path}" for path in paths if path in links]
     return reasons
 
 
-@contextlib.contextmanager
-def _clean_copies(worktree: str, commits: list):
-    folder = tempfile.mkdtemp(prefix=".merge-gate-", dir=os.path.dirname(worktree))
+def _clean_copies(repository: str, commits: list) -> list:
+    folder = tempfile.mkdtemp(dir=os.path.dirname(repository))
     copies = []
-    try:
-        for index, commit in enumerate(commits):
-            path = os.path.join(folder, str(index), os.path.basename(worktree))
-            merge_git.git(worktree, *FULL_CHECKOUT, "worktree", "add", "-q", "--detach", path, commit)
-            copies.append(path)
-        yield copies
-    finally:
-        try:
-            for path in copies:
-                merge_git.git(worktree, "worktree", "remove", "--force", path)
-        finally:
-            shutil.rmtree(folder, ignore_errors=True)
+    for index, commit in enumerate(commits):
+        path = os.path.join(folder, str(index), os.path.basename(repository))
+        merge_git.git(repository, "worktree", "add", "-q", "--detach", path, commit)
+        copies.append(path)
+    return copies
 
 
 def _paths_on_disk(root: bytes) -> set:
@@ -168,12 +199,12 @@ def _require_complete(copy: str, commit: str, entries: list) -> None:
         raise GateError(f"the copy of {commit} is not complete: {os.fsdecode(min(differing))}")
 
 
-def _command_env(copy: str, worktree: str) -> dict:
-    env = {key: value for key, value in os.environ.items() if key in PASSED_VARIABLES or key.startswith("LC_")}
-    search = os.environ.get("PATH", os.defpath).split(os.pathsep)
-    env["PATH"] = os.pathsep.join(entry for entry in search if not _within(os.path.join(copy, entry), worktree))
-    env["PWD"] = copy
-    return env
+def _is_passed(name: str) -> bool:
+    return name in PASSED_VARIABLES or name.startswith("LC_")
+
+
+def _command_env(copy: str) -> dict:
+    return {**{name: value for name, value in os.environ.items() if name == "PATH" or _is_passed(name)}, "PWD": copy}
 
 
 def _end_group(process: subprocess.Popen) -> None:
@@ -182,11 +213,11 @@ def _end_group(process: subprocess.Popen) -> None:
     process.wait()
 
 
-def _run_command(command: list, copy: str, worktree: str) -> tuple:
-    env = _command_env(copy, worktree)
+def _run_command(command: list, copy: str) -> tuple:
     with tempfile.TemporaryFile() as output:
-        process = subprocess.Popen(["nice", "-n", "19", *command], cwd=copy, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(["nice", "-n", "19", *command], cwd=copy, env=_command_env(copy),
+                                   stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                                   start_new_session=True)
         try:
             code = process.wait(TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
@@ -213,15 +244,15 @@ def _compare_reasons(command: list, base: tuple, head: tuple) -> list:
     return reasons + [f"new line from compare: {line}" for line in new_lines]
 
 
-def command_reasons(worktree: str, rule: merge_config.Rule, tip: str, head: str) -> list:
+def command_reasons(repository: str, rule: merge_config.Rule, tip: str, head: str) -> list:
     compared = [rule.compare, rule.compare] if rule.compare else []
     commands = [*rule.checks, *compared]
     commits = [head] * len(rule.checks) + ([head, tip] if compared else [])
-    trees = {commit: merge_git.tree(worktree, commit) for commit in set(commits)}
-    with _clean_copies(worktree, commits) as copies:
-        with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-            list(pool.map(_require_complete, copies, commits, [trees[commit] for commit in commits]))
-            runs = list(pool.map(_run_command, commands, copies, [worktree] * len(commands)))
+    trees = {commit: merge_git.tree(repository, commit) for commit in set(commits)}
+    copies = _clean_copies(repository, commits)
+    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+        list(pool.map(_require_complete, copies, commits, [trees[commit] for commit in commits]))
+        runs = list(pool.map(_run_command, commands, copies))
     checked = len(rule.checks)
     reasons = [_check_reason(check, *run) for check, run in zip(rule.checks, runs) if run[0]]
     if compared:
@@ -238,26 +269,31 @@ def _result(verdict: str, repo, head, reasons: list) -> dict:
 def decide(args) -> dict:
     if not PR_NUMBER.fullmatch(args.pr):
         raise GateError(f"--pr takes a number only, got {args.pr!r}")
-    top = merge_git.line(args.worktree, "rev-parse", "--show-toplevel")
+    top = _enter(args.worktree)
     _refuse_own_config(args.config, top)
+    _refuse_worktree_variables(top)
     repo = merge_git.repo_name(top)
     head = merge_git.line(top, "rev-parse", "HEAD")
     rule = merge_config.load(args.config, repo)
     if rule is None:
         return _result("refused", repo, head, [f"autonomy does not let the agent merge in {repo}"])
-    record = _read_record(top, args.record)
-    branch = merge_git.default_branch(top)
-    tip = merge_git.fetch(top, branch)
-    reasons = pr_reasons(view(top, args.pr), branch, head)
-    if merge_git.line(top, "merge-base", tip, head) != tip:
-        reasons.append(f"the branch is not rebased on {branch}")
-    else:
-        reasons += _change_reasons(top, rule, record, tip, head)
-    if not reasons:
-        reasons = command_reasons(top, rule, tip, head)
-        if merge_git.fetch(top, branch) != tip:
-            reasons.append(f"{branch} moved while the checks ran")
-        reasons += pr_reasons(view(top, args.pr), branch, head)
+    origin = merge_git.origin(top)
+    with _gate_folder(top) as folder:
+        repository = os.path.join(folder, os.path.basename(top))
+        merge_git.borrow(top, repository)
+        record = _read_record(repository, args.record)
+        branch = merge_git.default_branch(repository, origin)
+        tip = merge_git.fetch(repository, origin, branch)
+        reasons = pr_reasons(view(top, args.pr), branch, head)
+        if merge_git.line(repository, "merge-base", tip, head) != tip:
+            reasons.append(f"the branch is not rebased on {branch}")
+        else:
+            reasons += _change_reasons(repository, rule, record, tip, head)
+        if not reasons:
+            reasons = command_reasons(repository, rule, tip, head)
+            if merge_git.fetch(repository, origin, branch) != tip:
+                reasons.append(f"{branch} moved while the checks ran")
+            reasons += pr_reasons(view(top, args.pr), branch, head)
     return _result("refused" if reasons else "pass", repo, head, reasons)
 
 

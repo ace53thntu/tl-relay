@@ -5,7 +5,7 @@ import subprocess
 
 DIFF_FLAGS = ("--no-renames", "--ignore-submodules=none")
 LINK_MODES = (b"120000", b"160000")
-NO_HOOKS = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false")
+NETWORK_COMMANDS = ("ls-remote", "fetch")
 
 
 class GitError(Exception):
@@ -17,8 +17,13 @@ def clean_env() -> dict:
 
 
 def git(worktree: str, *args: str) -> bytes:
-    command = ["git", "--no-replace-objects", *NO_HOOKS, "-C", worktree, *args]
-    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, env=clean_env())
+    env = clean_env()
+    command = ["git", "-C", worktree]
+    if args[0] in NETWORK_COMMANDS:
+        command.append("--git-dir=.")
+    else:
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    done = subprocess.run([*command, *args], stdin=subprocess.DEVNULL, capture_output=True, env=env)
     if done.returncode:
         raise GitError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
     return done.stdout
@@ -28,9 +33,31 @@ def line(worktree: str, *args: str) -> str:
     return os.fsdecode(git(worktree, *args)).rstrip("\n")
 
 
+def borrow(worktree: str, repository: str) -> None:
+    object_format = line(worktree, "rev-parse", "--show-object-format")
+    objects = line(worktree, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    git(os.path.dirname(repository), "init", "-q", "--bare", "--template=",
+        f"--object-format={object_format}", repository)
+    with open(os.path.join(repository, "objects", "info", "alternates"), "wb") as file:
+        file.write(os.fsencode(objects) + b"\n")
+
+
+def _configured_url(worktree: str) -> str:
+    listing = git(worktree, "config", "--local", "--no-includes", "-z", "--list")
+    entries = [entry.partition(b"\n") for entry in listing.split(b"\0")]
+    urls = [value for key, _, value in entries if key == b"remote.origin.url"]
+    if len(urls) != 1 or not urls[0]:
+        raise GitError("origin needs exactly one URL")
+    return os.fsdecode(urls[0])
+
+
+def origin(top: str) -> str:
+    url = _configured_url(top)
+    return url if ":" in url.split("/")[0] else os.path.join(top, url)
+
+
 def slug(worktree: str) -> str:
-    url = line(worktree, "remote", "get-url", "origin")
-    segments = [segment for segment in re.split(r"[/:]", url) if segment]
+    segments = [segment for segment in re.split(r"[/:]", _configured_url(worktree)) if segment]
     if len(segments) < 2:
         raise GitError("origin names no owner and repository")
     owner, name = segments[-2:]
@@ -41,18 +68,18 @@ def repo_name(worktree: str) -> str:
     return slug(worktree).split("/")[1]
 
 
-def default_branch(worktree: str) -> str:
-    listing = line(worktree, "ls-remote", "--symref", "origin", "HEAD")
+def default_branch(repository: str, url: str) -> str:
+    listing = line(repository, "ls-remote", "--symref", "--", url, "HEAD")
     found = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", listing, re.MULTILINE)
     if not found:
         raise GitError("origin names no default branch")
     return found.group(1)
 
 
-def fetch(worktree: str, branch: str) -> str:
+def fetch(repository: str, url: str, branch: str) -> str:
     ref = f"refs/remotes/origin/{branch}"
-    git(worktree, "fetch", "-q", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}")
-    return line(worktree, "rev-parse", "--verify", ref)
+    git(repository, "fetch", "-q", "--no-tags", "--no-auto-maintenance", "--", url, f"+refs/heads/{branch}:{ref}")
+    return line(repository, "rev-parse", "--verify", ref)
 
 
 def changed_paths(worktree: str, base: str, head: str) -> list:
