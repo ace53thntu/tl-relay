@@ -446,7 +446,7 @@ class GoalModeTest(unittest.TestCase):
     def test_run_plan_publishes_in_goal_mode_and_merges_through_the_gate_only(self):
         skill = self.read("run-plan/SKILL.md")
         self.assertIn("Convention puts each one to the operator first. In [goal mode]", skill)
-        self.assertIn("In goal mode, the approved goal card names it instead.", skill)
+        self.assertIn("In goal mode, the approved goal card names it instead, or the signed page of the ordered row.", skill)
         final = self.read("run-plan/references/final-review.md")
         self.assertIn("Push and open a PR only on the operator's word. In goal mode, follow", final)
         self.assertIn("The header note `Caller publishes` outranks both", final)
