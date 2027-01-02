@@ -110,7 +110,7 @@ In goal mode, the agent asks the operator only when one of these holds:
 3. It reverses an earlier answer of the operator or a fact on a signed page.
 4. No option is clearly better.
 
-The stops of `run-plan` still apply. So does each approval for a publish or a tracker write. The agent makes every other decision itself and lists it under "Decided for veto" in the pull request body, with the rejected option. A veto there becomes a fix. This setting outranks a lesson that asks the operator at a gate it removes.
+The stops of `run-plan` still apply. So does every gate of `tl-design`, the Temporal review question and the closing retro question of `tl-implement`, and each approval for a publish command or a ticket comment. The agent makes every other decision itself and lists it under "Decided for veto" in the pull request body, with the rejected option. A veto there becomes a fix. This setting outranks a lesson that asks the operator at a gate it removes.
 
 ### Merge gate
 
@@ -122,13 +122,19 @@ Write the configuration to this contract:
 - Each command runs in its own clean copy of the commit. It sees the committed files, `HEAD` and `origin/<default branch>`. It sees no installed package, no tag and no `origin` remote.
 - Each command gets `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TMPDIR`, `LANG` and `LC_*`. Set any other variable through `env`. Each may run 900 seconds.
 - `compare` exits 0 or 1 when it ran, and 2 or more when it could not run. A tool that crashes with exit 1 on both copies passes.
-- Patterns also match in lower case. A changed symbolic link or submodule always waits for the operator.
+- The gate reads this one file. Put the whole block in it, because nothing of it comes from `~/.tl-relay/config.yaml`.
+- A pattern names files. Write `scripts/**` for a folder, because `scripts` protects nothing below it. Patterns also match in lower case.
+- When you commit this file, list `.tl-relay/**` under `protected`.
+- A changed symbolic link or submodule always waits for the operator.
 
 Know these limits before you name a repository:
 
 - The rule reads the name of the repository, not its owner.
 - A pull request without any GitHub check passes, also when CI has not started yet.
 - A repository with submodules, or with attributes that change a file at checkout, such as Git LFS or line endings, always gets an error.
+- A worktree inside another repository, such as one below its main checkout, always gets an error.
+- A failed or cancelled check run still counts after a newer run of the same check passed.
+- A gate that is killed leaves its processes and a `.merge-gate-*` folder beside the worktree.
 - A check can use the stored login of `gh`, and it can write to the home folder.
 - The default branch can move between the last read and the merge.
 - A committed workspace config counts like your own, so read the config of a repository you clone.
