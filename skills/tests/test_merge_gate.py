@@ -572,5 +572,169 @@ class CopyIsolationTest(MergeGateCase):
         self.assert_ends(pidfile)
 
 
+class CommandResultTest(MergeGateCase):
+    def open_change(self, files=None):
+        self.repo.commit(files or {"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+
+    def test_a_failure_line_repeated_on_the_branch_is_new(self):
+        self.open_change({"lint.txt": "old failure\nold failure\n"})
+        self.repo.write_config(compare=["sh", "-c", "cat lint.txt; exit 1"])
+        self.refused("new line from compare: old failure")
+
+    def test_a_compare_that_fails_on_the_branch_only_is_refused(self):
+        self.open_change()
+        self.repo.write_config(compare=["sh", "-c", "echo finding; if grep -q 2 src/app.py; then exit 1; fi"])
+        self.refused("compare fails on the branch only")
+
+    def test_a_command_does_not_repair_the_failure_of_another(self):
+        self.open_change({"src/broken": "1\n"})
+        self.repo.write_config(checks=[["rm", "src/broken"], ["sh", "-c", "sleep 1; test ! -e src/broken"]])
+        self.refused("check failed (1)")
+
+
+class CommandEnvironmentTest(MergeGateCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+
+    def test_pwd_names_the_copy(self):
+        (self.repo.path / "only_here").write_text("1\n")
+        self.repo.env["PWD"] = str(self.repo.path)
+        probe = "import os; open(os.path.join(os.environ['PWD'], 'only_here'))"
+        self.repo.write_config(checks=[[sys.executable, "-c", probe]])
+        self.refused("check failed (1)")
+
+    def test_a_variable_does_not_lead_into_the_worktree(self):
+        (self.repo.path / "only_here.py").write_text("")
+        self.repo.env["PYTHONPATH"] = str(self.repo.path)
+        self.repo.write_config(checks=[[sys.executable, "-c", "import only_here"]])
+        self.refused("check failed (1)")
+
+    def test_a_path_entry_in_the_worktree_is_left_out(self):
+        tool = self.repo.path / "bin" / "only-here"
+        tool.parent.mkdir()
+        tool.write_text("#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+        link = self.repo.temp / "linked-bin"
+        os.symlink(tool.parent, link)
+        search = self.repo.env["PATH"]
+        self.repo.write_config(checks=[["only-here"]])
+        for entry in (tool.parent, link):
+            with self.subTest(entry=entry.name):
+                self.repo.env["PATH"] = f"{entry}{os.pathsep}{search}"
+                self.refused("check failed (127)")
+
+    def test_the_commands_get_none_of_the_token_variables(self):
+        names = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+        self.repo.env.update({name: "fake" for name in names})
+        probe = f"import os, sys; sys.exit(any(name in os.environ for name in {names!r}))"
+        self.repo.write_config(checks=[[sys.executable, "-c", probe]])
+        self.assertEqual(self.repo.gate()[0], 0)
+
+
+class CompleteCopyTest(MergeGateCase):
+    def put_on_main(self, add):
+        self.repo.git("switch", "-q", "main")
+        add()
+        self.repo.git("commit", "-q", "-m", "change")
+        self.repo.git("push", "-q", "origin", "main")
+        self.repo.git("switch", "-q", "topic")
+        self.repo.git("rebase", "-q", "main")
+        return self.repo.git("rev-parse", "main")
+
+    def add_entry(self, mode, object_id, path):
+        self.repo.git("update-index", "--add", "--cacheinfo", f"{mode},{object_id},{path}")
+
+    def assert_incomplete(self, path):
+        code, result = self.repo.gate()
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+        self.assertRegex(result["reasons"][0], f"^the copy of [0-9a-f]+ is not complete: {path}$")
+
+    def test_a_submodule_leaves_the_copy_incomplete(self):
+        def add():
+            self.add_entry("160000", self.repo.base, "dep")
+            (self.repo.path / "dep").mkdir()
+
+        main = self.put_on_main(add)
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr(base=main)
+        self.assert_incomplete("dep")
+
+    def test_two_names_that_differ_in_letter_case_need_both_files(self):
+        if not (self.repo.path / "SRC").exists():
+            self.skipTest("the disk tells letter case apart")
+        for name, source in (("Case.txt", "src/app.py"), ("case.txt", "lint.txt")):
+            self.add_entry("100644", self.repo.git("rev-parse", f"HEAD:{source}"), name)
+        self.repo.git("commit", "-q", "-m", "change")
+        self.repo.open_pr()
+        self.assert_incomplete("[Cc]ase.txt")
+
+    def test_a_local_filter_leaves_the_copy_incomplete(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        (self.repo.path / ".git/info").mkdir(exist_ok=True)
+        (self.repo.path / ".git/info/attributes").write_text("src/app.py filter=local\n")
+        self.repo.git("config", "filter.local.smudge", "sed s/print/PRINT/")
+        self.assert_incomplete("src/app.py")
+
+    def test_unusual_entries_are_still_a_complete_copy(self):
+        def add():
+            for name in ("run.sh", "empty", "with space", "new\nline", "gr\u00fcn"):
+                (self.repo.path / name).write_text("" if name == "empty" else "1\n")
+            (self.repo.path / "run.sh").chmod(0o755)
+            os.symlink("notes/a.md", self.repo.path / "file-link")
+            os.symlink("notes", self.repo.path / "folder-link")
+            os.symlink("missing", self.repo.path / "broken-link")
+            self.repo.git("add", "-A")
+
+        main = self.put_on_main(add)
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr(base=main)
+        self.repo.write_config(compare=["true"])
+        code, result = self.repo.gate()
+        self.assertEqual(code, 0, result)
+
+    def test_a_sha256_repository_gets_a_complete_copy(self):
+        path = self.repo.temp / "long" / "shop"
+        path.mkdir(parents=True)
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(path), "-c", "user.name=T", "-c", "user.email=t@example.com",
+                                   "-c", "commit.gpgsign=false", *args], check=True, capture_output=True,
+                                  text=True, env=self.repo.env).stdout.strip()
+
+        git("init", "-q", "--object-format=sha256")
+        (path / "a.txt").write_text("1\n")
+        git("add", "a.txt")
+        git("commit", "-q", "-m", "change")
+        head = git("rev-parse", "HEAD")
+        self.assertEqual(len(head), 64)
+        rule = merge_config.Rule([["test", "-f", "a.txt"]], [], [], [])
+        self.assertEqual(merge_gate.command_reasons(str(path), rule, head, head), [])
+
+
+class GitHookTest(MergeGateCase):
+    def test_no_git_call_of_the_gate_runs_a_hook_of_the_branch(self):
+        for name, key, value in (("reference-transaction", "core.hooksPath", ".hooks"),
+                                 ("fsmonitor", "core.fsmonitor", ".hooks/fsmonitor")):
+            with self.subTest(name):
+                self.repo.git("switch", "-q", "-C", "topic", "main")
+                hooked = self.repo.temp / f"ran-{name}"
+                hook = self.repo.path / ".hooks" / name
+                hook.parent.mkdir(exist_ok=True)
+                hook.write_text(f"#!/bin/sh\ntouch '{hooked}'\n")
+                hook.chmod(0o755)
+                self.repo.commit({})
+                self.repo.open_pr()
+                self.repo.git("update-ref", "-d", "refs/remotes/origin/main")
+                self.repo.git("config", key, value)
+                code, result = self.repo.gate()
+                self.repo.git("config", "--unset", key)
+                self.assertEqual(code, 0, result)
+                self.assertFalse(hooked.exists(), "the gate ran a hook of the branch")
+
+
 if __name__ == "__main__":
     unittest.main()
