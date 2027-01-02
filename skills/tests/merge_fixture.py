@@ -33,6 +33,8 @@ elif sys.argv[1:3] == ["pr", "merge"]:
         data["pr"]["state"] = "MERGED"
         data["pr"].update(data.get("merged_as", {}))
     state.write_text(json.dumps(data))
+    if data.get("merge_reply_lost"):
+        sys.exit("reply lost")
 else:
     sys.exit("unexpected gh call: %s" % sys.argv[1:])
 """

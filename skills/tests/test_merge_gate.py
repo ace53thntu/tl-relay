@@ -1064,8 +1064,23 @@ class MergeCommandTest(MergeGateCase):
 
     def test_a_failed_merge_is_an_error(self):
         self.set_state(merge_fails=True)
-        self.assertIn("merge refused", self.sent_error())
+        self.assertRegex(self.sent_error(), "merge refused.*OPEN after the merge")
+        self.assertEqual(self.repo.disable_args(), self.disable_call())
+
+    def test_a_lost_reply_of_a_checked_merge_is_merged(self):
+        self.set_state(merge_reply_lost=True)
+        code, result = self.repo.gate("merge")
+        self.assertEqual((code, result.get("verdict")), (0, "merged"), result)
         self.assertIsNone(self.repo.disable_args())
+
+    def test_a_lost_reply_of_another_merge_is_an_error(self):
+        self.set_state(merge_reply_lost=True, merged_as={"headRefOid": "0" * 40})
+        self.assertRegex(self.sent_error(), "reply lost.*not the checked commit")
+        self.assertIsNone(self.repo.disable_args())
+
+    def test_the_reason_keeps_every_cause_in_order(self):
+        self.set_state(merge_fails=True, disable_fails=True)
+        self.assertRegex(self.sent_error(), "merge refused.*OPEN after the merge.*disable refused")
 
     def test_a_merge_of_another_commit_or_base_is_not_merged(self):
         for changes in ({"headRefOid": "0" * 40}, {"baseRefName": "release/1"}):
