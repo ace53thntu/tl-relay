@@ -1047,19 +1047,50 @@ class MergeCommandTest(MergeGateCase):
         self.repo.write_config(checks=[["false"]])
         self.refused("check failed (1)", command="merge")
 
-    def test_a_failed_merge_is_an_error(self):
-        data = self.repo.state.read_text()
-        self.repo.state.write_text(data[:-1] + ', "merge_fails": true}')
-        code, result = self.repo.gate("merge")
-        self.assertEqual((code, result.get("verdict")), (2, "error"))
-        self.assertIn("merge refused", result["reasons"][0])
+    def set_state(self, **flags):
+        data = json.loads(self.repo.state.read_text())
+        self.repo.state.write_text(json.dumps({**data, **flags}))
 
-    def test_a_pull_request_still_open_after_the_merge_is_an_error(self):
-        data = self.repo.state.read_text()
-        self.repo.state.write_text(data[:-1] + ', "merge_queues": true}')
+    def sent_error(self):
         code, result = self.repo.gate("merge")
-        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
-        self.assertIn("OPEN after the merge", result["reasons"][0])
+        self.assertEqual((code, result.get("verdict"), result.get("repo"), result.get("head")),
+                         (2, "error", "shop", self.head), result)
+        reason = result["reasons"][0]
+        self.assertTrue(reason.startswith("the merge was sent, and it may still happen: "), reason)
+        return reason
+
+    def disable_call(self):
+        return ["7", "--repo", self.repo.slug, "--disable-auto"]
+
+    def test_a_failed_merge_is_an_error(self):
+        self.set_state(merge_fails=True)
+        self.assertIn("merge refused", self.sent_error())
+        self.assertIsNone(self.repo.disable_args())
+
+    def test_a_merge_of_another_commit_or_base_is_not_merged(self):
+        for changes in ({"headRefOid": "0" * 40}, {"baseRefName": "release/1"}):
+            with self.subTest(changes):
+                self.repo.open_pr()
+                self.set_state(merged_as=changes)
+                self.sent_error()
+                self.assertIsNone(self.repo.disable_args())
+
+    def test_a_queued_merge_switches_auto_merge_off(self):
+        self.set_state(merge_queues=True)
+        self.assertIn("OPEN after the merge", self.sent_error())
+        self.assertEqual(self.repo.disable_args(), self.disable_call())
+        self.assertIn("--squash", self.repo.merge_args())
+
+    def test_a_failed_read_after_the_merge_switches_auto_merge_off(self):
+        self.set_state(view_fails_after_merge=True)
+        self.assertIn("view refused", self.sent_error())
+        self.assertEqual(self.repo.disable_args(), self.disable_call())
+
+    def test_a_failed_switch_off_keeps_both_causes(self):
+        self.set_state(merge_queues=True, disable_fails=True)
+        reason = self.sent_error()
+        self.assertIn("OPEN after the merge", reason)
+        self.assertIn("disable refused", reason)
 
     def test_merge_goes_to_the_checked_repository(self):
         self.repo.write_config(checks=[["git", "-C", str(self.repo.path), "remote", "set-url", "origin",

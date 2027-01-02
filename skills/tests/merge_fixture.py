@@ -16,7 +16,14 @@ if "GH_REPO" in os.environ or "GH_HOST" in os.environ:
 if "--repo" not in sys.argv or sys.argv[sys.argv.index("--repo") + 1] != SLUG:
     sys.exit("gh was not pointed at origin")
 if sys.argv[1:3] == ["pr", "view"]:
+    if data.get("view_fails_after_merge") and "merge_args" in data:
+        sys.exit("view refused")
     print(json.dumps(data["pr"]))
+elif sys.argv[1:3] == ["pr", "merge"] and "--disable-auto" in sys.argv:
+    data["disable_args"] = sys.argv[3:]
+    state.write_text(json.dumps(data))
+    if data.get("disable_fails"):
+        sys.exit("disable refused")
 elif sys.argv[1:3] == ["pr", "merge"]:
     data["merge_args"] = sys.argv[3:]
     if data.get("merge_fails"):
@@ -24,6 +31,7 @@ elif sys.argv[1:3] == ["pr", "merge"]:
         sys.exit("merge refused")
     if not data.get("merge_queues"):
         data["pr"]["state"] = "MERGED"
+        data["pr"].update(data.get("merged_as", {}))
     state.write_text(json.dumps(data))
 else:
     sys.exit("unexpected gh call: %s" % sys.argv[1:])
@@ -102,3 +110,6 @@ class MergeRepo:
 
     def merge_args(self):
         return json.loads(self.state.read_text()).get("merge_args")
+
+    def disable_args(self):
+        return json.loads(self.state.read_text()).get("disable_args")
