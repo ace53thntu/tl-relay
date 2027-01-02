@@ -322,7 +322,7 @@ Publish the page as an Artifact only when the person asks. First check it in a b
 
 When the invoking skill states that the caller gates the plan itself, skip the review message and the REQUIRED line below. Instead, return the saved plan path to the caller. The caller decides when `run-plan` starts. You save and self-review a plan the caller revises. You also render the page and name its path. Render it again on every revision pass.
 
-In [goal mode](../using-tl-relay/config.md#autonomy), skip the review message too. Say in one line where the plan is, then invoke `run-plan`, whose own plan gate reads it. A goal that nobody approved yet is no goal mode.
+Without such a caller, in [goal mode](../using-tl-relay/config.md#autonomy), skip the review message too. Say in one line where the plan is, then invoke `run-plan`, whose own plan gate reads it. A goal that nobody approved yet is no goal mode.
 
 Otherwise, hand off after saving and self-review: post the link to your human partner with this message: "Ready for your review: `<saved path>` (page: `<html path>`). Does the plan capture what you want?" Implementation waits until they approve it.
 
