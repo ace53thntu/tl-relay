@@ -245,7 +245,7 @@ class RubyReaderTest(unittest.TestCase):
         gates = CONFIG.replace("approve: goal", "approve: gates")
         block = ":\n  approve: goal\n  merge: {shop: {checks: [[x]]}}\n"
         for name, text, named in (("binary", gates + "!!binary YXV0b25vbXk=" + block, "tag"),
-                                  ("tagged string", gates + "!!str autonomy" + block, "tag"),
+                                  ("tagged string", gates + "!!str autonomy" + block, "repeated key"),
                                   ("alias", "k: &k autonomy\n" + gates + "*k " + block, "repeated key"),
                                   ("alias of a tag", "k: &k !!binary YXV0b25vbXk=\n" + gates + "*k " + block, "tag")):
             with self.subTest(name):
