@@ -414,5 +414,51 @@ class PlanHandoffTest(unittest.TestCase):
                       "- The head matches each ledger line after skipping its leading"
                       " `#`, `-`, `*` or `>` marks and spaces.\n- `## Test evidence`", head)
 
+class GoalModeTest(unittest.TestCase):
+    def read(self, name):
+        return (ROOT / "skills" / name).read_text()
+
+    def test_config_keeps_every_gate_by_default_and_names_the_ask_conditions(self):
+        text = self.read("using-tl-relay/config.md")
+        self.assertIn("Without the block, every gate of every skill stays.", text)
+        self.assertIn("| `approve` | `gates` |", text)
+        self.assertIn("the operator approved the goal of this work", text)
+        for condition in ("1. The choice changes what another team builds or sees.",
+                          "2. It changes a release date or a man-day figure.",
+                          "3. It reverses an earlier answer of the operator or a fact on a signed page.",
+                          "4. No option is clearly better."):
+            self.assertIn(condition, text)
+        self.assertIn("This setting outranks a lesson that asks the operator at a gate it removes.", text)
+
+    def test_brainstorm_asks_for_one_goal_card(self):
+        text = self.read("brainstorm/SKILL.md")
+        self.assertIn("With `autonomy.approve: goal` in the workspace config, steps 1 and 3 become one approval, of a goal card.", text)
+        self.assertIn("Before it, nothing starts.", text)
+
+    def test_write_plan_skips_the_review_message_in_goal_mode_only(self):
+        text = self.read("write-plan/SKILL.md")
+        goal = text.index("[goal mode](../using-tl-relay/config.md#autonomy), skip the review message too.")
+        self.assertLess(text.index("the caller gates the plan itself"), goal)
+        self.assertLess(goal, text.index("Otherwise, hand off after saving and self-review"))
+        self.assertIn("A goal that nobody approved yet is no goal mode.", text)
+
+    def test_run_plan_publishes_in_goal_mode_and_merges_through_the_gate_only(self):
+        skill = self.read("run-plan/SKILL.md")
+        self.assertIn("Convention puts each one to the operator first. In [goal mode]", skill)
+        self.assertIn("In goal mode, the approved goal card names it instead.", skill)
+        final = self.read("run-plan/references/final-review.md")
+        self.assertIn("Push and open a PR only on the operator's word. In goal mode, follow", final)
+        self.assertIn("The header note `Caller publishes` outranks both", final)
+        self.assertIn("python3 -E <abs>/scripts/merge_gate.py merge", final)
+        self.assertIn("Never merge in another way, and never change the config, the record or a check to get a pass.", final)
+
+    def test_tl_implement_publishes_a_ready_head_and_still_asks_for_the_comment(self):
+        text = self.read("tl-implement/SKILL.md")
+        self.assertIn("`Keep workspace` and `Caller publishes`.", text)
+        self.assertIn("a `READY` head counts as approved", text)
+        self.assertIn("The ticket comment needs its own approval of the shown output, in goal mode too.", text)
+        self.assertIn("Publish runs only on an approved `READY` head.", text)
+
+
 if __name__ == "__main__":
     unittest.main()
