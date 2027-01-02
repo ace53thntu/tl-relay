@@ -5,6 +5,7 @@ import subprocess
 
 DIFF_FLAGS = ("--no-renames", "--ignore-submodules=none")
 LINK_MODES = (b"120000", b"160000")
+NO_HOOKS = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false")
 
 
 class GitError(Exception):
@@ -16,7 +17,7 @@ def clean_env() -> dict:
 
 
 def git(worktree: str, *args: str) -> bytes:
-    command = ["git", "--no-replace-objects", "-C", worktree, *args]
+    command = ["git", "--no-replace-objects", *NO_HOOKS, "-C", worktree, *args]
     done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, env=clean_env())
     if done.returncode:
         raise GitError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
@@ -59,9 +60,18 @@ def changed_paths(worktree: str, base: str, head: str) -> list:
     return [os.fsdecode(path) for path in listing.split(b"\0") if path]
 
 
+def tree(worktree: str, commit: str) -> list:
+    listing = git(worktree, "ls-tree", "-r", "-z", "--full-tree", commit)
+    entries = []
+    for entry in filter(None, listing.split(b"\0")):
+        meta, _, path = entry.partition(b"\t")
+        mode, _, object_id = meta.split()
+        entries.append((mode, object_id.decode(), path))
+    return entries
+
+
 def links(worktree: str, commit: str) -> set:
-    entries = git(worktree, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0")
-    return {os.fsdecode(entry.partition(b"\t")[2]) for entry in entries if entry.startswith(LINK_MODES)}
+    return {os.fsdecode(path) for mode, _, path in tree(worktree, commit) if mode in LINK_MODES}
 
 
 def change(worktree: str, base: str, head: str) -> bytes:

@@ -1,7 +1,9 @@
 from __future__ import annotations
 import argparse
+import collections
 import concurrent.futures
 import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -25,8 +27,8 @@ OPINIONS = ("APPROVED", "CHANGES_REQUESTED")
 DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
-TOKEN_VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
-COPY_SETTINGS = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.sparseCheckout=false")
+PASSED_VARIABLES = ("HOME", "USER", "LOGNAME", "SHELL", "TERM", "TMPDIR", "LANG")
+FULL_CHECKOUT = ("-c", "core.sparseCheckout=false")
 TIMEOUT_SECONDS = 900
 TIMEOUT_CODE = 124
 WORKERS = 4
@@ -72,11 +74,16 @@ def pr_reasons(pr: dict, branch: str, head: str) -> list:
     return reasons
 
 
+def _within(path: str, top: str) -> bool:
+    real = pathlib.Path(os.path.realpath(path))
+    return any(place.exists() and os.path.samefile(place, top) for place in (real, *real.parents))
+
+
 def _refuse_own_config(config: str, top: str) -> None:
     path = os.path.join(os.getcwd(), config)
     if path != os.path.realpath(path):
         raise GateError("the config path must hold no symbolic link and no ..")
-    if any(os.path.samefile(parent, top) for parent in pathlib.Path(path).parents):
+    if _within(path, top):
         raise GateError("the config lies inside the worktree under test")
 
 
@@ -112,21 +119,61 @@ def _change_reasons(worktree: str, rule: merge_config.Rule, record: dict, tip: s
 
 
 @contextlib.contextmanager
-def _clean_copies(worktree: str, commits: dict):
+def _clean_copies(worktree: str, commits: list):
     folder = tempfile.mkdtemp(prefix=".merge-gate-", dir=os.path.dirname(worktree))
-    copies = {}
+    copies = []
     try:
-        for side, commit in commits.items():
-            path = os.path.join(folder, side, os.path.basename(worktree))
-            merge_git.git(worktree, *COPY_SETTINGS, "worktree", "add", "-q", "--detach", path, commit)
-            copies[side] = path
-        yield folder, copies
+        for index, commit in enumerate(commits):
+            path = os.path.join(folder, str(index), os.path.basename(worktree))
+            merge_git.git(worktree, *FULL_CHECKOUT, "worktree", "add", "-q", "--detach", path, commit)
+            copies.append(path)
+        yield copies
     finally:
         try:
-            for path in copies.values():
+            for path in copies:
                 merge_git.git(worktree, "worktree", "remove", "--force", path)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+
+def _paths_on_disk(root: bytes) -> set:
+    found = set()
+    for folder, folders, names in os.walk(root):
+        links = [name for name in folders if os.path.islink(os.path.join(folder, name))]
+        found.update(os.path.relpath(os.path.join(folder, name), root) for name in names + links)
+    return found - {b".git"}
+
+
+def _holds_blob(path: bytes, mode: bytes, object_id: str) -> bool:
+    is_link = os.path.islink(path)
+    if is_link != (mode == b"120000"):
+        return False
+    if is_link:
+        data = os.readlink(path)
+    else:
+        with open(path, "rb") as file:
+            data = file.read()
+    digest = hashlib.sha256 if len(object_id) == 64 else hashlib.sha1
+    return digest(b"blob %d\0" % len(data) + data).hexdigest() == object_id
+
+
+def _require_complete(copy: str, commit: str, entries: list) -> None:
+    root = os.fsencode(copy)
+    expected = {path: (mode, object_id) for mode, object_id, path in entries}
+    on_disk = _paths_on_disk(root)
+    differing = on_disk.symmetric_difference(expected)
+    differing.update(path for path in on_disk.intersection(expected)
+                     if not _holds_blob(os.path.join(root, path), *expected[path]))
+    if differing:
+        raise GateError(f"the copy of {commit} is not complete: {os.fsdecode(min(differing))}")
+
+
+def _command_env(copy: str, worktree: str) -> dict:
+    env = {key: value for key, value in os.environ.items() if key in PASSED_VARIABLES or key.startswith("LC_")}
+    search = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    env["PATH"] = os.pathsep.join(entry for entry in search if not _within(os.path.join(copy, entry), worktree))
+    env["PWD"] = copy
+    return env
 
 
 def _end_group(process: subprocess.Popen) -> None:
@@ -135,8 +182,8 @@ def _end_group(process: subprocess.Popen) -> None:
     process.wait()
 
 
-def _run_command(command: list, copy: str) -> tuple:
-    env = {key: value for key, value in merge_git.clean_env().items() if key not in TOKEN_VARIABLES}
+def _run_command(command: list, copy: str, worktree: str) -> tuple:
+    env = _command_env(copy, worktree)
     with tempfile.TemporaryFile() as output:
         process = subprocess.Popen(["nice", "-n", "19", *command], cwd=copy, env=env, stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
@@ -155,25 +202,32 @@ def _check_reason(command: list, code: int, output: str) -> str:
     return f"check failed ({code}): {' '.join(command)}: {lines[-1] if lines else ''}"
 
 
-def _compare_reasons(command: list, folder: str, base: tuple, head: tuple) -> list:
+def _compare_reasons(command: list, base: tuple, head: tuple) -> list:
     (base_code, base_output), (head_code, head_output) = base, head
     if {base_code, head_code} - {0, 1} or (head_code == 1 and not head_output.strip()):
         return [f"compare gave no result: {' '.join(command)}"]
-    known = set(base_output.replace(os.path.join(folder, "base"), "").splitlines())
-    lines = head_output.replace(os.path.join(folder, "head"), "").splitlines()
-    return [f"new line from compare: {line}" for line in dict.fromkeys(lines) if line not in known]
+    reasons = []
+    if head_code == 1 and base_code == 0:
+        reasons.append(f"compare fails on the branch only: {' '.join(command)}")
+    new_lines = collections.Counter(head_output.splitlines()) - collections.Counter(base_output.splitlines())
+    return reasons + [f"new line from compare: {line}" for line in new_lines]
 
 
 def command_reasons(worktree: str, rule: merge_config.Rule, tip: str, head: str) -> list:
-    commits = {"head": head, "base": tip} if rule.compare else {"head": head}
-    with _clean_copies(worktree, commits) as (folder, copies):
+    compared = [rule.compare, rule.compare] if rule.compare else []
+    commands = [*rule.checks, *compared]
+    commits = [head] * len(rule.checks) + ([head, tip] if compared else [])
+    trees = {commit: merge_git.tree(worktree, commit) for commit in set(commits)}
+    with _clean_copies(worktree, commits) as copies:
         with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-            checks = [pool.submit(_run_command, check, copies["head"]) for check in rule.checks]
-            compared = {side: pool.submit(_run_command, rule.compare, path)
-                        for side, path in copies.items() if rule.compare}
-        reasons = [_check_reason(check, *run.result()) for check, run in zip(rule.checks, checks) if run.result()[0]]
-        if compared:
-            reasons += _compare_reasons(rule.compare, folder, compared["base"].result(), compared["head"].result())
+            list(pool.map(_require_complete, copies, commits, [trees[commit] for commit in commits]))
+            runs = list(pool.map(_run_command, commands, copies, [worktree] * len(commands)))
+    checked = len(rule.checks)
+    reasons = [_check_reason(check, *run) for check, run in zip(rule.checks, runs) if run[0]]
+    if compared:
+        head_run, base_run = [(code, output.replace(copy, ""))
+                              for (code, output), copy in zip(runs[checked:], copies[checked:])]
+        reasons += _compare_reasons(rule.compare, base_run, head_run)
     return reasons
 
 
