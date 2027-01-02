@@ -91,10 +91,10 @@ class MergeRepo:
         self.state.write_text(json.dumps({"pr": pr}))
         return head
 
-    def gate(self, command="check"):
+    def gate(self, command="check", cwd=None):
         done = subprocess.run([sys.executable, str(SCRIPTS / "merge_gate.py"), command, "--config", str(self.config),
                                "--worktree", str(self.path), "--pr", "7", "--record", str(self.record)],
-                              capture_output=True, text=True, env=self.env)
+                              capture_output=True, text=True, env=self.env, cwd=cwd)
         try:
             return done.returncode, json.loads(done.stdout)
         except ValueError:

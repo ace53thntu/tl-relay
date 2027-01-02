@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -734,6 +735,185 @@ class GitHookTest(MergeGateCase):
                 self.repo.git("config", "--unset", key)
                 self.assertEqual(code, 0, result)
                 self.assertFalse(hooked.exists(), "the gate ran a hook of the branch")
+
+
+class BranchProgramCase(MergeGateCase):
+    def setUp(self):
+        super().setUp()
+        self.marker = self.repo.temp / "ran"
+
+    def add_program(self, name, then="exit 0"):
+        program = self.repo.path / name
+        program.parent.mkdir(exist_ok=True)
+        program.write_text(f"#!/bin/sh\necho {program.name} >> '{self.marker}'\n{then}\n")
+        program.chmod(0o755)
+
+    def programs_run(self):
+        return sorted(set(self.marker.read_text().split())) if self.marker.exists() else []
+
+    def assert_passes_alone(self, cwd=None):
+        code, result = self.repo.gate(cwd=cwd)
+        self.assertEqual(self.programs_run(), [])
+        self.assertEqual(code, 0, result)
+
+    def assert_error(self, needle, cwd=None):
+        code, result = self.repo.gate(cwd=cwd)
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+        self.assertIn(needle, result["reasons"][0])
+
+
+class SearchPathTest(BranchProgramCase):
+    def setUp(self):
+        super().setUp()
+        self.search = self.repo.env["PATH"]
+        for name in ("git", "gh", "nice"):
+            self.add_program(f"bin/{name}", f"exec '{shutil.which(name, path=self.search)}' \"$@\"")
+        self.repo.commit({})
+        self.repo.open_pr()
+
+    def test_a_tracked_tool_does_not_stand_in_for_the_real_one(self):
+        for entry in (str(self.repo.path / "bin"), "bin"):
+            with self.subTest(entry=os.path.basename(entry), absolute=os.path.isabs(entry)):
+                self.marker.unlink(missing_ok=True)
+                self.repo.env["PATH"] = f"{entry}{os.pathsep}{self.search}"
+                self.assert_passes_alone(cwd=self.repo.path)
+
+    def test_a_search_path_inside_the_worktree_only_is_an_error(self):
+        self.repo.env["PATH"] = str(self.repo.path / "bin")
+        self.assert_error("PATH", cwd=self.repo.path)
+        self.assertEqual(self.programs_run(), [])
+
+    def test_an_unreadable_entry_does_not_stop_the_gate(self):
+        if os.geteuid() == 0:
+            self.skipTest("root reads every folder")
+        locked = self.repo.temp / "locked"
+        locked.mkdir(0o000)
+        self.addCleanup(locked.chmod, 0o700)
+        self.repo.env["PATH"] = f"{locked / 'bin'}{os.pathsep}{self.search}"
+        self.assert_passes_alone()
+
+    def test_gh_runs_outside_the_worktree(self):
+        fake = self.repo.temp / "bin" / "fake_gh.py"
+        folders = self.repo.temp / "folders"
+        fake.write_text(f"import os\nprint(os.getcwd(), file=open({str(folders)!r}, 'a'))\n" + fake.read_text())
+        self.assert_passes_alone(cwd=self.repo.path)
+        for folder in folders.read_text().splitlines():
+            self.assertNotIn(self.repo.path, [pathlib.Path(folder), *pathlib.Path(folder).parents])
+
+
+class VariableTest(BranchProgramCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+
+    def test_a_variable_that_names_a_folder_of_the_worktree_is_an_error(self):
+        folder = self.repo.path / "private"
+        folder.mkdir()
+        link = self.repo.temp / "link"
+        os.symlink(folder, link)
+        for name in ("HOME", "TMPDIR"):
+            before = self.repo.env.get(name)
+            for value in (str(folder), str(link), "private"):
+                with self.subTest(name=name, value=os.path.basename(value), absolute=os.path.isabs(value)):
+                    self.repo.env[name] = value
+                    self.assert_error(name)
+            self.repo.env.pop(name)
+            if before is not None:
+                self.repo.env[name] = before
+
+    def test_a_value_that_is_no_path_passes(self):
+        self.repo.env.update(USER="src", LOGNAME="src", LANG="C", LC_ALL="", TERM="dumb")
+        self.assert_passes_alone()
+
+
+class RepositoryConfigTest(BranchProgramCase):
+    def has_config_hooks(self):
+        probe = self.repo.temp / "probe"
+        self.repo.git("-c", "hook.probe.event=reference-transaction", "-c", f"hook.probe.command=touch '{probe}'",
+                      "update-ref", "refs/heads/probe", "HEAD")
+        return probe.exists()
+
+    def test_a_hook_from_the_configuration_does_not_run(self):
+        if not self.has_config_hooks():
+            self.skipTest("this git reads no hook from its configuration")
+        self.add_program("tools/hook")
+        self.repo.commit({})
+        self.repo.open_pr()
+        self.repo.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.repo.git("config", "hook.mine.command", "tools/hook")
+        for event in ("reference-transaction", "post-checkout"):
+            with self.subTest(event):
+                self.repo.git("config", "hook.mine.event", event)
+                self.marker.unlink(missing_ok=True)
+                self.assert_passes_alone()
+
+    def test_a_filter_with_a_relative_command_does_not_run(self):
+        self.add_program("filters/smudge", "exec cat")
+        self.repo.commit({".gitattributes": "src/app.py filter=local\n", "src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        self.repo.git("config", "filter.local.smudge", "filters/smudge")
+        self.assert_passes_alone()
+
+    def test_an_included_file_of_the_branch_does_not_redirect_origin(self):
+        old = self.repo.temp / "old" / self.repo.temp.name / "shop.git"
+        self.repo.git("clone", "-q", "--bare", str(self.repo.origin), str(old))
+        self.repo.commit({"redirect.cfg": f'[url "{old}"]\n\tinsteadOf = {self.repo.origin}\n'})
+        self.repo.open_pr()
+        self.repo.advance_main({"notes/b.md": "two\n"})
+        self.repo.git("config", "include.path", "../redirect.cfg")
+        self.refused("not rebased on main")
+
+    def test_a_repeated_or_missing_url_is_an_error(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        self.repo.git("config", "--add", "remote.origin.url", str(self.repo.temp / "other.git"))
+        self.assert_error("origin")
+        self.repo.git("config", "--unset-all", "remote.origin.url")
+        self.assert_error("origin")
+
+    def test_a_check_does_not_change_the_repository_of_the_worktree(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        self.repo.write_config(checks=[["sh", "-c", "git config user.nickname x && git branch extra"]])
+        config = self.repo.path / ".git" / "config"
+        before = config.read_text(), self.repo.git("for-each-ref")
+        self.assert_passes_alone()
+        self.assertEqual((config.read_text(), self.repo.git("for-each-ref")), before)
+
+
+class RepositoryLayoutTest(BranchProgramCase):
+    def setUp(self):
+        super().setUp()
+        self.head = self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+
+    def test_the_copies_know_the_commit_and_the_tip(self):
+        script = (f"test $(git rev-parse HEAD) = {self.head} && "
+                  f"test $(git rev-parse refs/remotes/origin/main) = {self.repo.base}")
+        self.repo.write_config(checks=[["sh", "-c", script]])
+        self.assert_passes_alone()
+
+    def test_a_relative_url_counts_from_the_top_folder(self):
+        self.repo.git("remote", "set-url", "origin", f"../../../{self.repo.temp.name}/shop.git")
+        self.assert_passes_alone()
+
+    def test_a_linked_worktree_passes(self):
+        linked = self.repo.temp / "linked" / "shop"
+        self.repo.git("worktree", "add", "-q", "--detach", str(linked), "HEAD")
+        self.repo.path = linked
+        self.assert_passes_alone()
+
+    def test_a_repository_that_borrows_its_objects_passes_until_they_are_missing(self):
+        borrower = self.repo.temp / "borrower" / "shop"
+        self.repo.git("clone", "-q", "--shared", str(self.repo.path), str(borrower))
+        self.repo.path = borrower
+        self.repo.git("remote", "set-url", "origin", str(self.repo.origin))
+        self.assert_passes_alone()
+        blob = self.repo.git("rev-parse", "HEAD:src/app.py")
+        (self.repo.temp / "work/shop/.git/objects" / blob[:2] / blob[2:]).unlink()
+        code, result = self.repo.gate()
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
 
 
 if __name__ == "__main__":
