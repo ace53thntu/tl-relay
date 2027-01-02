@@ -26,7 +26,7 @@ DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
 TOKEN_VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
-NO_HOOKS = ("-c", f"core.hooksPath={os.devnull}")
+COPY_SETTINGS = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.sparseCheckout=false")
 TIMEOUT_SECONDS = 900
 TIMEOUT_CODE = 124
 WORKERS = 4
@@ -118,7 +118,7 @@ def _clean_copies(worktree: str, commits: dict):
     try:
         for side, commit in commits.items():
             path = os.path.join(folder, side, os.path.basename(worktree))
-            merge_git.git(worktree, *NO_HOOKS, "worktree", "add", "-q", "--detach", path, commit)
+            merge_git.git(worktree, *COPY_SETTINGS, "worktree", "add", "-q", "--detach", path, commit)
             copies[side] = path
         yield folder, copies
     finally:
