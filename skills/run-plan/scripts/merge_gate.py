@@ -16,7 +16,7 @@ COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 PR_NUMBER = re.compile(r"[0-9]+")
 REPOSITORY_VARIABLES = ("GH_REPO", "GH_HOST")
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")
-OPINIONS = ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
+OPINIONS = ("APPROVED", "CHANGES_REQUESTED")
 DOCUMENT_SUFFIXES = (".md", ".html", ".extras.json")
 PR_FIELDS = "state,isDraft,baseRefName,headRefOid,statusCheckRollup,reviewDecision,reviews"
 EXIT_CODES = {"pass": 0, "refused": 1, "error": 2}
@@ -63,9 +63,10 @@ def pr_reasons(pr: dict, branch: str, head: str) -> list:
 
 
 def _refuse_own_config(config: str, top: str) -> None:
-    path = pathlib.Path(config)
-    parents = [*pathlib.Path(os.path.abspath(config)).parents, *path.resolve().parents]
-    if any(os.path.samefile(parent, top) for parent in parents):
+    path = os.path.join(os.getcwd(), config)
+    if path != os.path.realpath(path):
+        raise GateError("the config path must hold no symbolic link and no ..")
+    if any(os.path.samefile(parent, top) for parent in pathlib.Path(path).parents):
         raise GateError("the config lies inside the worktree under test")
 
 
