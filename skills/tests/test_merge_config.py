@@ -1,3 +1,4 @@
+import datetime
 import os
 import pathlib
 import sys
@@ -23,6 +24,23 @@ autonomy:
     docs:
       checks: [["true"]]
 """
+
+
+def scalar(value, tag="tag:yaml.org,2002:str"):
+    return types.SimpleNamespace(id="scalar", tag=tag, value=value)
+
+
+def mapping(*pairs):
+    return types.SimpleNamespace(id="mapping", value=[
+        (scalar(key) if isinstance(key, str) else key, value) for key, value in pairs])
+
+
+def sequence(*items):
+    return types.SimpleNamespace(id="sequence", value=list(items))
+
+
+def stand_in(documents, data):
+    return types.SimpleNamespace(compose_all=lambda text: iter(documents), safe_load=lambda text: data)
 
 
 class MergeConfigTest(unittest.TestCase):
@@ -85,16 +103,116 @@ class MergeConfigTest(unittest.TestCase):
                 self.assertIn(named, str(caught.exception))
 
     def test_pyyaml_reads_the_file_when_it_imports(self):
-        yaml = types.SimpleNamespace(safe_load=lambda text: {"autonomy": {"approve": "goal", "merge": {
-            text: {"checks": [["true"]]}}}})
-        with mock.patch.dict(sys.modules, {"yaml": yaml}):
-            self.assertEqual(self.load("shop", "shop"), merge_config.Rule([["true"]], [], [], []))
+        data = {"autonomy": {"approve": "goal", "merge": {"shop": {"checks": [["true"]]}}}}
+        with mock.patch.dict(sys.modules, {"yaml": stand_in([mapping()], data)}):
+            self.assertEqual(self.load(), merge_config.Rule([["true"]], [], [], []))
+
+    def test_pyyaml_refuses_what_the_ruby_reader_refuses(self):
+        twice = mapping(("protected", scalar("a")), ("protected", scalar("b")))
+        merged = mapping(("<<", mapping()))
+        tagged = mapping((scalar("x", "tag:yaml.org,2002:merge"), mapping()))
+        for name, documents, named in (("repeated", [mapping(("shop", twice))], "protected"),
+                                       ("repeated in a list", [sequence(twice)], "protected"),
+                                       ("merge key", [sequence(merged)], "<<"),
+                                       ("merge tag", [tagged], "<<"),
+                                       ("two documents", [mapping(), mapping()], "one document")):
+            with self.subTest(name), mock.patch.dict(sys.modules, {"yaml": stand_in(documents, {})}):
+                with self.assertRaises(merge_config.ConfigError) as caught:
+                    self.load()
+                self.assertIn(named, str(caught.exception))
+
+    def test_pyyaml_dates_become_text(self):
+        day = datetime.date(2027, 1, 2)
+        data = {day: day, "autonomy": {"approve": "goal", "merge": {"shop": {"checks": [["echo", day]]}}}}
+        with mock.patch.dict(sys.modules, {"yaml": stand_in([mapping()], data)}):
+            self.assert_loads(CONFIG, merge_config.Rule([["echo", "2027-01-02"]], [], [], []))
 
     def test_no_yaml_reader_raises(self):
-        with mock.patch.dict(sys.modules, {"yaml": None}), mock.patch.dict(os.environ, {"PATH": ""}):
+        with mock.patch.dict(sys.modules, {"yaml": None}), mock.patch.dict(os.environ, {"PATH": ""}), \
+                mock.patch.object(merge_config, "SYSTEM_RUBY", "/nonexistent/ruby", create=True):
             with self.assertRaises(merge_config.ConfigError) as caught:
                 self.load()
         self.assertIn("ruby", str(caught.exception))
+
+    def assert_loads(self, text, rule):
+        try:
+            loaded = self.load(text)
+        except merge_config.ConfigError as error:
+            self.fail(str(error))
+        self.assertEqual(loaded, rule)
+
+
+class RubyReaderTest(unittest.TestCase):
+    load = MergeConfigTest.load
+    assert_loads = MergeConfigTest.assert_loads
+
+    def setUp(self):
+        patched = mock.patch.dict(sys.modules, {"yaml": None})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def assert_refused(self, text, named):
+        with self.assertRaises(merge_config.ConfigError) as caught:
+            self.load(text)
+        self.assertIn(named, str(caught.exception))
+
+    def test_a_repeated_key_raises_and_is_named(self):
+        protected = '      protected: ["hooks/**"]\n'
+        for name, text, named in (
+                ("rule key", CONFIG.replace(protected, protected + "      protected: []\n"), "protected"),
+                ("quoted", CONFIG.replace(protected, protected + '      "protected": []\n'), "protected"),
+                ("alias key", "k: &k protected\n" + CONFIG.replace(protected, protected + "      *k : []\n"),
+                 "protected"),
+                ("repository", CONFIG + "    shop:\n      checks: [[\"true\"]]\n", "shop"),
+                ("block", CONFIG + "autonomy:\n  approve: goal\n", "autonomy"),
+                ("approve", CONFIG.replace("approve: goal", "approve: gates\n  approve: goal"), "approve")):
+            with self.subTest(name):
+                self.assert_refused(text, "repeated key: " + named)
+
+    def test_a_merge_key_raises(self):
+        protected = '      protected: ["hooks/**"]\n'
+        defaults = "defaults: &defaults\n  protected: []\n"
+        for name, text in (("after", defaults + CONFIG.replace(protected, protected + "      <<: *defaults\n")),
+                           ("quoted", defaults + CONFIG.replace(protected, protected + '      "<<": *defaults\n')),
+                           ("outside the block", defaults + "other:\n  <<: *defaults\n" + CONFIG)):
+            with self.subTest(name):
+                self.assert_refused(text, "<<")
+
+    def test_plain_anchors_and_aliases_are_read(self):
+        text = CONFIG.replace('["hooks/**"]', '&paths ["hooks/**"]').replace('["skills/**/*.md"]', "*paths")
+        self.assert_loads(text, merge_config.Rule(
+            [["python3", "tests/run.py", "--jobs", "4"]], ["sh", "scripts/lint.sh"], ["hooks/**"], ["hooks/**"]))
+
+    def test_anything_but_one_document_raises(self):
+        for name, tail, named in (("second document", "---\nautonomy: {approve: gates}\n", "one document"),
+                                  ("broken after an end marker", "...\n[broken\n", "config.yaml"),
+                                  ("broken after a start marker", "---\n[broken\n", "config.yaml")):
+            with self.subTest(name):
+                self.assert_refused(CONFIG + tail, named)
+
+    def test_a_file_without_content_has_no_rule(self):
+        for text in ("", "# nothing yet\n", "---\n"):
+            with self.subTest(text):
+                self.assert_loads(text, None)
+
+    def test_unquoted_dates_and_times_become_text(self):
+        text = "reviewed: 2027-01-02\nat: 2027-01-02 10:00:00 +07:00\n2027-01-03: x\n" + CONFIG.replace(
+            'checks: [["true"]]', "checks: [[echo, 2027-01-02]]").replace("    shop:", "    other:").replace(
+            "    docs:", "    shop:")
+        self.assert_loads(text, merge_config.Rule([["echo", "2027-01-02"]], [], [], []))
+
+    @unittest.skipUnless(os.path.exists("/usr/bin/ruby"), "no system ruby")
+    def test_the_system_ruby_wins_over_a_shim_on_the_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            shim = pathlib.Path(temp) / "ruby"
+            shim.write_text("#!/bin/sh\nexit 1\n")
+            shim.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": temp}):
+                self.assert_loads("", None)
+
+    def test_the_ruby_on_the_path_serves_without_a_system_ruby(self):
+        with mock.patch.object(merge_config, "SYSTEM_RUBY", "/nonexistent/ruby", create=True):
+            self.assert_loads("", None)
 
 
 if __name__ == "__main__":
