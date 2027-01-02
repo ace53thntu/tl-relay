@@ -268,7 +268,7 @@ class ChangedEntryTest(MergeGateCase):
         self.repo.config = link
         code, result = self.repo.gate()
         self.assertEqual((code, result.get("verdict")), (2, "error"), result)
-        self.assertIn("inside the worktree", result["reasons"][0])
+        self.assertIn("no symbolic link", result["reasons"][0])
 
     def test_a_symbolic_link_is_refused(self):
         os.symlink("notes", self.repo.path / "guard")
@@ -392,6 +392,7 @@ class RequestedChangesTest(MergeGateCase):
     def test_a_standing_request_is_refused(self):
         for reviews in ([review("CHANGES_REQUESTED")],
                         [review("CHANGES_REQUESTED"), review("COMMENTED")],
+                        [review("CHANGES_REQUESTED"), review("DISMISSED")],
                         [review("CHANGES_REQUESTED"), review("APPROVED", "y")],
                         [review("CHANGES_REQUESTED", None), review("APPROVED", None)]):
             with self.subTest(reviews=reviews):
@@ -401,7 +402,6 @@ class RequestedChangesTest(MergeGateCase):
 
     def test_a_withdrawn_request_passes(self):
         for reviews in ([review("CHANGES_REQUESTED"), review("APPROVED")],
-                        [review("CHANGES_REQUESTED"), review("DISMISSED")],
                         [review("DISMISSED")]):
             with self.subTest(reviews=reviews):
                 self.repo.git("switch", "-q", "-C", "topic", "main")
@@ -411,12 +411,39 @@ class RequestedChangesTest(MergeGateCase):
 
 
 class ConfigPathTest(MergeGateCase):
-    def test_a_config_path_that_leaves_the_worktree_again_is_outside(self):
+    def refused_config(self, config, base=None):
         self.repo.commit({"src/app.py": "print(2)\n"})
-        self.repo.open_pr()
-        self.repo.config = pathlib.Path(str(self.repo.path) + "/../../config.yaml")
+        self.repo.open_pr(base=base)
+        self.repo.config = pathlib.Path(config)
         code, result = self.repo.gate()
-        self.assertEqual(code, 0, result)
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+        self.assertEqual(result["reasons"], ["the config path must hold no symbolic link and no .."])
+
+    def link_on_main(self, target):
+        os.symlink(target, self.repo.path / "link")
+        main = self.repo.advance_main({})
+        self.repo.git("rebase", "-q", "main")
+        return main
+
+    def test_a_link_in_the_worktree_followed_by_dots_is_an_error(self):
+        target = self.repo.temp / "deep" / "er"
+        target.mkdir(parents=True)
+        main = self.link_on_main(target)
+        self.refused_config(f"{self.repo.path}/link/../../config.yaml", base=main)
+
+    def test_a_chain_of_links_through_the_worktree_is_an_error(self):
+        main = self.link_on_main(self.repo.config)
+        first = self.repo.temp / "first.yaml"
+        os.symlink(self.repo.path / "link", first)
+        self.refused_config(first, base=main)
+
+    def test_a_link_outside_the_worktree_is_an_error(self):
+        link = self.repo.temp / "link.yaml"
+        os.symlink(self.repo.config, link)
+        self.refused_config(link)
+
+    def test_a_path_with_dots_is_an_error(self):
+        self.refused_config(f"{self.repo.path}/../../config.yaml")
 
 
 if __name__ == "__main__":
