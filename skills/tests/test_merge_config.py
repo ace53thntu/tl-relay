@@ -251,6 +251,14 @@ class RubyReaderTest(unittest.TestCase):
             with self.subTest(name):
                 self.assert_refused(text, named)
 
+    def test_other_autonomy_keys_are_tolerated(self):
+        extra = "  self_edit: true\n  since: 2027-01-02\n  ratio: .nan\n  limits: [1, ~, !!str x]\n  8: x\n"
+        self.assert_loads(CONFIG.replace("  merge:\n", extra + "  merge:\n"), self.load())
+
+    def test_a_tagged_key_cannot_replace_approve(self):
+        text = CONFIG.replace("approve: goal", "approve: gates\n  !!binary YXBwcm92ZQ==: goal")
+        self.assert_refused(text, "tag")
+
     def test_a_quoted_value_stays_as_written(self):
         text = CONFIG.replace('["hooks/**"]', '["2027-1-2", "yes", "010"]')
         self.assert_loads(text, merge_config.Rule(
