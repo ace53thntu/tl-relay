@@ -91,7 +91,7 @@ digraph run_plan {
   setup [label="Prepare: isolate the worktree,\ncheck for a ledger, one plan read,\nconflict scan" shape=box];
   more [label="Any task left?" shape=diamond];
   final [label="Branch-wide review and wrap-up\n(see references/final-review.md)" shape=box];
-  wipe [label="rm the workspace once the final review\npasses (pre-existing aside) or is skipped,\nor keep it when the caller asked" shape=box];
+  wipe [label="rm the workspace once the final review\npasses (pre-existing aside) or is skipped,\nor keep it when the caller asked.\nGoal mode: after the PR steps" shape=box];
   finish [label="Push and open a PR\non the operator's say-so\nor in goal mode" shape=box style=filled fillcolor=lightgreen];
 
   subgraph cluster_task {
