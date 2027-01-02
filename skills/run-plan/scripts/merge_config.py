@@ -59,6 +59,17 @@ def require_strings(node, name, targets, seen)
   end
 end
 
+def entries(node, targets)
+  node = targets[node.object_id] if node.is_a?(Psych::Nodes::Alias)
+  return [] unless node.is_a?(Psych::Nodes::Mapping)
+  node.children.each_slice(2).map do |key, value|
+    key = targets[key.object_id] if key.is_a?(Psych::Nodes::Alias)
+    abort "a key must not carry a tag: #{key.tag}" if key.tag
+    [key.is_a?(Psych::Nodes::Scalar) ? key.value : nil, value]
+  end
+end
+
+READ_KEYS = ["approve", "merge"]
 SCANNER = Psych::ScalarScanner.new(Psych::ClassLoader.new)
 text = File.read(ARGV[0])
 documents = Psych.parse_stream(text).children
@@ -66,17 +77,19 @@ abort "the file must hold one document" if documents.size > 1
 documents.each do |document|
   targets = {}
   check(document, {}, targets)
-  root = document.children.first
-  next unless root.is_a?(Psych::Nodes::Mapping)
-  root.children.each_slice(2) do |key, value|
-    key = targets[key.object_id] if key.is_a?(Psych::Nodes::Alias)
-    next unless key
-    abort "a top-level key must not carry a tag: #{key.tag}" if key.tag
-    require_strings(value, "autonomy", targets, {}) if key.is_a?(Psych::Nodes::Scalar) && key.value == "autonomy"
+  entries(document.children.first, targets).each do |name, block|
+    next unless name == "autonomy"
+    entries(block, targets).each do |key, value|
+      require_strings(value, "autonomy.#{key}", targets, {}) if READ_KEYS.include?(key)
+    end
   end
 end
 data = documents.empty? ? nil : YAML.safe_load(text, permitted_classes: [Date, Time, Symbol], aliases: true)
-data = data.select { |key, _| key == "autonomy" } if data.is_a?(Hash)
+if data.is_a?(Hash)
+  data = data.select { |key, _| key == "autonomy" }
+  block = data["autonomy"]
+  data["autonomy"] = block.select { |key, _| READ_KEYS.include?(key) } if block.is_a?(Hash)
+end
 puts JSON.generate([data])
 """
 
