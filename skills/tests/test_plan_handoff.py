@@ -440,6 +440,7 @@ class GoalModeTest(unittest.TestCase):
         goal = text.index("[goal mode](../using-tl-relay/config.md#autonomy), skip the review message too.")
         self.assertLess(text.index("the caller gates the plan itself"), goal)
         self.assertLess(goal, text.index("Otherwise, hand off after saving and self-review"))
+        self.assertIn("Without such a caller, in [goal mode]", text)
         self.assertIn("A goal that nobody approved yet is no goal mode.", text)
 
     def test_run_plan_publishes_in_goal_mode_and_merges_through_the_gate_only(self):
@@ -452,10 +453,23 @@ class GoalModeTest(unittest.TestCase):
         self.assertIn("python3 -E <abs>/scripts/merge_gate.py merge", final)
         self.assertIn("Never merge in another way, and never change the config, the record or a check to get a pass.", final)
 
+    def test_goal_mode_orders_the_finish_of_run_plan(self):
+        final = self.read("run-plan/references/final-review.md")
+        self.assertIn("In goal mode, do steps 1 to 3, then follow [Goal mode](#goal-mode).", final)
+        for sentence in ("so after a fix wave to the head of the re-review",
+                         "Findings still open there are stop 4 of `SKILL.md`, and you publish nothing.",
+                         "wait until every GitHub check that the repository runs on a pull request has started and ended",
+                         "the body lists every decision you made without the operator, with the rejected option",
+                         "When the last branch has been through these steps, do Finish steps 4 and 5."):
+            self.assertIn(sentence, final)
+        self.assertIn("In goal mode, each `<why>` also names the rejected option", self.read("run-plan/SKILL.md"))
+
     def test_tl_implement_publishes_a_ready_head_and_still_asks_for_the_comment(self):
         text = self.read("tl-implement/SKILL.md")
         self.assertIn("`Keep workspace` and `Caller publishes`.", text)
         self.assertIn("a `READY` head counts as approved", text)
+        self.assertIn("so `## PR body` repeats every decision of the run, tagged or not, with its rejected option.", text)
+        self.assertIn("migration, auth, payment or Temporal code, the first line of `## PR body` says which.", text)
         self.assertIn("The ticket comment needs its own approval of the shown output, in goal mode too.", text)
         self.assertIn("Publish runs only on an approved `READY` head.", text)
 
