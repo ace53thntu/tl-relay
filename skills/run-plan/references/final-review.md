@@ -44,6 +44,8 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 
 ## Finish
 
+In goal mode, do steps 1 to 3, then follow [Goal mode](#goal-mode). It says when steps 4, 5 and 8 run. Step 7 holds for each push.
+
 1. **Rulings.** Collect every ledger line containing `Ruling:`, before you delete anything. Preflight rulings and adjudications count alike.
 2. List them in the final message under "Rulings I made". Keep the order you made them in, each with its cost if wrong. A ruling keeps its `[<key_class>]` tag.
 3. **Pre-existing.** Collect every `pre-existing:` ledger line under "Pre-existing findings". Each keeps its severity; the operator decides when to fix it. When the ledger holds `Final: skipped`, list each `minor (deferred)` line under "Deferred minors"; the operator decides on each.
@@ -70,29 +72,31 @@ Triage each `minor (deferred)` line yourself. If you rule that a `minor (deferre
 
 ## Goal mode
 
-[Goal mode](../../using-tl-relay/config.md#autonomy) replaces the operator's word for the push and the pull request. Take each branch of the work through these steps, the one that holds the spec and the plan included.
+[Goal mode](../../using-tl-relay/config.md#autonomy) replaces the operator's word for the push and the pull request. Take each code branch through steps 1 to 5. Then take the branch that holds the spec and the plan through the same steps, as the last one. Set the plan's status there first, per Finish step 8, when every other repository in `affects:` holds the change.
 
-1. **Rebase** on the default branch.
-2. **Review.** A code branch has its final review, or its task review when the one-task skip applied. For a branch of documents only, dispatch a fresh reviewer on `model: opus`, `effort: high`, on the whole branch diff. A review counts only when it leaves no open finding except `pre-existing` ones. Fix the others and review the whole diff again, two reviews at most. With findings still open, go to step 4 and skip step 5.
-3. **Record.** Write `<runtime>/merge-records/<repo>-<head12>.json` as `{"kind": "<kind>", "base": "<sha>", "head": "<sha>"}`. The kind is `final-review`, `task-review` or `doc-review`. The range is exactly what the reviewer read. Never write a record for a diff that no reviewer read.
-4. **Pull request.** Push the branch and open the pull request. The body lists every ruling with a key class under "Decided for veto", with the rejected option. When the diff touches a migration, auth, payment or Temporal code, the first line of the body says which.
-5. **Merge gate.** Skip this step when `autonomy.merge` does not name the repository. Otherwise run this in the background, because its checks can take longer than one shell call, and wait for its result:
+1. **Rebase** on the default branch. After a conflict that you resolved, a fresh `review-change` round reads the whole branch diff.
+2. **Review.** A code branch has its final review, or its task review when the one-task skip applied. After a fix wave, the final review and its re-review count together. Findings still open there are stop 4 of `SKILL.md`, and you publish nothing. For a branch of documents only, dispatch a fresh reviewer on `model: opus`, `effort: high`, on the whole branch diff after the last edit. Fix every finding except `pre-existing` ones and review the whole diff again, two reviews at most. With findings still open, do step 4 and skip steps 3 and 5.
+3. **Record.** Skip this step when `autonomy.merge` does not name the repository. Otherwise write `<runtime>/merge-records/<repo>-<head12>.json` as `{"kind": "<kind>", "base": "<sha>", "head": "<sha>"}`, with full commit ids. The kind is `final-review`, `task-review` or `doc-review`. The range runs from the merge base to the last head a reviewer read, so after a fix wave to the head of the re-review. Reviewers read every line of it between them. Never write a record for a line that no reviewer read. A rebase without a conflict keeps the record as it is.
+4. **Pull request.** Push the branch and open the pull request. After a rebase of a branch you pushed before, push it with `--force-with-lease`. Under "Decided for veto", the body lists every decision you made without the operator, with the rejected option: each ruling, the approach of the design doc and the choices of the plan. When the diff touches a migration, auth, payment or Temporal code, the first line of the body says which.
+5. **Merge gate.** Skip this step when `autonomy.merge` does not name the repository. Before each run, wait until every GitHub check that the repository runs on a pull request has started and ended, for example with `gh pr checks <number> --watch`. A repository without such checks needs no wait. Then run this in the background, because its checks can take longer than one shell call, and wait for its result:
 
    ```
    python3 -E <abs>/scripts/merge_gate.py merge --config <workspace config> --worktree <worktree> --pr <number> --record <record>
    ```
 
-   `<abs>` is the installed skill, never the worktree under test. The record names both commits by their full ids.
+   `<abs>` is the installed skill, never the worktree under test.
 
    | Result | Do |
    |---|---|
    | `merged` | Run `git pull --ff-only` in the main checkout. Treat the worktree as the workspace `CLAUDE.md` says |
    | `not rebased` or `moved while the checks ran` | Rebase, push and run the gate again |
-   | `the review record covers another change`, after a rebase | Repeat steps 2 and 3 on the new diff, push and run the gate again. The gate says this whenever the default branch changed one of your files |
+   | `GitHub check not green`, for a check that still runs | Wait for it and run the gate again |
+   | `the review record covers another change`, after a rebase | The default branch changed one of your files. Review the whole branch diff again, write a new record, push and run the gate again |
    | Any other reason, an error, or a third run without a merge | Leave the pull request open and report every reason |
 
    Never merge in another way, and never change the config, the record or a check to get a pass.
-6. **Next.** When the approved goal still has open work, such as the next plan, start it. Otherwise stop and report the pull requests, what merged, and what waits for the operator.
+6. **Close.** When the last branch has been through these steps, do Finish steps 4 and 5. Keep the workspace while a code branch is not merged. Then send the closing report of this plan: the lists of Finish steps 2 and 3, the pull requests, what merged, and what waits for the operator.
+7. **Next.** When the approved goal still has open work, such as the next plan, start it in the same turn. Otherwise stop.
 
 ## Ledger lines
 

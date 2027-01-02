@@ -20,7 +20,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 
 1. An irreversible or destructive operation.
 2. A security-sensitive action.
-3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first. In [goal mode](../using-tl-relay/config.md#autonomy), two acts are no stop: pushing the plan's own branch with its pull request, and a merge that `merge_gate.py` performs. [references/final-review.md](references/final-review.md) holds their steps.
+3. A merge, a publish, a shared-branch push, or a similar act beyond this worktree. Convention puts each one to the operator first. In [goal mode](../using-tl-relay/config.md#autonomy), two acts are no stop: pushing the plan's own branch and the branch of its documents, each with its pull request, and a merge that `merge_gate.py` performs. [references/final-review.md](references/final-review.md) holds their steps.
 4. The fix-loop cap: after review round 3, the task still has open findings other than `pre-existing` ones, or both rounds are used and the red check still fails or a review leaves such a finding. An OpenCode task reaches the cap only after a `fallback to sonnet` line; before it, open findings after an attempt's closing review fail that attempt (the `Task <N>: opencode attempt <k> started (BASE <sha>)` line opens it).
 5. A plan so broken that each possible next step is a guess.
 6. A review round reports `findings may be capped` while the ledger already holds its exact rerun ruling (references/cannot-verify.md).
@@ -35,7 +35,7 @@ You, the controller, write the exact context it needs and nothing beyond.
 
 Conditions 1 and 2 judge what a step does, not what it is about. A plan task meets neither when all three facts hold:
 
-- The plan the operator approved names the change. In goal mode, the approved goal card names it instead.
+- The plan the operator approved names the change. In goal mode, the approved goal card names it instead, or the signed page of the ordered row.
 - The result is commits on the plan's branch, so git can revert it.
 - No step touches a live or shared system, a credential, or data that nobody can recreate.
 
@@ -74,6 +74,7 @@ Ruling: [<key_class>] <what you decided> — <why> — <what it costs if wrong>
 ```
 
 Every ruling starts with `Ruling:`, tagged or not.
+In goal mode, each `<why>` also names the rejected option, because the operator first reads the ruling in the pull request.
 
 ## When to use
 
