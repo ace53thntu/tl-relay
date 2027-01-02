@@ -125,7 +125,7 @@ The tech lead adjudicates.
 ### Step 4, build
 
 Invoke `run-plan` on the plan, in the run's worktree. Pass the ledger header notes `Plan gate passed by caller: <run dir>/plan-gate.md` and
-`Keep workspace`. The skill writes no ledger itself. At run-plan's Finish, decline its push and PR. Step 9 publishes.
+`Keep workspace` and `Caller publishes`. The skill writes no ledger itself. At run-plan's Finish, decline its push and PR. Step 9 publishes.
 
 - `run-plan` asks the operator nothing. A decision with a key class becomes `Ruling: [<key_class>] <what you decided> — <why> — <what it costs if wrong>`.
 - Tell `run-plan` that each such `<why>` names the rejected option.
@@ -202,11 +202,12 @@ exits non-zero. `BLOCKED` means a question is open. When a head is both `FAIL` a
   Any other answer is recorded, and the skill renders the head again.
 - A `FAIL` head returns the run to step 6, with each failing command as a blocking item. It continues the current pass.
 - The operator approves, or vetoes items. A veto becomes a fix, and the run returns to step 6.
+- In [goal mode](../using-tl-relay/config.md#autonomy), a `READY` head counts as approved, and the run goes on to step 9 without waiting. The operator vetoes items in the pull request. `FAIL` and `BLOCKED` heads work as above.
 
 ### Step 9, publish
 
 Publish runs only on an approved `READY` head. A `FAIL` or `BLOCKED` head never publishes.
-The approval of the `READY` head covers the push and the PR. The ticket comment needs its own approval of the shown output. The acts run in order:
+The approval of the `READY` head covers the push and the PR. The ticket comment needs its own approval of the shown output, in goal mode too. The acts run in order:
 
 1. Push the branch with `git push -u <remote> <branch>`, with `<remote>` from the workspace `CLAUDE.md` when present, else `origin`.
 2. Open the pull request with the title and body from the head.
