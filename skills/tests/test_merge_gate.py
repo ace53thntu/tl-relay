@@ -4,11 +4,15 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 from merge_fixture import SCRIPTS, MergeRepo
 
 sys.path.insert(0, str(SCRIPTS))
+import merge_config
+import merge_gate
 import merge_git
 
 GH_SPY = """import json, os, sys
@@ -444,6 +448,120 @@ class ConfigPathTest(MergeGateCase):
 
     def test_a_path_with_dots_is_an_error(self):
         self.refused_config(f"{self.repo.path}/../../config.yaml")
+
+
+class CommandsTest(MergeGateCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+
+    def test_each_check_runs_on_the_commit_and_not_on_the_worktree(self):
+        self.repo.write_config(checks=[["grep", "-q", "print(2)", "src/app.py"], ["true"]])
+        (self.repo.path / "src/app.py").write_text("broken\n")
+        self.assertEqual(self.repo.gate()[0], 0)
+
+    def test_a_failed_check_is_refused_with_its_last_line(self):
+        self.repo.write_config(checks=[["true"], ["sh", "-c", "echo first; echo 2 tests failed; exit 3"]])
+        self.assertEqual(len(self.refused("check failed (3)", "2 tests failed")), 1)
+
+    def test_compare_ignores_old_lines_and_refuses_new_ones(self):
+        self.repo.write_config(compare=["sh", "-c", "sed \"s|^|$PWD/|\" lint.txt; exit 1"])
+        self.assertEqual(self.repo.gate()[0], 0)
+        self.repo.commit({"lint.txt": "old failure\nnew failure\n"})
+        self.repo.open_pr()
+        self.assertEqual(len(self.refused("new line from compare", "new failure")), 1)
+
+    def test_a_compare_that_fails_without_output_is_refused(self):
+        self.repo.write_config(compare=["false"])
+        self.refused("compare gave no result")
+
+    def test_a_compare_that_cannot_run_is_refused(self):
+        self.repo.write_config(compare=["sh", "scripts/missing.sh"])
+        self.refused("compare gave no result")
+
+    def test_a_pull_request_that_changes_during_the_checks_is_refused(self):
+        before = self.repo.state.read_text()
+        for changes, needle in (({"isDraft": True}, "not open"),
+                                ({"statusCheckRollup": [{"name": "unit", "conclusion": "FAILURE"}]}, "not green: unit")):
+            with self.subTest(needle):
+                self.repo.open_pr(**changes)
+                later = self.repo.temp / "later.json"
+                later.write_text(self.repo.state.read_text())
+                self.repo.state.write_text(before)
+                self.repo.write_config(checks=[["cp", str(later), str(self.repo.state)]])
+                self.refused(needle)
+
+    def test_the_commands_get_no_github_token(self):
+        probe = "import os, sys; sys.exit('GH_TOKEN' in os.environ)"
+        self.repo.write_config(checks=[[sys.executable, "-c", probe]])
+        self.assertEqual(self.repo.gate()[0], 0)
+
+    def test_the_copies_keep_the_folder_name_and_leave_nothing(self):
+        self.repo.write_config(checks=[["sh", "-c", "test \"$(basename \"$PWD\")\" = shop"]], compare=["true"])
+        self.assertEqual(self.repo.gate()[0], 0)
+        self.assertEqual(len(self.repo.git("worktree", "list").splitlines()), 1)
+        self.assertEqual([p.name for p in self.repo.path.parent.iterdir()], ["shop"])
+
+    def test_a_default_branch_that_moves_during_the_checks_is_refused(self):
+        other = self.repo.temp / "other"
+        script = (f"git clone -q '{self.repo.origin}' '{other}' && cd '{other}' && echo x > x && git add x && "
+                  "git -c user.name=T -c user.email=t@example.com commit -qm x && git push -q origin HEAD:main")
+        self.repo.write_config(checks=[["sh", "-c", script]])
+        self.refused("main moved while the checks ran")
+
+
+class CopyIsolationTest(MergeGateCase):
+    def assert_ends(self, pidfile):
+        self.assertTrue(pidfile.exists(), "the command did not run")
+        pid = int(pidfile.read_text())
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        os.kill(pid, 9)
+        self.fail("the background process outlived its command")
+
+    def test_the_copies_run_no_hook_of_the_branch(self):
+        hooked, ran = self.repo.temp / "hooked", self.repo.temp / "ran"
+        hook = self.repo.path / ".hooks" / "post-checkout"
+        hook.parent.mkdir()
+        hook.write_text(f"#!/bin/sh\ntouch '{hooked}'\n")
+        hook.chmod(0o755)
+        self.repo.commit({})
+        self.repo.open_pr()
+        self.repo.git("config", "core.hooksPath", ".hooks")
+        self.repo.write_config(checks=[["touch", str(ran)]], compare=["true"])
+        code, result = self.repo.gate()
+        self.assertEqual(code, 0, result)
+        self.assertTrue(ran.exists(), "the check did not run")
+        self.assertFalse(hooked.exists())
+
+    def test_a_background_process_ends_with_its_command(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        pidfile = self.repo.temp / "pid"
+        self.repo.write_config(checks=[["sh", "-c", f"sleep 60 & echo $! > '{pidfile}'"]])
+        started = time.monotonic()
+        code, result = self.repo.gate()
+        self.assertEqual(code, 0, result)
+        self.assert_ends(pidfile)
+        self.assertLess(time.monotonic() - started, 30)
+
+    def test_the_timeout_ends_the_whole_process_group(self):
+        command_reasons = getattr(merge_gate, "command_reasons", None)
+        self.assertIsNotNone(command_reasons)
+        head = self.repo.commit({"src/app.py": "print(2)\n"})
+        pidfile = self.repo.temp / "pid"
+        command = ["sh", "-c", f"sleep 60 & echo $! > '{pidfile}'; sleep 60"]
+        rule = merge_config.Rule([command], [], [], [])
+        with mock.patch.object(merge_gate, "TIMEOUT_SECONDS", 3):
+            reasons = command_reasons(str(self.repo.path), rule, self.repo.base, head)
+        self.assertTrue(reasons and reasons[0].startswith("check failed (124)"), reasons)
+        self.assert_ends(pidfile)
 
 
 if __name__ == "__main__":
