@@ -15,6 +15,7 @@ require "json"
 require "date"
 
 def check(node, anchors, targets)
+  abort "a tag is not allowed: #{node.tag}" if node.tag
   case node
   when Psych::Nodes::Alias then targets[node.object_id] = anchors[node.anchor]
   when Psych::Nodes::Mapping
@@ -24,7 +25,7 @@ def check(node, anchors, targets)
       check(key, anchors, targets)
       key = targets[key.object_id] if key.is_a?(Psych::Nodes::Alias)
       if key.is_a?(Psych::Nodes::Scalar)
-        abort "merge key << is not allowed" if key.value == "<<" || key.tag == "tag:yaml.org,2002:merge"
+        abort "merge key << is not allowed" if key.value == "<<"
         abort "repeated key: #{key.value}" if seen[key.value]
         seen[key.value] = true
       end
@@ -41,8 +42,8 @@ def require_strings(node, name, targets, seen)
   return if node.nil? || seen[node.object_id]
   seen[node.object_id] = true
   plain = node.is_a?(Psych::Nodes::Scalar) && !node.quoted
-  if node.tag || (plain && !SCANNER.tokenize(node.value).is_a?(String))
-    abort "#{name} must be a string as written, without a tag: #{node.respond_to?(:value) ? node.value.inspect : node.tag}"
+  if plain && !SCANNER.tokenize(node.value).is_a?(String)
+    abort "#{name} must be a string as written: #{node.value.inspect}"
   end
   if node.is_a?(Psych::Nodes::Mapping)
     node.children.each_slice(2) do |key, value|
@@ -59,7 +60,6 @@ def entries(node, targets)
   return [] unless node.is_a?(Psych::Nodes::Mapping)
   node.children.each_slice(2).map do |key, value|
     key = targets[key.object_id] if key.is_a?(Psych::Nodes::Alias)
-    abort "a key must not carry a tag: #{key.tag}" if key.tag
     [key.is_a?(Psych::Nodes::Scalar) ? key.value : nil, value]
   end
 end
