@@ -22,7 +22,8 @@ elif sys.argv[1:3] == ["pr", "merge"]:
     if data.get("merge_fails"):
         state.write_text(json.dumps(data))
         sys.exit("merge refused")
-    data["pr"]["state"] = "MERGED"
+    if not data.get("merge_queues"):
+        data["pr"]["state"] = "MERGED"
     state.write_text(json.dumps(data))
 else:
     sys.exit("unexpected gh call: %s" % sys.argv[1:])

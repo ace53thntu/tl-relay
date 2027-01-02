@@ -1028,5 +1028,46 @@ class RepositoryLayoutTest(BranchProgramCase):
         self.assertEqual((code, result.get("verdict")), (2, "error"), result)
 
 
+class MergeCommandTest(MergeGateCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.head = self.repo.open_pr()
+
+    def test_merge_pins_the_checked_commit(self):
+        code, result = self.repo.gate("merge")
+        self.assertEqual((code, result.get("verdict")), (0, "merged"))
+        self.assertEqual(self.repo.merge_args(), ["7", "--repo", self.repo.slug, "--squash", "--match-head-commit", self.head])
+
+    def test_check_never_merges(self):
+        self.assertEqual(self.repo.gate("check")[1].get("verdict"), "pass")
+        self.assertIsNone(self.repo.merge_args())
+
+    def test_a_refusal_never_merges(self):
+        self.repo.write_config(checks=[["false"]])
+        self.refused("check failed (1)", command="merge")
+
+    def test_a_failed_merge_is_an_error(self):
+        data = self.repo.state.read_text()
+        self.repo.state.write_text(data[:-1] + ', "merge_fails": true}')
+        code, result = self.repo.gate("merge")
+        self.assertEqual((code, result.get("verdict")), (2, "error"))
+        self.assertIn("merge refused", result["reasons"][0])
+
+    def test_a_pull_request_still_open_after_the_merge_is_an_error(self):
+        data = self.repo.state.read_text()
+        self.repo.state.write_text(data[:-1] + ', "merge_queues": true}')
+        code, result = self.repo.gate("merge")
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+        self.assertIn("OPEN after the merge", result["reasons"][0])
+
+    def test_merge_goes_to_the_checked_repository(self):
+        self.repo.write_config(checks=[["git", "-C", str(self.repo.path), "remote", "set-url", "origin",
+                                        "/srv/other/shop.git"]])
+        code, result = self.repo.gate("merge")
+        self.assertEqual((code, result.get("verdict")), (0, "merged"), result)
+        self.assertEqual(self.repo.merge_args()[2], self.repo.slug)
+
+
 if __name__ == "__main__":
     unittest.main()
