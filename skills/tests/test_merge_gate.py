@@ -1,8 +1,19 @@
+import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 
-from merge_fixture import MergeRepo
+from merge_fixture import SCRIPTS, MergeRepo
+
+sys.path.insert(0, str(SCRIPTS))
+import merge_git
+
+GH_SPY = """import json, os, sys
+with open(os.environ["FAKE_GH_STATE"] + ".calls", "a") as log:
+    log.write(json.dumps([sys.argv[1:], os.environ.get("GH_REPO"), os.environ.get("GH_HOST")]) + chr(10))
+"""
 
 
 class MergeGateCase(unittest.TestCase):
@@ -131,6 +142,157 @@ class ReviewRecordTest(MergeGateCase):
                 self.repo.record.write_text(text.replace(head, name))
                 code, result = self.repo.gate()
                 self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+
+
+class ReviewedChangeTest(MergeGateCase):
+    def open_pr_reviewed_at(self, reviewed, base=None):
+        self.repo.open_pr(base=base)
+        record = json.loads(self.repo.record.read_text())
+        record["head"] = reviewed
+        self.repo.record.write_text(json.dumps(record))
+
+    def test_colour_settings_do_not_hide_a_later_commit(self):
+        reviewed = self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.commit({"src/app.py": "print(3)\n"})
+        self.open_pr_reviewed_at(reviewed)
+        for key in ("color.ui", "color.diff"):
+            with self.subTest(key):
+                self.repo.git("config", key, "always")
+                self.refused("the review record covers another change")
+                self.repo.git("config", "--unset", key)
+
+    def test_a_submodule_log_setting_does_not_hide_a_later_commit(self):
+        self.repo.git("config", "diff.submodule", "log")
+        (self.repo.path / "src/app.py").write_text("print(2)\n")
+        (self.repo.path / "a.txt").write_text("first\n")
+        self.repo.git("add", "a.txt", "src/app.py")
+        self.repo.git("update-index", "--add", "--cacheinfo", "160000,%s,b-dep" % self.repo.base)
+        self.repo.git("commit", "-q", "-m", "change")
+        reviewed = self.repo.git("rev-parse", "HEAD")
+        (self.repo.path / "src/app.py").write_text("print(3)\n")
+        self.repo.git("add", "src/app.py")
+        self.repo.git("commit", "-q", "-m", "change")
+        self.open_pr_reviewed_at(reviewed)
+        self.refused("the review record covers another change")
+
+    def test_an_edit_moved_to_an_identical_block_is_another_change(self):
+        block = "a\nb\nc\nvalue = 1\nd\ne\nf\n"
+        edited = block.replace("value = 1", "value = 2")
+        main = self.repo.advance_main({"src/blocks.py": block * 2})
+        self.repo.git("rebase", "-q", "main")
+        reviewed = self.repo.commit({"src/blocks.py": edited + block})
+        self.repo.commit({"src/blocks.py": block + edited})
+        self.open_pr_reviewed_at(reviewed, base=main)
+        self.refused("the review record covers another change")
+
+    def test_a_change_after_a_nul_byte_is_another_change(self):
+        lead = "x\n" * 5000
+        reviewed = self.repo.commit({"src/data.txt": lead + "a\0reviewed\n"})
+        self.repo.commit({"src/data.txt": lead + "a\0unreviewed\n"})
+        self.open_pr_reviewed_at(reviewed)
+        self.refused("the review record covers another change")
+
+    def test_a_branch_name_is_not_a_commit_id(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        head = self.repo.open_pr()
+        text = self.repo.record.read_text()
+        for name in ("abcdef1", "a" * 64):
+            with self.subTest(name):
+                self.repo.git("branch", name)
+                self.repo.record.write_text(text.replace(head, name))
+                code, result = self.repo.gate()
+                self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+
+    def test_a_replace_ref_does_not_change_what_the_gate_reads(self):
+        reviewed = self.repo.commit({"src/app.py": "print(2)\n"})
+        head = self.repo.commit({"guard/a.py": "1\n"})
+        self.open_pr_reviewed_at(reviewed)
+        self.repo.git("replace", head, reviewed)
+        self.refused("protected path: guard/a.py", "the review record covers another change")
+
+    def test_a_replayed_change_that_conflicts_is_another_change(self):
+        reviewed = self.repo.commit({"src/app.py": "print(2)\n"})
+        main = self.repo.advance_main({"src/app.py": "print(9)\n"})
+        self.repo.git("reset", "-q", "--hard", main)
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.open_pr_reviewed_at(reviewed)
+        self.refused("the review record covers another change")
+
+    def test_a_record_base_that_does_not_exist_is_an_error(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr(base="0" * 40)
+        code, result = self.repo.gate()
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+
+
+class OtherRepositoryTest(MergeGateCase):
+    def test_gh_reads_the_repository_of_origin(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        fake = self.repo.temp / "bin" / "fake_gh.py"
+        fake.write_text(GH_SPY + fake.read_text())
+        self.repo.env.update(GH_REPO="other/shop", GH_HOST="other.example")
+        self.assertEqual(self.repo.gate()[0], 0)
+        calls = (self.repo.temp / "gh.json.calls").read_text().splitlines()
+        args, repo, host = json.loads(calls[0])
+        self.assertEqual((repo, host), (None, None))
+        self.assertIn("--repo", args)
+        self.assertEqual(args[args.index("--repo") + 1], f"{self.repo.temp.name}/shop")
+
+    def test_the_slug_comes_from_each_form_of_origin(self):
+        slug = getattr(merge_git, "slug", None)
+        self.assertIsNotNone(slug)
+        for url in ("git@alias:owner/shop.git", "https://host.example/owner/shop",
+                    "ssh://git@host.example:22/owner/shop.git/", "/srv/owner/shop.git"):
+            with self.subTest(url):
+                self.repo.git("remote", "set-url", "origin", url)
+                self.assertEqual(slug(str(self.repo.path)), "owner/shop")
+
+    def test_a_url_as_the_pull_request_is_an_error(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr()
+        done = subprocess.run([sys.executable, str(SCRIPTS / "merge_gate.py"), "check", "--config", str(self.repo.config),
+                               "--worktree", str(self.repo.path), "--pr", "https://host.example/other/shop/pull/7",
+                               "--record", str(self.repo.record)], capture_output=True, text=True, env=self.repo.env)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("number", json.loads(done.stdout)["reasons"][0])
+
+
+class ChangedEntryTest(MergeGateCase):
+    def test_a_config_link_committed_in_the_worktree_is_an_error(self):
+        link = self.repo.path / "config.yaml"
+        os.symlink(self.repo.config, link)
+        self.repo.commit({})
+        self.repo.open_pr()
+        self.repo.config = link
+        code, result = self.repo.gate()
+        self.assertEqual((code, result.get("verdict")), (2, "error"), result)
+        self.assertIn("inside the worktree", result["reasons"][0])
+
+    def test_a_symbolic_link_is_refused(self):
+        os.symlink("notes", self.repo.path / "guard")
+        self.repo.commit({})
+        self.repo.open_pr()
+        self.refused("link or submodule: guard")
+
+    def test_a_submodule_is_refused(self):
+        self.repo.git("update-index", "--add", "--cacheinfo", "160000,%s,guard" % self.repo.base)
+        self.repo.git("commit", "-q", "-m", "change")
+        self.repo.open_pr()
+        self.refused("link or submodule: guard")
+
+    def test_the_patterns_ignore_letter_case(self):
+        blob = self.repo.git("rev-parse", "HEAD:src/app.py")
+        for path in ("Guard/a.py", "Skills/x/skill.MD"):
+            self.repo.git("update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path))
+        self.repo.git("commit", "-q", "-m", "change")
+        self.repo.open_pr()
+        self.refused("protected path: Guard/a.py", "no behaviour PASS: Skills/x/skill.MD")
+
+    def test_requested_changes_are_refused(self):
+        self.repo.commit({"src/app.py": "print(2)\n"})
+        self.repo.open_pr(reviewDecision="CHANGES_REQUESTED")
+        self.refused("a reviewer requested changes")
 
 
 if __name__ == "__main__":
