@@ -149,16 +149,16 @@ class MergeConfigTest(unittest.TestCase):
                 ("date through an alias", "shop",
                  "days: &days [2027-1-2]\n" + CONFIG.replace('["hooks/**"]', "*days"), "protected"),
                 ("binary key", "shop", CONFIG.replace(protected, protected + "      !!binary cHJvdGVjdGVk: []\n"),
-                 "shop"),
+                 "tag"),
                 ("boolean repository", "true", CONFIG.replace("    docs:", "    yes:"), "merge"),
                 ("octal repository", "8", CONFIG.replace("    docs:", "    010:"), "merge"),
                 ("two boolean repositories", "true",
                  CONFIG.replace("    docs:", "    true:") + "    yes:\n      checks: [[x]]\n", "merge"),
                 ("number in a command", "shop", CONFIG.replace(check, "- [python3, 4]"), "checks"),
                 ("null in a command", "shop", CONFIG.replace(check, "- [python3, ~]"), "checks"),
-                ("tagged command part", "shop", CONFIG.replace(check, "- [!!str python3]"), "checks"),
-                ("tagged list", "shop", CONFIG.replace('["hooks/**"]', '!!seq ["hooks/**"]'), "protected"),
-                ("tagged approve", "shop", CONFIG.replace("approve: goal", "approve: !!str goal"), "approve"),
+                ("tagged command part", "shop", CONFIG.replace(check, "- [!!str python3]"), "tag"),
+                ("tagged list", "shop", CONFIG.replace('["hooks/**"]', '!!seq ["hooks/**"]'), "tag"),
+                ("tagged approve", "shop", CONFIG.replace("approve: goal", "approve: !!str goal"), "tag"),
                 ("boolean approve", "shop", CONFIG.replace("approve: goal", "approve: off"), "approve")):
             with self.subTest(name):
                 with self.assertRaises(merge_config.ConfigError) as caught:
@@ -169,19 +169,61 @@ class MergeConfigTest(unittest.TestCase):
         gates = CONFIG.replace("approve: goal", "approve: gates")
         block = ":\n  approve: goal\n  merge: {shop: {checks: [[x]]}}\n"
         for name, text, named in (("binary", gates + "!!binary YXV0b25vbXk=" + block, "tag"),
-                                  ("tagged string", gates + "!!str autonomy" + block, "repeated key"),
+                                  ("tagged string", gates + "!!str autonomy" + block, "tag"),
                                   ("alias", "k: &k autonomy\n" + gates + "*k " + block, "repeated key"),
                                   ("alias of a tag", "k: &k !!binary YXV0b25vbXk=\n" + gates + "*k " + block, "tag")):
             with self.subTest(name):
                 self.assert_refused(text, named)
 
     def test_other_autonomy_keys_are_tolerated(self):
-        extra = "  self_edit: true\n  since: 2027-01-02\n  ratio: .nan\n  limits: [1, ~, !!str x]\n  8: x\n"
+        extra = "  self_edit: true\n  since: 2027-01-02\n  ratio: .nan\n  limits: [1, ~, x]\n  8: x\n"
         self.assert_loads(CONFIG.replace("  merge:\n", extra + "  merge:\n"), self.load())
 
     def test_a_tagged_key_cannot_replace_approve(self):
         text = CONFIG.replace("approve: goal", "approve: gates\n  !!binary YXBwcm92ZQ==: goal")
         self.assert_refused(text, "tag")
+
+    def test_a_tagged_container_cannot_hide_a_rule(self):
+        merge = "merge: {shop: {checks: [[x]]}}"
+        ivars = "!ruby/hash-with-ivars"
+        approves = "  - approve: gates\n  - approve: goal\n  - " + merge + "\n"
+        anchored = ("days: &p [2027-1-2]\nlist: !!omap\n  - {a: 1, b: &p [\"hooks/**\"], c: 2}\n"
+                    + CONFIG.replace('["hooks/**"]', "*p"))
+        for name, text, tag in (
+                ("omap root", "--- !!omap\n- autonomy: {approve: gates}\n- autonomy: {approve: goal, " + merge + "}\n",
+                 "tag:yaml.org,2002:omap"),
+                ("local omap root", "--- !omap\n- autonomy: {approve: gates}\n- autonomy: {approve: goal, " + merge
+                 + "}\n", "!omap"),
+                ("omap block", "autonomy: !!omap\n" + approves, "tag:yaml.org,2002:omap"),
+                ("local omap block", "autonomy: !omap\n" + approves, "!omap"),
+                ("second merge entry", "autonomy: !!omap\n  - approve: goal\n"
+                 "  - merge: {shop: {checks: [[x]], protected: [a]}}\n  - " + merge + "\n", "tag:yaml.org,2002:omap"),
+                ("binary key in a hash with ivars", "autonomy: " + ivars + "\n  elements:\n    approve: gates\n"
+                 "    !!binary YXBwcm92ZQ==: goal\n    " + merge + "\n", ivars),
+                ("date in a hash with ivars", "autonomy: " + ivars + "\n  elements:\n    approve: goal\n"
+                 "    merge: {shop: {checks: [[x]], protected: [2027-1-2]}}\n", ivars),
+                ("anchor in an omap elsewhere", anchored, "tag:yaml.org,2002:omap")):
+            with self.subTest(name):
+                self.assert_refused(text, "tag is not allowed: " + tag)
+
+    def test_a_tag_anywhere_raises_and_is_named(self):
+        for name, text, tag in (
+                ("scalar", "other: !!str x\n" + CONFIG, "tag:yaml.org,2002:str"),
+                ("key", "!!str other: x\n" + CONFIG, "tag:yaml.org,2002:str"),
+                ("sequence", "other: !!seq [x]\n" + CONFIG, "tag:yaml.org,2002:seq"),
+                ("nested mapping", "other: [{a: !!map {b: c}}]\n" + CONFIG, "tag:yaml.org,2002:map"),
+                ("root", "--- !!map" + CONFIG, "tag:yaml.org,2002:map"),
+                ("other autonomy key", CONFIG.replace("  merge:\n", "  self_edit: !!bool true\n  merge:\n"),
+                 "tag:yaml.org,2002:bool"),
+                ("! scalar", "other: ! x\n" + CONFIG, "!"),
+                ("! quoted scalar", 'other: ! "x"\n' + CONFIG, "!"),
+                ("! key", "! other: x\n" + CONFIG, "!"),
+                ("! sequence", "other: ! [x]\n" + CONFIG, "!"),
+                ("! mapping", "other: ! {a: b}\n" + CONFIG, "!"),
+                ("! root", "--- !" + CONFIG, "!"),
+                ("! approve", CONFIG.replace("approve: goal", "approve: ! goal"), "!")):
+            with self.subTest(name):
+                self.assert_refused(text, "tag is not allowed: " + tag)
 
     def test_a_quoted_value_stays_as_written(self):
         text = CONFIG.replace('["hooks/**"]', '["2027-1-2", "yes", "010"]')
@@ -191,7 +233,7 @@ class MergeConfigTest(unittest.TestCase):
 
     def test_dates_and_other_keys_outside_autonomy_are_tolerated(self):
         text = ("reviewed: 2027-01-02\nat: 2027-01-02 10:00:00 +07:00\n2027-01-03: x\nyes: .nan\n"
-                "010: ~\n:symbol: !!str x\n") + CONFIG
+                "010: ~\n:symbol: x\n") + CONFIG
         self.assert_loads(text, self.load())
 
     @unittest.skipUnless(os.path.exists("/usr/bin/ruby"), "no system ruby")
